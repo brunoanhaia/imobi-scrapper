@@ -5,6 +5,7 @@
   ],
   "permission": {
     "bash": {
+      "git push *": "ask",
       "git push --force*": "ask",
       "git push -f*": "ask",
       "git push * --force*": "ask",

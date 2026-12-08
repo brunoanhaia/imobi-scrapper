@@ -3,15 +3,9 @@
 
 bash:
   patterns:
-    - match: "git push*main*"
+    - match: "git push"
       approval: prompt
-    - match: "git push --force*"
-      approval: prompt
-    - match: "git push -f*"
-      approval: prompt
-    - match: "git push * --force*"
-      approval: prompt
-    - match: "git push * -f*"
+    - match: "git push *"
       approval: prompt
     - match: "git reset --hard*"
       approval: prompt

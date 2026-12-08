@@ -12,7 +12,15 @@ When reviewing pull requests in this repository, enforce the project rules defin
 
 3. **Database, migrations & backup compatibility:**
    - Ensure `pg_dump` and `pg_restore` in both `backup.py` and `scripts/backup.sh` preserve `--no-owner --no-privileges` (or flag deviations that break cross-role restores).
-   - Reject edits that rename/rewrite historical Alembic revision IDs in `migrations/versions/`, change `SAFETY_PREFIX = "pre-restore-"`, prune backups before `pg_restore` reads the target file, or break `seed()` idempotency.
+   <!-- coderabbit-ai-generated:v1 -->
+
+   <!-- coderabbit-ai-generated-section:v1:ba051494e5afecc881bf52c4f40d67770e34b4aa3d1003703f40455ca5850695 -->
+
+   - Reject edits that rename or rewrite historical Alembic revision IDs in `migrations/versions/` unless a history rewrite is explicitly approved.
+   - Reject changes to `SAFETY_PREFIX = "pre-restore-"` unless stored safety-dump filenames are migrated in the same change.
+   - Reject edits that prune backups before `pg_restore` reads the target file or break `seed()` idempotency.
+
+   <!-- /coderabbit-ai-generated:v1 -->
    - Require tests in `tests/test_web.py` (or dedicated backup test modules) when schema, migrations, or backup/restore behavior changes.
 
 4. **Synchronized dependency pins & CI/Docker security:**
