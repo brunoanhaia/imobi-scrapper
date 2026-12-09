@@ -32,8 +32,8 @@ def settings(tmp_path) -> Settings:
 
 @pytest.fixture(autouse=True)
 def _no_external_validation(monkeypatch):
-    """The deck validates the top link on render; tests must never hit the network."""
-    monkeypatch.setattr("imovel.web.validate_listing", lambda *args, **kwargs: True)
+    """The deck checks the top link in a background task; tests must never hit the network."""
+    monkeypatch.setattr("imovel.web.probe_status", lambda *args, **kwargs: 200)
 
 
 @pytest.fixture
@@ -316,26 +316,26 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
     assert "saiu do ar" in body
 
 
-def test_deck_skips_a_listing_whose_page_is_gone(client, monkeypatch):
-    """A 410 must not be rendered, even if the listing is still flagged active."""
+def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkeypatch):
+    """A 410 must not block the render; it disappears on the next request."""
     _login(client)
 
     import imovel.web as web
 
-    calls: list[int] = []
+    calls: list[str] = []
 
-    def fake_validate(session, settings, listing, client=None, ttl=None):
-        calls.append(listing.id)
-        if listing.id == 2:  # the most recent unseen listing
-            listing.is_active = False
-            return False
-        return True
+    def fake_probe(url, _settings, client=None, **_kwargs):
+        calls.append(url)
+        return 410 if url.endswith("/imovel/2") else 200
 
-    monkeypatch.setattr(web, "validate_listing", fake_validate)
+    monkeypatch.setattr(web, "probe_status", fake_probe)
 
-    body = client.get("/deck").text
-    assert 'data-id="2"' not in body
-    assert calls  # validation ran
+    first = client.get("/deck").text
+    assert 'data-id="2"' in first  # the response never waits on the portal
+    assert calls == ["https://example.com/imovel/2"]  # but the check did run, after the render
+
+    second = client.get("/deck").text
+    assert 'data-id="2"' not in second
 
 
 def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
@@ -344,7 +344,7 @@ def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
 
     import imovel.web as web
 
-    monkeypatch.setattr(web, "validate_listing", lambda *a, **k: True)
+    monkeypatch.setattr(web, "probe_status", lambda *a, **k: None)
 
     body = client.get("/deck").text
     assert 'class="deck-card' in body

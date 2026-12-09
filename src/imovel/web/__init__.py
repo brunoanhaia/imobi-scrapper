@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
@@ -22,9 +22,8 @@ from ..config import Settings
 from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
 from ..export import SCOPES, to_csv, to_json
-from ..http import HttpClient
 from ..imaging import ImageError, ImageProxy
-from ..links import validate_listing
+from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from .backup_routes import router as backup_router
 from .common import BASE_DIR, ensure_auth, settings_of, templates
@@ -153,7 +152,7 @@ def descartados(request: Request) -> Response:
 
 
 @router.get("/deck", response_class=HTMLResponse)
-def deck(request: Request) -> Response:
+def deck(request: Request, background: BackgroundTasks) -> Response:
     ensure_auth(request)
     settings = _settings(request)
     filters = Filters.from_params(request.query_params)
@@ -163,10 +162,12 @@ def deck(request: Request) -> Response:
 
     with session_scope(settings) as session:
         cards, total = fetch_deck(session, filters)
-        cards, total = _validate_top(settings, session, cards, total)
-        cards = _refill(session, filters, cards)
         cards = _with_failed(session, cards, flash, failed_id)
         options = filter_options(session)
+
+    # The link check runs after the response, so a slow portal never blocks the deck.
+    if cards:
+        background.add_task(_revalidate_off_request, settings, cards[0]["id"])
 
     query = filters.as_query()
     return templates.TemplateResponse(
@@ -188,30 +189,23 @@ def deck(request: Request) -> Response:
     )
 
 
-def _validate_top(settings, session, cards: list[dict], total: int) -> tuple[list[dict], int]:
-    """Drop the top card while its page is gone (validated at most three times)."""
-    attempts = 3
-    with HttpClient(settings) as client:
-        while cards and attempts > 0:
-            listing = session.get(Listing, cards[0]["id"])
-            if listing is not None and not validate_listing(
-                session, settings, listing, client=client
-            ):
-                cards = cards[1:]
-                total = max(0, total - 1)
-                attempts -= 1
-                continue
-            break
-    return cards, total
+def _revalidate_off_request(settings: Settings, listing_id: int) -> None:
+    """Re-check the top card's link without holding a database session during the fetch."""
+    try:
+        with session_scope(settings) as session:
+            listing = session.get(Listing, listing_id)
+            if listing is None or link_is_fresh(listing):
+                return
+            url = listing.url
 
+        status = probe_status(url, settings)
 
-def _refill(session, filters: Filters, cards: list[dict]) -> list[dict]:
-    """Top up the deck when the validated cards left it with fewer than three."""
-    if len(cards) >= 3:
-        return cards
-    refill, _ = fetch_deck(session, filters)
-    known = {card["id"] for card in cards}
-    return (cards + [card for card in refill if card["id"] not in known])[:3]
+        with session_scope(settings) as session:
+            listing = session.get(Listing, listing_id)
+            if listing is not None:
+                apply_probe(session, listing, status)
+    except Exception:  # noqa: BLE001 - the response was already sent; just log it
+        logger.warning("link revalidation failed for listing %s", listing_id, exc_info=True)
 
 
 def _with_failed(session, cards: list[dict], flash: str | None, failed_id: str | None) -> list[dict]:

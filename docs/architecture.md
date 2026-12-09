@@ -95,6 +95,8 @@ through `link_checked_at`, skipping the browser-only portals, and the scheduler 
 
 Cards never link straight to the portal anymore: they open `/imovel/{id}`, which validates the
 link and only then offers "Ver no site". A dead listing therefore cannot be reached by accident.
+The deck also re-checks its top card, but only **after** the response is sent (a background task),
+so a slow portal never blocks a swipe; a dead card simply disappears on the next request.
 
 ## Run accounting
 
