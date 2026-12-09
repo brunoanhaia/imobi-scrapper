@@ -71,6 +71,9 @@ class BackupManager:
             logger.warning("removing a stale maintenance flag from a previous run")
             self.flag.unlink(missing_ok=True)
         self._lock = threading.Lock()
+        # Monotonic boundary for restores: in-flight background probes capture this value and
+        # discard their result when a restore happened meanwhile.
+        self.generation = 0
         self.url = make_url(settings.database_url)
         self.is_sqlite = self.url.get_backend_name() == "sqlite"
         self._prune_downloads()
@@ -96,6 +99,7 @@ class BackupManager:
     def restore(self, uploaded: Path) -> Path:
         """Validate and restore ``uploaded``; returns the safety dump created before it."""
         with self._exclusive():
+            self.generation += 1
             safety = self._safety_path()
             self._enter_maintenance()
             try:

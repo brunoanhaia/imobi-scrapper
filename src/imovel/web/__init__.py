@@ -167,7 +167,9 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
 
     # The link check runs after the response, so a slow portal never blocks the deck.
     if cards:
-        background.add_task(_revalidate_off_request, settings, cards[0]["id"])
+        background.add_task(
+            _revalidate_off_request, settings, cards[0]["id"], request.app.state.backup
+        )
 
     query = filters.as_query()
     return templates.TemplateResponse(
@@ -189,21 +191,33 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
     )
 
 
-def _revalidate_off_request(settings: Settings, listing_id: int) -> None:
+def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
     """Re-check the top card's link without holding a database session during the fetch."""
     try:
+        generation = backup.generation
         with session_scope(settings) as session:
             listing = session.get(Listing, listing_id)
             if listing is None or link_is_fresh(listing):
                 return
-            url = listing.url
+            identity = (listing.url, listing.source_id, listing.external_id)
 
-        status = probe_status(url, settings)
+        status = probe_status(identity[0], settings)
 
         with session_scope(settings) as session:
+            if backup.generation != generation:
+                logger.info(
+                    "discarding link check for listing %s: database was restored", listing_id
+                )
+                return
             listing = session.get(Listing, listing_id)
-            if listing is not None:
-                apply_probe(session, listing, status)
+            if listing is None:
+                return
+            # A restore may reuse the same integer id for a different listing; never apply a
+            # result fetched for the old URL to its replacement.
+            if (listing.url, listing.source_id, listing.external_id) != identity:
+                logger.debug("discarding link check for listing %s: listing changed", listing_id)
+                return
+            apply_probe(session, listing, status)
     except Exception:  # noqa: BLE001 - the response was already sent; just log it
         logger.warning("link revalidation failed for listing %s", listing_id, exc_info=True)
 

@@ -17,6 +17,22 @@ from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
 
 
+class _BodyEndRecorder:
+    """Pure ASGI middleware that records when the final response-body message is sent."""
+
+    def __init__(self, app, events: list[str]) -> None:
+        self.app = app
+        self.events = events
+
+    async def __call__(self, scope, receive, send) -> None:
+        async def send_with_marker(message) -> None:
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                self.events.append("body-end")
+
+        await self.app(scope, receive, send_with_marker)
+
+
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
@@ -51,7 +67,10 @@ def client(settings, monkeypatch):
     monkeypatch.setattr("imovel.web.fetch_detail", fake_detail)
 
     app = create_app(settings)
+    events: list[str] = []
+    app.add_middleware(_BodyEndRecorder, events=events)
     with TestClient(app) as test_client:
+        test_client.body_events = events
         with session_scope(settings) as session:
             session.add(Source(id="agency", name="Agência", type="json_ld", config={}, enabled=True))
             session.add(Source(id="portal", name="Portal", type="json_ld", config={}, enabled=True))
@@ -317,25 +336,64 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
 
 
 def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkeypatch):
-    """A 410 must not block the render; it disappears on the next request."""
+    """A 410 must not block the render; it disappears from the next deck load."""
     _login(client)
 
     import imovel.web as web
 
-    calls: list[str] = []
+    events: list[str] = client.body_events
+    events.clear()
 
     def fake_probe(url, _settings, client=None, **_kwargs):
-        calls.append(url)
+        events.append(f"probe:{url}")
         return 410 if url.endswith("/imovel/2") else 200
 
     monkeypatch.setattr(web, "probe_status", fake_probe)
 
     first = client.get("/deck").text
     assert 'data-id="2"' in first  # the response never waits on the portal
-    assert calls == ["https://example.com/imovel/2"]  # but the check did run, after the render
+    # Message ordering: the probe starts only after the final body message was delivered.
+    assert events == ["body-end", "probe:https://example.com/imovel/2"]
 
     second = client.get("/deck").text
     assert 'data-id="2"' not in second
+
+
+def test_link_check_discards_a_result_when_the_listing_identity_changed(client, monkeypatch, settings):
+    """A restore can reuse the id for another listing; the old URL's result must not apply."""
+    import imovel.web as web
+
+    def fake_probe(url, _settings, **_kwargs):
+        with session_scope(settings) as session:
+            session.get(Listing, 2).url = "https://example.com/imovel/replacement"
+        return 410
+
+    monkeypatch.setattr(web, "probe_status", fake_probe)
+    web._revalidate_off_request(settings, 2, client.app.state.backup)
+
+    with session_scope(settings) as session:
+        listing = session.get(Listing, 2)
+        assert listing.is_active is True
+        assert listing.link_checked_at is None
+
+
+def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypatch, settings):
+    """A probe that started before a restore must not write into the restored database."""
+    import imovel.web as web
+
+    backup = client.app.state.backup
+
+    def fake_probe(url, _settings, **_kwargs):
+        backup.generation += 1  # a restore happened while the probe was in flight
+        return 410
+
+    monkeypatch.setattr(web, "probe_status", fake_probe)
+    web._revalidate_off_request(settings, 2, backup)
+
+    with session_scope(settings) as session:
+        listing = session.get(Listing, 2)
+        assert listing.is_active is True
+        assert listing.link_checked_at is None
 
 
 def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
