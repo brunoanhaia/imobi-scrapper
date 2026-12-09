@@ -241,6 +241,7 @@ def test_deck_renders_one_card_per_group(client):
 
 
 def test_deck_total_counts_ungrouped_listings_separately(client, settings):
+    """Ungrouped listings must each count as their own deck group."""
     _login(client)
     with session_scope(settings) as session:
         session.add(

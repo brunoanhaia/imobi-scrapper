@@ -55,13 +55,16 @@ class _FakeRoute:
     """Minimal Playwright route stand-in for the resource-blocking predicate."""
 
     def __init__(self, resource_type: str) -> None:
+        """Store the resource type being requested."""
         self.request = SimpleNamespace(resource_type=resource_type)
         self.action: str | None = None
 
     def abort(self) -> None:
+        """Record that the route was aborted."""
         self.action = "abort"
 
     def continue_(self) -> None:
+        """Record that the route was continued."""
         self.action = "continue"
 
 
@@ -77,6 +80,7 @@ class _FakeRoute:
     ],
 )
 def test_blocks_only_heavy_resources(resource_type, expected):
+    """Only image/media/font requests are aborted; DOM resources continue."""
     route = _FakeRoute(resource_type)
     _block_heavy_assets(route)
     assert route.action == expected
