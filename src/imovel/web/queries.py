@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from urllib.parse import quote
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..models import Listing, Triage
@@ -67,15 +67,19 @@ def fetch_cards(
 
 
 def _count_groups(session: Session, filters: Filters) -> int:
-    rows = session.execute(
+    """Count distinct deck groups without materialising the unseen rows in Python."""
+    grouped = func.count(func.distinct(Listing.group_key))
+    ungrouped = func.count(func.distinct(case((Listing.group_key.is_(None), Listing.id))))
+    statement = (
         _apply_filters(
-            select(Listing.id, Listing.group_key)
+            select(grouped + ungrouped)
+            .select_from(Listing)
             .outerjoin(Triage, Triage.listing_id == Listing.id)
             .where(Listing.is_active.is_(True), _unseen(), _deck_scope()),
             filters,
         )
-    ).all()
-    return len({group_key or f"id:{listing_id}" for listing_id, group_key in rows})
+    )
+    return session.scalar(statement) or 0
 
 
 def _unique_cards(rows, limit: int) -> list[dict]:
