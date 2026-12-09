@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from types import TracebackType
 
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Route, sync_playwright
 
 from .config import Settings
 from .http import HttpError, Throttle
@@ -15,6 +15,16 @@ from .http import HttpError, Throttle
 logger = logging.getLogger(__name__)
 
 DEFAULT_WAIT_MS = 3500
+# Cards come from the DOM; downloading images, media and fonts only burns CPU in the container.
+BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
+
+
+def _block_heavy_assets(route: Route) -> None:
+    """Abort image, media and font downloads that are useless for DOM scraping."""
+    if route.request.resource_type in BLOCKED_RESOURCE_TYPES:
+        route.abort()
+    else:
+        route.continue_()
 
 
 class BrowserClient:
@@ -36,6 +46,7 @@ class BrowserClient:
             headless=True,
             args=[
                 "--disable-blink-features=AutomationControlled",
+                "--disable-gpu",
                 "--no-sandbox",
                 "--disable-dev-shm-usage",
             ],
@@ -59,6 +70,7 @@ class BrowserClient:
         self._context.add_init_script(
             "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})"
         )
+        self._context.route("**/*", _block_heavy_assets)
         self._page = self._context.new_page()
 
     def __exit__(
