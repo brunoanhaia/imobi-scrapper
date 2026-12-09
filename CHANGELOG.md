@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.2](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.1...v0.2.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* restore app egress and keep the deck off slow portals ([#6](https://github.com/brunoanhaia/imobi-scrapper/issues/6)) ([f689aff](https://github.com/brunoanhaia/imobi-scrapper/commit/f689affb49548c6d7f7170dc29bc13cb1c3affb4))
+
+
+### Performance Improvements
+
+* cut deck, image-cache and browser CPU ([#8](https://github.com/brunoanhaia/imobi-scrapper/issues/8)) ([c4bb49e](https://github.com/brunoanhaia/imobi-scrapper/commit/c4bb49e502be5e268cfb0d9e5ff534708cb9adf2))
+
 ## [0.2.1](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.0...v0.2.1) (2026-12-08)
 
 
