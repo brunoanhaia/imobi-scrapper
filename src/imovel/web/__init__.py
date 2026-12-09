@@ -194,8 +194,8 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
 def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
     """Re-check the top card's link without holding a database session during the fetch."""
     try:
-        generation = backup.generation
-        with session_scope(settings) as session:
+        with backup.without_restore(), session_scope(settings) as session:
+            generation = backup.generation
             listing = session.get(Listing, listing_id)
             if listing is None or link_is_fresh(listing):
                 return
@@ -203,13 +203,14 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
 
         status = probe_status(identity[0], settings)
 
-        with session_scope(settings) as session:
+        # Hold the restore guard until the result transaction has committed.
+        with backup.without_restore(), session_scope(settings) as session:
             if backup.generation != generation:
                 logger.info(
                     "discarding link check for listing %s: database was restored", listing_id
                 )
                 return
-            listing = session.get(Listing, listing_id)
+            listing = session.get(Listing, listing_id, with_for_update=True)
             if listing is None:
                 return
             # A restore may reuse the same integer id for a different listing; never apply a

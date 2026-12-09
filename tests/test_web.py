@@ -377,19 +377,25 @@ def test_link_check_discards_a_result_when_the_listing_identity_changed(client, 
         assert listing.link_checked_at is None
 
 
-def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypatch, settings):
+def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypatch, settings, tmp_path):
     """A probe that started before a restore must not write into the restored database."""
     import imovel.web as web
 
     backup = client.app.state.backup
+    archive = tmp_path / "original.dump"
+    backup.dump(archive)
+    restored = False
 
     def fake_probe(url, _settings, **_kwargs):
-        backup.generation += 1  # a restore happened while the probe was in flight
+        nonlocal restored
+        backup.restore(archive)
+        restored = True
         return 410
 
     monkeypatch.setattr(web, "probe_status", fake_probe)
     web._revalidate_off_request(settings, 2, backup)
 
+    assert restored
     with session_scope(settings) as session:
         listing = session.get(Listing, 2)
         assert listing.is_active is True

@@ -71,6 +71,7 @@ class BackupManager:
             logger.warning("removing a stale maintenance flag from a previous run")
             self.flag.unlink(missing_ok=True)
         self._lock = threading.Lock()
+        self._restore_lock = threading.Lock()
         # Monotonic boundary for restores: in-flight background probes capture this value and
         # discard their result when a restore happened meanwhile.
         self.generation = 0
@@ -98,7 +99,7 @@ class BackupManager:
 
     def restore(self, uploaded: Path) -> Path:
         """Validate and restore ``uploaded``; returns the safety dump created before it."""
-        with self._exclusive():
+        with self._exclusive(), self.without_restore():
             self.generation += 1
             safety = self._safety_path()
             self._enter_maintenance()
@@ -110,6 +111,12 @@ class BackupManager:
                 self._leave_maintenance()
         logger.info("database restored from an uploaded archive")
         return safety
+
+    @contextmanager
+    def without_restore(self) -> Iterator[None]:
+        """Keep a short database operation on one side of a restore boundary."""
+        with self._restore_lock:
+            yield
 
     def validate(self, path: Path) -> None:
         """Reject files that are not a dump produced by this application's database engine."""
