@@ -13,6 +13,7 @@ from ..config import Settings
 
 BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.auto_reload = False
 
 
 def _brl(value: object) -> str:

@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
@@ -21,7 +23,7 @@ from ..backup import BackupManager
 from ..config import Settings
 from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
-from ..export import SCOPES, to_csv, to_json
+from ..export import SCOPES, iter_csv, iter_json
 from ..imaging import ImageError, ImageProxy
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
@@ -36,6 +38,7 @@ DETAIL_RETRY = timedelta(minutes=10)  # after a failure, retry soon instead of w
 DECISIONS = {"yes", "no", "maybe", "seen"}
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
+PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
 
 
@@ -100,9 +103,15 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     filters = Filters.from_params(request.query_params)
     page = max(1, int(request.query_params.get("page") or 1))
 
+    partial = bool(request.headers.get("HX-Request"))
     with session_scope(settings) as session:
-        cards, has_next, total = fetch_cards(session, filters, mode=mode, page=page, sort=sort)
-        options = filter_options(session)
+        cards, has_next, total = fetch_cards(
+            session, filters, mode=mode, page=page, sort=sort, with_total=not partial
+        )
+        # The infinite-scroll partial re-renders cards only: skip the two filter GROUP BYs.
+        options = (
+            {"neighborhoods": [], "sources": []} if partial else filter_options(session)
+        )
 
     query = filters.as_query()
     next_url = f"{request.url.path}?{query}&page={page + 1}" if query else (
@@ -124,7 +133,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
             mode, "todos"
         ),
     }
-    template = "partials/cards.html" if request.headers.get("HX-Request") else "list.html"
+    template = "partials/cards.html" if partial else "list.html"
     return templates.TemplateResponse(request, template, context)
 
 
@@ -366,9 +375,9 @@ def _cached_verdict(session, listing: Listing, current: ListingDetail | None) ->
     return not listing.is_active
 
 
-def _fetch_detail_safely(url: str, settings: Settings, listing_id: int):
+def _fetch_detail_safely(url: str, settings: Settings, listing_id: int, client: httpx.Client):
     try:
-        return fetch_detail(url, settings), None, False
+        return fetch_detail(url, settings, client=client), None, False
     except DetailFetchError as exc:
         gone = exc.status in {404, 410}
         logger.info("detail %s for listing %s: %s", "gone" if gone else "failed", listing_id, exc)
@@ -403,7 +412,7 @@ def _store_detail(settings: Settings, listing_id: int, info, error: str | None, 
                 listing.is_active = False
 
 
-def _ensure_detail(settings: Settings, listing_id: int) -> bool:
+def _ensure_detail(settings: Settings, listing_id: int, client: httpx.Client) -> bool:
     """Fetch the listing page once (7-day TTL); return True when the listing is gone."""
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
@@ -414,7 +423,7 @@ def _ensure_detail(settings: Settings, listing_id: int) -> bool:
             return verdict
         url = listing.url
 
-    info, error, gone = _fetch_detail_safely(url, settings, listing_id)
+    info, error, gone = _fetch_detail_safely(url, settings, listing_id, client)
     _store_detail(settings, listing_id, info, error, gone)
     return gone
 
@@ -471,7 +480,7 @@ def detail_extra(listing_id: int, request: Request) -> Response:
     """Slow part, fetched in its own request so the page above renders immediately."""
     ensure_auth(request)
     settings = _settings(request)
-    gone = _ensure_detail(settings, listing_id)
+    gone = _ensure_detail(settings, listing_id, request.app.state.detail_client)
 
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
@@ -530,16 +539,25 @@ def _export_scope(request: Request) -> str:
     return scope if scope in SCOPES else "todos"
 
 
+def _csv_stream(settings: Settings, filters: Filters, scope: str) -> Iterator[str]:
+    with session_scope(settings) as session:
+        yield "\ufeff"
+        yield from iter_csv(session, filters, scope)
+
+
+def _json_stream(settings: Settings, filters: Filters, scope: str) -> Iterator[str]:
+    with session_scope(settings) as session:
+        yield from iter_json(session, filters, scope)
+
+
 @router.get("/export.csv")
 def export_csv(request: Request) -> Response:
     """Every field of every matching listing, as CSV (pt-BR friendly: ';' + BOM)."""
     ensure_auth(request)
     settings = _settings(request)
     filters = Filters.from_params(request.query_params)
-    with session_scope(settings) as session:
-        body = to_csv(session, filters, _export_scope(request))
-    return Response(
-        content="\ufeff" + body,
+    return StreamingResponse(
+        _csv_stream(settings, filters, _export_scope(request)),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="imoveis.csv"'},
     )
@@ -551,10 +569,8 @@ def export_json(request: Request) -> Response:
     ensure_auth(request)
     settings = _settings(request)
     filters = Filters.from_params(request.query_params)
-    with session_scope(settings) as session:
-        body = to_json(session, filters, _export_scope(request))
-    return Response(
-        content=body,
+    return StreamingResponse(
+        _json_stream(settings, filters, _export_scope(request)),
         media_type="application/json; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="imoveis.json"'},
     )
@@ -567,9 +583,8 @@ def image(request: Request, u: str, w: int | None = None) -> Response:
         content, media_type = proxy.fetch(u, width=w)
     except ImageError as exc:
         logger.debug("image proxy rejected %s: %s", u, exc)
-        placeholder = BASE_DIR / "static" / "placeholder.svg"
         return Response(
-            placeholder.read_bytes(),
+            PLACEHOLDER_SVG,
             media_type="image/svg+xml",
             headers={"Cache-Control": "public, max-age=3600"},
         )
@@ -593,6 +608,14 @@ def build_web(app: FastAPI, settings: Settings) -> None:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
     app.state.settings = settings
     app.state.backup = BackupManager(settings)
+    app.state.detail_client = httpx.Client(
+        headers={
+            "User-Agent": settings.user_agent,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+        },
+        follow_redirects=True,
+        timeout=settings.request_timeout,
+    )
     app.include_router(backup_router)
 
     @app.middleware("http")
@@ -602,7 +625,7 @@ def build_web(app: FastAPI, settings: Settings) -> None:
         allowed = (
             path.startswith("/backup") or path.startswith("/static") or path == "/healthz"
         )
-        if manager.maintenance.is_set() and not allowed:
+        if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
             return HTMLResponse(
                 "<h1>Manutenção</h1><p>Restauração de backup em andamento. "
                 "Tente novamente em instantes.</p>",

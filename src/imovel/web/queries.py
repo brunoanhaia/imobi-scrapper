@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from decimal import Decimal
 from urllib.parse import quote
 
@@ -9,19 +11,35 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..models import Listing, Triage
-from ..querying import Filters, _apply_filters, _deck_scope, _sources_count, _unseen
+from ..querying import Filters, _apply_filters, _deck_scope, _unseen
 
 PAGE_SIZE = 20
 DECK_SIZE = 3
 PLACEHOLDER = "/static/placeholder.svg"
+OPTIONS_TTL_SECONDS = 30.0
+_options_cache: dict[str, tuple[float, dict]] = {}
+_options_lock = threading.Lock()
 
 def _card_statement(filters: Filters):
     statement = (
-        select(Listing, Triage, _sources_count().label("sources_count"))
+        select(Listing, Triage)
         .outerjoin(Triage, Triage.listing_id == Listing.id)
         .where(Listing.is_active.is_(True))
     )
     return _apply_filters(statement, filters)
+
+
+def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, int]:
+    """Distinct active sources per group key, in one query for the whole page."""
+    keys = {key for key in group_keys if key}
+    if not keys:
+        return {}
+    rows = session.execute(
+        select(Listing.group_key, func.count(func.distinct(Listing.source_id)))
+        .where(Listing.group_key.in_(keys), Listing.is_active.is_(True))
+        .group_by(Listing.group_key)
+    ).all()
+    return {group_key: count for group_key, count in rows}
 
 
 def _order(statement, sort: str):
@@ -55,15 +73,22 @@ def fetch_cards(
     mode: str = "novos",
     page: int = 1,
     sort: str = "recent",
+    with_total: bool = True,
 ) -> tuple[list[dict], bool, int]:
     """Return (cards, has_next, total) for a triage mode."""
     statement = _apply_mode(_card_statement(filters), mode)
-    total = _count(session, statement)
+    total = _count(session, statement) if with_total else 0
     statement = _order(statement, sort)
 
     rows = session.execute(_paginate(statement, page)).all()
     has_next = len(rows) > PAGE_SIZE
-    return [card_payload(*row[:3]) for row in rows[:PAGE_SIZE]], has_next, total
+    rows = rows[:PAGE_SIZE]
+    counts = _sources_counts(session, {listing.group_key for listing, _triage in rows})
+    cards = [
+        card_payload(listing, triage, counts.get(listing.group_key, 1))
+        for listing, triage in rows
+    ]
+    return cards, has_next, total
 
 
 def _count_groups(session: Session, filters: Filters) -> int:
@@ -82,18 +107,20 @@ def _count_groups(session: Session, filters: Filters) -> int:
     return session.scalar(statement) or 0
 
 
-def _unique_cards(rows, limit: int) -> list[dict]:
+def _unique_cards(rows, limit: int) -> tuple[list[dict], dict[int, str | None]]:
     cards: list[dict] = []
+    groups: dict[int, str | None] = {}
     seen_groups: set[str] = set()
-    for listing, triage, sources_count in rows:
+    for listing, triage in rows:
         key = listing.group_key or f"id:{listing.id}"
         if key in seen_groups:
             continue
         seen_groups.add(key)
-        cards.append(card_payload(listing, triage, sources_count))
+        cards.append(card_payload(listing, triage, 1))
+        groups[listing.id] = listing.group_key
         if len(cards) >= limit:
             break
-    return cards
+    return cards, groups
 
 
 def fetch_deck(
@@ -109,7 +136,12 @@ def fetch_deck(
         .limit(limit * 6)
     )
     rows = session.execute(statement).all()
-    return _unique_cards(rows, limit), _count_groups(session, filters)
+    cards, groups = _unique_cards(rows, limit)
+    counts = _sources_counts(session, set(groups.values()))
+    for card in cards:
+        group_key = groups.get(card["id"])
+        card["sources_count"] = counts.get(group_key, 1) if group_key else 1
+    return cards, _count_groups(session, filters)
 
 
 def _image_urls(listing: Listing) -> tuple[str, str]:
@@ -156,6 +188,21 @@ def card_payload(listing: Listing, triage: Triage | None, sources_count: int | N
 
 
 def filter_options(session: Session) -> dict:
+    """Neighbourhoods and sources for the filter form, cached briefly per database."""
+    key = str(session.get_bind().url)
+    now = time.monotonic()
+    with _options_lock:
+        cached = _options_cache.get(key)
+        if cached is not None and now - cached[0] < OPTIONS_TTL_SECONDS:
+            return cached[1]
+
+    result = _load_filter_options(session)
+    with _options_lock:
+        _options_cache[key] = (now, result)
+    return result
+
+
+def _load_filter_options(session: Session) -> dict:
     neighborhoods = list(
         session.scalars(
             select(Listing.neighborhood)

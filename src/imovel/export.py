@@ -8,17 +8,19 @@ from __future__ import annotations
 import csv
 import io
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import Listing, PriceHistory, Triage
-from .querying import Filters, _apply_filters, _sources_count, _unseen
+from .querying import Filters, _apply_filters, _unseen
 
 SCOPES = {"todos", "novos", "yes", "no", "maybe"}
+EXPORT_CHUNK = 500
 
 #: Column order of the CSV. Keep URL early: it is the field people actually open.
 FIELDS: tuple[str, ...] = (
@@ -68,35 +70,73 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds")
 
 
-def _rows(session: Session, filters: Filters, scope: str = "todos") -> list[dict[str, Any]]:
+def _scope_statement(filters: Filters, scope: str = "todos"):
     statement = (
-        select(Listing, Triage, _sources_count().label("sources_count"))
+        select(Listing, Triage)
         .outerjoin(Triage, Triage.listing_id == Listing.id)
         .where(Listing.is_active.is_(True))
         .order_by(Listing.id)
     )
     statement = _apply_filters(statement, filters)
-
     if scope == "novos":
         statement = statement.where(_unseen())
     elif scope in {"yes", "no", "maybe"}:
         statement = statement.where(Triage.interested == scope)
+    return statement
 
-    result = session.execute(statement).all()
 
+def _source_counts(session: Session, group_keys: set[str | None]) -> dict[str, int]:
+    keys = {key for key in group_keys if key}
+    if not keys:
+        return {}
+    rows = session.execute(
+        select(Listing.group_key, func.count(func.distinct(Listing.source_id)))
+        .where(Listing.group_key.in_(keys), Listing.is_active.is_(True))
+        .group_by(Listing.group_key)
+    ).all()
+    return {group_key: count for group_key, count in rows}
+
+
+def _history(session: Session, listing_ids: list[int]) -> dict[int, list[Decimal]]:
     history: dict[int, list[Decimal]] = {}
+    if not listing_ids:
+        return history
     for listing_id, price in session.execute(
         select(PriceHistory.listing_id, PriceHistory.price)
-        .where(PriceHistory.listing_id.in_([row[0].id for row in result]))
+        .where(PriceHistory.listing_id.in_(listing_ids))
         .order_by(PriceHistory.listing_id, PriceHistory.seen_at)
     ).all():
         if price is not None:
             history.setdefault(listing_id, []).append(price)
+    return history
 
-    rows: list[dict[str, Any]] = []
-    for listing, triage, sources_count in result:
-        rows.append(listing_row(listing, triage, sources_count, history.get(listing.id, [])))
-    return rows
+
+def iter_rows(
+    session: Session, filters: Filters, scope: str = "todos", chunk_size: int = EXPORT_CHUNK
+) -> Iterator[dict[str, Any]]:
+    """Yield export rows in id-ordered chunks: bounded memory and SQL parameters."""
+    last_id = 0
+    while True:
+        chunk = session.execute(
+            _scope_statement(filters, scope).where(Listing.id > last_id).limit(chunk_size)
+        ).all()
+        if not chunk:
+            return
+        ids = [listing.id for listing, _triage in chunk]
+        counts = _source_counts(session, {listing.group_key for listing, _ in chunk})
+        history = _history(session, ids)
+        for listing, triage in chunk:
+            yield listing_row(
+                listing,
+                triage,
+                counts.get(listing.group_key, 1),
+                history.get(listing.id, []),
+            )
+        last_id = ids[-1]
+
+
+def _rows(session: Session, filters: Filters, scope: str = "todos") -> list[dict[str, Any]]:
+    return list(iter_rows(session, filters, scope))
 
 
 def listing_row(
@@ -187,9 +227,45 @@ def json_from_rows(rows: list[dict[str, Any]]) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
+def iter_csv(
+    session: Session, filters: Filters, scope: str = "todos"
+) -> Iterator[str]:
+    """Stream the CSV body in chunks (the caller prepends the BOM)."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
+    writer.writerow(FIELDS)
+    yield buffer.getvalue()
+    buffer.seek(0)
+    buffer.truncate(0)
+    for row in iter_rows(session, filters, scope):
+        writer.writerow([_csv_cell(row.get(field)) for field in FIELDS])
+        if buffer.tell() >= 64 * 1024:
+            yield buffer.getvalue()
+            buffer.seek(0)
+            buffer.truncate(0)
+    if buffer.tell():
+        yield buffer.getvalue()
+
+
+def iter_json(
+    session: Session, filters: Filters, scope: str = "todos"
+) -> Iterator[str]:
+    """Stream a JSON array without materialising every row."""
+    yield "["
+    first = True
+    for row in iter_rows(session, filters, scope):
+        payload = {
+            key: (float(value) if isinstance(value, Decimal) else value)
+            for key, value in row.items()
+        }
+        yield ("" if first else ",\n") + json.dumps(payload, ensure_ascii=False, indent=2)
+        first = False
+    yield "]\n"
+
+
 def to_csv(session: Session, filters: Filters, scope: str = "todos") -> str:
-    return csv_from_rows(_rows(session, filters, scope))
+    return "".join(iter_csv(session, filters, scope))
 
 
 def to_json(session: Session, filters: Filters, scope: str = "todos") -> str:
-    return json_from_rows(_rows(session, filters, scope))
+    return "".join(iter_json(session, filters, scope))

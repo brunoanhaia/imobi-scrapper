@@ -152,6 +152,23 @@ def test_fetch_detail_returns_extracted_detail(monkeypatch, settings, detail_htm
     assert calls["kwargs"]["timeout"] == settings.request_timeout
 
 
+def test_fetch_detail_reuses_the_provided_client(settings, detail_html):
+    """When a client is given, fetch_detail must use it instead of httpx.get."""
+    class FakeClient:
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        def get(self, url: str):
+            self.urls.append(url)
+            return SimpleNamespace(status_code=200, text=detail_html)
+
+    client = FakeClient()
+    result = fetch_detail(DETAIL_URL, settings, client=client)  # type: ignore[arg-type]
+
+    assert result.title == "Casa com 3 quartos no Jardim Claret"
+    assert client.urls == [DETAIL_URL]
+
+
 def test_fetch_detail_raises_on_http_error(monkeypatch, settings):
     monkeypatch.setattr(
         detail.httpx,
