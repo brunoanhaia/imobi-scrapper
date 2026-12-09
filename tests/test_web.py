@@ -234,9 +234,26 @@ def test_deck_renders_one_card_per_group(client):
     body = client.get("/deck").text
     assert 'id="deck"' in body
     assert body.count('class="deck-card') == 1  # the two listings share a group
+    assert 'id="deck-progress">1</span>' in body  # the SQL count sees one group
     assert "deck-enhance.js" in body
     assert 'name="decision"' in body
     assert 'name="next"' in body
+
+
+def test_deck_total_counts_ungrouped_listings_separately(client, settings):
+    _login(client)
+    with session_scope(settings) as session:
+        session.add(
+            Listing(
+                source_id="agency",
+                external_id="3",
+                url="https://example.com/imovel/3",
+                title="Sem grupo",
+                is_active=True,
+            )
+        )
+    body = client.get("/deck").text
+    assert 'id="deck-progress">2</span>' in body  # one group plus one ungrouped listing
 
 
 def test_deck_uses_the_large_photo(client):
