@@ -48,6 +48,9 @@ MUTABLE_FIELDS = (
     "photos",
 )
 
+# A long scrape commits in batches so a crash/restart loses at most this many listings.
+COMMIT_EVERY = 200
+
 
 def load_criteria(session: Session, settings: Settings) -> Criteria:
     criteria = session.get(Criteria, 1)
@@ -243,6 +246,13 @@ def _ingest(
     seen_ids: set[str],
 ) -> None:
     scope = _Scope.from_criteria(criteria)
+    # One query for the source's current listings instead of one SELECT per scraped item.
+    existing = {
+        listing.external_id: listing
+        for listing in session.scalars(
+            select(Listing).where(Listing.source_id == scraper.spec.id)
+        )
+    }
 
     for raw in scraper.fetch():
         if run.fetched >= criteria.max_items_per_run:
@@ -270,27 +280,43 @@ def _ingest(
             continue
 
         seen_ids.add(raw.external_id)
-        _upsert(session, scraper.spec.id, raw, run)
+        _upsert(session, scraper.spec.id, raw, run, existing)
 
-        if run.kept % 50 == 0:
-            session.flush()
+        if run.kept and run.kept % COMMIT_EVERY == 0:
+            session.commit()
 
 
-def _upsert(session: Session, source_id: str, raw: RawListing, run: Run) -> None:
+def _upsert(
+    session: Session,
+    source_id: str,
+    raw: RawListing,
+    run: Run,
+    existing_by_external: dict[str, Listing] | None = None,
+) -> None:
     now = utcnow()
+    if existing_by_external is not None:
+        listing = existing_by_external.get(raw.external_id)
+        if listing is None:
+            listing = _insert_listing(session, source_id, raw, now, run)
+            existing_by_external[raw.external_id] = listing
+        else:
+            _update_listing(session, listing, raw, now, run)
+        return
+
     existing = session.scalar(
         select(Listing).where(
             Listing.source_id == source_id, Listing.external_id == raw.external_id
         )
     )
-
     if existing is None:
         _insert_listing(session, source_id, raw, now, run)
         return
     _update_listing(session, existing, raw, now, run)
 
 
-def _insert_listing(session: Session, source_id: str, raw: RawListing, now, run: Run) -> None:
+def _insert_listing(
+    session: Session, source_id: str, raw: RawListing, now, run: Run
+) -> Listing:
     listing = Listing(
         source_id=source_id,
         external_id=raw.external_id,
@@ -308,6 +334,7 @@ def _insert_listing(session: Session, source_id: str, raw: RawListing, now, run:
         session.add(PriceHistory(listing_id=listing.id, price=raw.price, seen_at=now))
     run.created += 1
     run.kept += 1
+    return listing
 
 
 def _update_listing(session: Session, existing: Listing, raw: RawListing, now, run: Run) -> None:
