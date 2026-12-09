@@ -244,6 +244,23 @@ def test_under_cap_does_not_rescan_the_cache(tmp_path: Path, monkeypatch) -> Non
     assert calls == []
 
 
+def test_metadata_is_cached_in_memory(tmp_path: Path) -> None:
+    """A cached image must not re-read the JSON sidecar (or re-download) on the next hit."""
+    calls: list[httpx.Request] = []
+    cache_dir = tmp_path / "cache"
+    url = "https://cdn.example.com/photo.png"
+    with ImageProxy(
+        make_settings(), cache_dir=cache_dir, transport=make_image_transport(calls)
+    ) as proxy:
+        proxy.fetch(url)
+        (cache_dir / f"{proxy._cache_key(url, None)}.json").unlink()
+        content, media_type = proxy.fetch(url)
+
+    assert content == PAYLOAD
+    assert media_type == "image/png"
+    assert len(calls) == 1
+
+
 def test_lru_eviction_removes_oldest_entry(tmp_path: Path) -> None:
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()

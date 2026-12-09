@@ -115,16 +115,6 @@ def _deck_scope():
     return or_(Listing.group_key.is_(None), Listing.group_key.notin_(triaged_groups))
 
 
-def _sources_count():
-    sibling = aliased(Listing)
-    return (
-        select(func.count(func.distinct(sibling.source_id)))
-        .where(sibling.group_key == Listing.group_key, sibling.is_active.is_(True))
-        .correlate(Listing)
-        .scalar_subquery()
-    )
-
-
 def _apply_filters(statement, filters: Filters):
     if filters.min_price is not None:
         statement = statement.where(Listing.price >= filters.min_price)

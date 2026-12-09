@@ -112,39 +112,39 @@ def check_links(
     result = LinkCheckResult()
     own_client = client is None
     client = client or HttpClient(settings)
+    statuses: list[tuple[int, int | None]] = []
 
     try:
         for listing_id, url in targets:
             result.checked += 1
-            _store_status(settings, listing_id, _status_of(client, url), result)
+            status = probe_status(url, settings, client=client)
+            _tally(result, status)
+            statuses.append((listing_id, status))
             if on_progress is not None:
                 on_progress(result)
     finally:
         if own_client:
             client.close()
 
+    # One transaction for the whole sweep, after all the network calls.
+    _store_statuses(settings, statuses)
     return result
 
 
-def _status_of(client: HttpClient, url: str) -> int | None:
-    """HTTP status for ``url``; transport errors count as "unknown"."""
-    try:
-        return client.get(url).status_code
-    except HttpError as exc:
-        return exc.status
-    except Exception:  # noqa: BLE001 - never abort the sweep on one link
-        return None
+def _tally(result: LinkCheckResult, status: int | None) -> None:
+    if status in DEAD_STATUS:
+        result.dead += 1
+    elif status is None or status >= 500:
+        result.failed += 1
 
 
-def _store_status(settings: Settings, listing_id: int, status: int | None, result) -> None:
-    """Persist the check timestamp and deactivate the listing when the page is gone."""
+def _store_statuses(settings: Settings, statuses: list[tuple[int, int | None]]) -> None:
+    """Persist the check timestamps and deactivate the listings whose page is gone."""
     with session_scope(settings) as session:
-        listing = session.get(Listing, listing_id)
-        if listing is None:
-            return
-        listing.link_checked_at = utcnow()
-        if status in DEAD_STATUS:
-            listing.is_active = False
-            result.dead += 1
-        elif status is None or status >= 500:
-            result.failed += 1
+        for listing_id, status in statuses:
+            listing = session.get(Listing, listing_id)
+            if listing is None:
+                continue
+            listing.link_checked_at = utcnow()
+            if status in DEAD_STATUS:
+                listing.is_active = False
