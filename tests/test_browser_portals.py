@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
+from imovel.browser import _block_heavy_assets
 from imovel.sources.navent_html import NaventScraper, _card_of
 from imovel.sources.olx_html import OlxScraper
 from imovel.sources.zap_group_html import ZapGroupScraper
@@ -47,6 +49,37 @@ def olx_scraper(settings, criteria):
 def _cards(name: str, selector: str):
     tree = HTMLParser((FIXTURES / name).read_text(encoding="utf-8"))
     return tree.css(selector)
+
+
+class _FakeRoute:
+    """Minimal Playwright route stand-in for the resource-blocking predicate."""
+
+    def __init__(self, resource_type: str) -> None:
+        self.request = SimpleNamespace(resource_type=resource_type)
+        self.action: str | None = None
+
+    def abort(self) -> None:
+        self.action = "abort"
+
+    def continue_(self) -> None:
+        self.action = "continue"
+
+
+@pytest.mark.parametrize(
+    ("resource_type", "expected"),
+    [
+        ("image", "abort"),
+        ("media", "abort"),
+        ("font", "abort"),
+        ("document", "continue"),
+        ("script", "continue"),
+        ("xhr", "continue"),
+    ],
+)
+def test_blocks_only_heavy_resources(resource_type, expected):
+    route = _FakeRoute(resource_type)
+    _block_heavy_assets(route)
+    assert route.action == expected
 
 
 def test_zap_group_card(zap_scraper):
