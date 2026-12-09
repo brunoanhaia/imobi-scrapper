@@ -297,11 +297,8 @@ def _fee(text: str, pattern: re.Pattern[str]) -> Decimal | None:
 def fetch_detail(
     url: str, settings: Settings, client: httpx.Client | None = None
 ) -> ListingDetail:
-    """Fetch ``url`` and return its :class:`ListingDetail`.
-
-    ``client`` lets the web app reuse one keep-alive connection pool; when omitted the
-    function keeps the simple one-shot behaviour used by tests.
-    """
+    """Fetch ``url`` and return its :class:`ListingDetail`."""
+    # ``client`` lets the web app reuse one keep-alive pool; tests use the one-shot path.
     if client is not None:
         response = client.get(url)
     else:
