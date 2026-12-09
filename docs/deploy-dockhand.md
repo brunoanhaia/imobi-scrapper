@@ -85,7 +85,7 @@ http:
   and the stack redeployed; the named volumes keep the data.
 - **After restoring egress** (for example after fixing a network change): clear the stale negative
   cache so failed photos are retried:
-  `podman exec imovel-app sh -c 'rm -f /app/data/img-cache/*.miss'`. Browsers may keep showing a
+  `docker exec imovel-app sh -c 'rm -f /app/data/img-cache/*.miss'`. Browsers may keep showing a
   cached placeholder for up to one hour (`Cache-Control: max-age=3600`); a hard refresh clears it.
 - **Rollback**: deploy an earlier commit from the same Git stack (Dockhand keeps the deploy
   history); if a migration ran, restore a backup downloaded before the update.
