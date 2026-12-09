@@ -20,11 +20,7 @@ BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
 
 
 def _block_heavy_assets(route: Route) -> None:
-    """Abort downloads that are useless for DOM scraping.
-
-    The scrapers read text and attributes; fetching photos, video and web fonts only burns
-    CPU (and bandwidth) inside the scraper container.
-    """
+    """Abort image, media and font downloads that are useless for DOM scraping."""
     if route.request.resource_type in BLOCKED_RESOURCE_TYPES:
         route.abort()
     else:
