@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import threading
+from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse, urlsplit
@@ -85,6 +86,10 @@ class ImageProxy:
         )
         # Measured once: otherwise every write would have to stat the whole cache directory.
         self._cache_bytes = self._measure_cache()
+        # Media types are tiny but parsing the JSON sidecar on every hit is avoidable.
+        self._meta_cache: OrderedDict[str, str] = OrderedDict()
+        self._meta_lock = threading.Lock()
+        self._meta_cache_size = 2048
 
     def close(self) -> None:
         self._client.close()
@@ -199,13 +204,38 @@ class ImageProxy:
         token = f"{url}|{'' if width is None else width}"
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
+    def _cached_media_type(self, key: str) -> str | None:
+        with self._meta_lock:
+            media_type = self._meta_cache.get(key)
+            if media_type is not None:
+                self._meta_cache.move_to_end(key)
+            return media_type
+
+    def _remember_media_type(self, key: str, media_type: str) -> None:
+        with self._meta_lock:
+            self._meta_cache[key] = media_type
+            self._meta_cache.move_to_end(key)
+            while len(self._meta_cache) > self._meta_cache_size:
+                self._meta_cache.popitem(last=False)
+
+    def _forget_media_type(self, key: str) -> None:
+        with self._meta_lock:
+            self._meta_cache.pop(key, None)
+
     def _read_cache(self, key: str) -> tuple[bytes, str] | None:
         try:
             content = (self.cache_dir / f"{key}.bin").read_bytes()
-            meta = json.loads((self.cache_dir / f"{key}.json").read_text(encoding="utf-8"))
-            media_type = str(meta["content_type"])
-        except (OSError, ValueError, KeyError, TypeError):
+        except OSError:
             return None
+
+        media_type = self._cached_media_type(key)
+        if media_type is None:
+            try:
+                meta = json.loads((self.cache_dir / f"{key}.json").read_text(encoding="utf-8"))
+                media_type = str(meta["content_type"])
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
+            self._remember_media_type(key, media_type)
         logger.debug("image cache hit for %s", key)
         return content, media_type
 
@@ -217,6 +247,7 @@ class ImageProxy:
         }
         self._atomic_write(self.cache_dir / f"{key}.bin", content)
         self._atomic_write(self.cache_dir / f"{key}.json", json.dumps(meta).encode("utf-8"))
+        self._remember_media_type(key, media_type)
 
     def _miss_path(self, key: str) -> Path:
         return self.cache_dir / f"{key}.miss"
@@ -291,6 +322,7 @@ class ImageProxy:
                     entry.unlink()
                 except OSError:
                     continue
+                self._forget_media_type(entry.stem)
                 total -= size
                 removed += 1
             self._cache_bytes = total

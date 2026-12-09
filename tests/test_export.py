@@ -1,0 +1,83 @@
+"""Export tests: chunked iteration and batched source counts."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from imovel.config import Settings
+from imovel.db import create_all, session_scope
+from imovel.export import iter_rows, to_csv
+from imovel.models import Listing, Source
+from imovel.querying import Filters
+
+
+def _settings(tmp_path) -> Settings:
+    return Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'export.db'}")
+
+
+def _seed(settings: Settings) -> None:
+    create_all(settings)
+    with session_scope(settings) as session:
+        session.add_all(
+            [
+                Source(id="a", name="A", type="json_ld", config={}, enabled=True),
+                Source(id="b", name="B", type="json_ld", config={}, enabled=True),
+            ]
+        )
+        session.add_all(
+            [
+                Listing(
+                    source_id="a",
+                    external_id="1",
+                    url="https://x/1",
+                    title="1",
+                    group_key="g",
+                    price=Decimal("100"),
+                    is_active=True,
+                ),
+                Listing(
+                    source_id="b",
+                    external_id="2",
+                    url="https://x/2",
+                    title="2",
+                    group_key="g",
+                    price=Decimal("200"),
+                    is_active=True,
+                ),
+                Listing(
+                    source_id="a",
+                    external_id="3",
+                    url="https://x/3",
+                    title="3",
+                    group_key=None,
+                    price=Decimal("300"),
+                    is_active=True,
+                ),
+            ]
+        )
+
+
+def test_iter_rows_walks_chunks_and_counts_sources(tmp_path):
+    """Rows are read in id chunks and source counts are batched per chunk."""
+    settings = _settings(tmp_path)
+    _seed(settings)
+
+    with session_scope(settings) as session:
+        rows = list(iter_rows(session, Filters(), chunk_size=2))
+
+    assert [row["external_id"] for row in rows] == ["1", "2", "3"]
+    counts = {row["external_id"]: row["sources_count"] for row in rows}
+    assert counts == {"1": 2, "2": 2, "3": 1}
+
+
+def test_to_csv_streams_the_same_rows(tmp_path):
+    """The streamed CSV keeps the header plus every row."""
+    settings = _settings(tmp_path)
+    _seed(settings)
+
+    with session_scope(settings) as session:
+        body = to_csv(session, Filters())
+
+    assert len(body.splitlines()) == 4  # header + three rows
+    assert "https://x/1" in body
+    assert "https://x/3" in body

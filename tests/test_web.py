@@ -54,7 +54,7 @@ def _no_external_validation(monkeypatch):
 
 @pytest.fixture
 def client(settings, monkeypatch):
-    def fake_detail(url: str, _settings) -> ListingDetail:
+    def fake_detail(url: str, _settings, **_kwargs) -> ListingDetail:
         return ListingDetail(
             title="Detalhe",
             description="Descrição completa do imóvel.",
@@ -154,6 +154,26 @@ def test_filters_apply(client):
     body = client.get("/novos?preco_max=400000").text
     assert 'id="card-2"' in body
     assert 'id="card-1"' not in body
+
+
+def test_filter_options_are_cached(client, monkeypatch):
+    """The filter options are computed once per short TTL, not on every page."""
+    _login(client)
+
+    import imovel.web.queries as queries
+
+    calls: list[int] = []
+    real = queries._load_filter_options
+
+    def counted(session):
+        calls.append(1)
+        return real(session)
+
+    monkeypatch.setattr(queries, "_load_filter_options", counted)
+    client.get("/novos")
+    client.get("/novos")
+
+    assert calls == [1]
 
 
 def test_triage_yes_moves_listing_to_interessados(client):
@@ -257,6 +277,37 @@ def test_deck_total_counts_ungrouped_listings_separately(client, settings):
     assert 'id="deck-progress">2</span>' in body  # one group plus one ungrouped listing
 
 
+def test_htmx_cards_partial_skips_count_and_filter_options(client, monkeypatch):
+    """Infinite scroll renders only cards: it must not run COUNT or the filter GROUP BYs."""
+    _login(client)
+
+    import imovel.web as web
+    import imovel.web.queries as queries
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("the cards partial must not run this query")
+
+    monkeypatch.setattr(web, "filter_options", boom)
+    monkeypatch.setattr(queries, "_count", boom)
+
+    response = client.get("/novos", headers={"HX-Request": "true"})
+    assert response.status_code == 200
+    assert 'id="card-1"' in response.text
+
+
+def test_maintenance_flag_file_blocks_pages(client):
+    """A second worker (or a restart) must see the flag file written by the restore."""
+    _login(client)
+    flag = client.app.state.backup.flag
+    flag.write_text("restore", encoding="utf-8")
+    try:
+        assert client.get("/novos").status_code == 503
+        assert client.get("/healthz").status_code == 200
+    finally:
+        flag.unlink(missing_ok=True)
+    assert client.get("/novos").status_code == 200
+
+
 def test_deck_uses_the_large_photo(client):
     _login(client)
     body = client.get("/deck").text
@@ -323,7 +374,7 @@ def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
     _login(client)
     from imovel.detail import DetailFetchError
 
-    def gone(url: str, _settings):
+    def gone(url: str, _settings, **_kwargs):
         raise DetailFetchError(f"HTTP 410 for {url}", status=410)
 
     monkeypatch.setattr("imovel.web.fetch_detail", gone)

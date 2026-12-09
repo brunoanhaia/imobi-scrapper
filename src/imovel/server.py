@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from . import __version__
@@ -11,12 +13,24 @@ from .db import ensure_schema, init_engine
 from .web import build_web
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Close the long-lived HTTP clients when the application shuts down."""
+    try:
+        yield
+    finally:
+        for name in ("detail_client", "image_proxy"):
+            resource = getattr(app.state, name, None)
+            if resource is not None:
+                resource.close()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     engine = init_engine(settings)
     ensure_schema(settings)
 
-    app = FastAPI(title="imovel-scrapper", version=__version__)
+    app = FastAPI(title="imovel-scrapper", version=__version__, lifespan=_lifespan)
     build_admin(app, engine, settings)
     build_web(app, settings)
 

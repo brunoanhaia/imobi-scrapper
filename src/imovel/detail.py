@@ -294,17 +294,23 @@ def _fee(text: str, pattern: re.Pattern[str]) -> Decimal | None:
     return parse_decimal(match.group(1)) if match else None
 
 
-def fetch_detail(url: str, settings: Settings) -> ListingDetail:
+def fetch_detail(
+    url: str, settings: Settings, client: httpx.Client | None = None
+) -> ListingDetail:
     """Fetch ``url`` and return its :class:`ListingDetail`."""
-    response = httpx.get(
-        url,
-        headers={
-            "User-Agent": settings.user_agent,
-            "Accept-Language": "pt-BR,pt;q=0.9",
-        },
-        follow_redirects=True,
-        timeout=getattr(settings, "request_timeout", 40.0),
-    )
+    # ``client`` lets the web app reuse one keep-alive pool; tests use the one-shot path.
+    if client is not None:
+        response = client.get(url)
+    else:
+        response = httpx.get(
+            url,
+            headers={
+                "User-Agent": settings.user_agent,
+                "Accept-Language": "pt-BR,pt;q=0.9",
+            },
+            follow_redirects=True,
+            timeout=getattr(settings, "request_timeout", 40.0),
+        )
     if response.status_code != 200:
         raise DetailFetchError(
             f"HTTP {response.status_code} for {url}", status=response.status_code

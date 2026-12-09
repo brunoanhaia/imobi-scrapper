@@ -38,11 +38,17 @@ def init_engine(settings: Settings) -> Engine:
 
     _ensure_sqlite_dir(url)
     is_sqlite = url.startswith("sqlite")
+    pool_options = (
+        {}
+        if is_sqlite
+        else {"pool_size": settings.db_pool_size, "max_overflow": settings.db_max_overflow}
+    )
     engine = create_engine(
         url,
         pool_pre_ping=not is_sqlite,
         future=True,
         connect_args={"check_same_thread": False} if is_sqlite else {},
+        **pool_options,
     )
     _engines[url] = engine
     _factories[url] = sessionmaker(bind=engine, expire_on_commit=False, future=True)

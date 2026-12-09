@@ -56,6 +56,24 @@ def _new_run(session, criteria) -> Run:
     return run
 
 
+def test_ingest_commits_in_batches(session, criteria, settings, monkeypatch):
+    """A long run commits every COMMIT_EVERY kept listings instead of only at the end."""
+    criteria.max_items_per_run = 1000
+    commits: list[int] = []
+    monkeypatch.setattr(session, "commit", lambda: commits.append(1))
+    raws = [_raw(str(i)) for i in range(201)]
+
+    _ingest(
+        session,
+        _make_scraper(raws, settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+
+    assert commits == [1]
+
+
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
     raws = [
         _raw("1", "400000"),

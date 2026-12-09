@@ -14,7 +14,7 @@ from .http import HttpError, Throttle
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_WAIT_MS = 3500
+DEFAULT_WAIT_MS = 1500
 # Cards come from the DOM; downloading images, media and fonts only burns CPU in the container.
 BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
 
@@ -93,7 +93,7 @@ class BrowserClient:
         self,
         url: str,
         wait_for: str | None = None,
-        wait_ms: int = DEFAULT_WAIT_MS,
+        wait_ms: int | None = None,
         fresh: bool = False,
     ) -> str:
         """Navigate to ``url`` and return the rendered HTML; ``fresh`` renews the context."""
@@ -120,7 +120,11 @@ class BrowserClient:
                     self._page.wait_for_selector(wait_for, timeout=15000)
                 except Exception:  # noqa: BLE001 - page may simply have no results
                     logger.debug("selector %s not found at %s", wait_for, url)
-            self._page.wait_for_timeout(wait_ms)
+            self._page.wait_for_timeout(
+                wait_ms
+                if wait_ms is not None
+                else getattr(self.settings, "browser_settle_ms", DEFAULT_WAIT_MS)
+            )
             return self._page.content()
         except HttpError:
             raise

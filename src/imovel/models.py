@@ -80,12 +80,14 @@ class Listing(Base):
         UniqueConstraint("source_id", "external_id", name="uq_listing_source_external"),
         Index("ix_listing_price", "price"),
         Index("ix_listing_neighborhood", "neighborhood"),
-        Index("ix_listing_active", "is_active"),
+        Index("ix_listing_active_first_seen", "is_active", "first_seen_at"),
+        Index("ix_listing_active_neighborhood", "is_active", "neighborhood"),
+        Index("ix_listing_active_price", "is_active", "price"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source_id: Mapped[str] = mapped_column(
-        ForeignKey("source.id", ondelete="CASCADE"), index=True
+        ForeignKey("source.id", ondelete="CASCADE")
     )
     external_id: Mapped[str] = mapped_column(String(120))
     url: Mapped[str] = mapped_column(Text)
