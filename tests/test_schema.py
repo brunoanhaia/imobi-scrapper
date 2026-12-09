@@ -30,6 +30,15 @@ def test_ensure_schema_creates_and_stamps(tmp_path):
     columns = {column["name"] for column in inspector.get_columns("listing")}
     assert {"group_key", "area_land", "area_usable", "price"} <= columns
 
+    indexes = {index["name"] for index in inspector.get_indexes("listing")}
+    assert {
+        "ix_listing_active_first_seen",
+        "ix_listing_active_neighborhood",
+        "ix_listing_active_price",
+    } <= indexes
+    assert "ix_listing_active" not in indexes
+    assert "ix_listing_source_id" not in indexes
+
 
 def test_ensure_schema_is_idempotent(tmp_path):
     settings = _settings(tmp_path)

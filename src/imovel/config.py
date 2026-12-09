@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     database_url: str = f"sqlite:///{DATA_DIR / 'imovel.db'}"
+    # Postgres connection pool (ignored for SQLite).
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
 
     admin_user: str = "admin"
     admin_password: str = "admin"
@@ -28,6 +31,8 @@ class Settings(BaseSettings):
     max_items_per_run: int = 1500
     request_timeout: float = 40.0
     max_retries: int = 3
+    # How long Chromium waits for late rendering after the DOM is ready (browser scrapers).
+    browser_settle_ms: int = 1500
 
     tz: str = "America/Sao_Paulo"
     log_level: str = "INFO"
