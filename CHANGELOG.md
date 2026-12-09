@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.2...v0.2.3) (2026-12-09)
+
+
+### Performance Improvements
+
+* cut list/export/scrape CPU and DB load ([#9](https://github.com/brunoanhaia/imobi-scrapper/issues/9)) ([0a8de3b](https://github.com/brunoanhaia/imobi-scrapper/commit/0a8de3bb46bdbed5d6a70766ca0af3d84d577733))
+
 ## [0.2.2](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.1...v0.2.2) (2026-12-09)
 
 
