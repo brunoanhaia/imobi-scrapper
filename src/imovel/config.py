@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     images_cache_max_mb: int = 2048
     images_max_bytes: int = 8 * 1024 * 1024
     images_negative_ttl_seconds: int = 86400
-
+    # Images sit in the page path, so they get a much shorter budget than a scrape request.
+    images_timeout: float = 10.0
 
     user_agent: str = (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "

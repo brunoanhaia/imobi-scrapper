@@ -39,7 +39,7 @@ DIMENSION_PATTERN = re.compile(r"dimension=\d+x\d+")
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 DEFAULT_NEGATIVE_TTL_SECONDS = 86400
 DEFAULT_CACHE_MAX_MB = 2048
-DEFAULT_TIMEOUT = 40.0
+DEFAULT_TIMEOUT = 10.0  # shorter than request_timeout: images are on the page's critical path
 CACHE_TARGET_RATIO = 0.9
 
 
@@ -76,7 +76,7 @@ class ImageProxy:
         self._client = httpx.Client(
             transport=transport,
             follow_redirects=True,
-            timeout=getattr(settings, "request_timeout", DEFAULT_TIMEOUT),
+            timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),
         )
 
     def close(self) -> None:

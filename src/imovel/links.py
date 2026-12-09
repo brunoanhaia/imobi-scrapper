@@ -31,37 +31,50 @@ def _aware(value: datetime | None) -> datetime | None:
     return value
 
 
+def link_is_fresh(listing, ttl: timedelta = DEFAULT_TTL) -> bool:
+    """True while ``listing.link_checked_at`` is recent enough to trust."""
+    return (
+        listing.link_checked_at is not None
+        and utcnow() - _aware(listing.link_checked_at) < ttl
+    )
+
+
+def probe_status(url: str, settings: Settings, client=None) -> int | None:
+    """Return the HTTP status for ``url``; ``None`` when the transport itself failed."""
+    own_client = client is None
+    if client is None:
+        client = HttpClient(settings)
+
+    try:
+        return client.get(url).status_code
+    except HttpError as exc:
+        return exc.status
+    except Exception:  # noqa: BLE001 - never hide a listing because of a transport error
+        return None
+    finally:
+        if own_client:
+            client.close()
+
+
+def apply_probe(session, listing, status: int | None) -> bool:
+    """Store a probe result; 404/410 deactivate the listing. Returns ``listing.is_active``."""
+    listing.link_checked_at = utcnow()
+    if status in DEAD_STATUS:
+        listing.is_active = False
+        session.flush()
+        return False
+    session.flush()
+    return True
+
+
 def validate_listing(session, settings: Settings, listing, client=None, ttl=DEFAULT_TTL) -> bool:
     """True when the listing page answers; 404/410 deactivate it."""
     # Results are cached in ``listing.link_checked_at`` so a page view does not hit the agency
     # every time. Transport failures are treated as "still alive" (do not hide a property
     # because the network blinked).
-    if listing.link_checked_at is not None:
-        age = utcnow() - _aware(listing.link_checked_at)
-        if age < ttl:
-            return listing.is_active
-
-    own_client = client is None
-    if client is None:
-        client = HttpClient(settings)
-
-    status: int | None
-    try:
-        status = client.get(listing.url).status_code
-    except HttpError as exc:
-        status = exc.status
-    except Exception:  # noqa: BLE001 - never hide a listing because of a transport error
-        status = None
-    finally:
-        if own_client:
-            client.close()
-
-    listing.link_checked_at = utcnow()
-    if status in DEAD_STATUS:
-        listing.is_active = False
-        return False
-    session.flush()
-    return True
+    if link_is_fresh(listing, ttl):
+        return listing.is_active
+    return apply_probe(session, listing, probe_status(listing.url, settings, client))
 
 
 @dataclass

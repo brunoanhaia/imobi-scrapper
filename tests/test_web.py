@@ -17,6 +17,22 @@ from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
 
 
+class _BodyEndRecorder:
+    """Pure ASGI middleware that records when the final response-body message is sent."""
+
+    def __init__(self, app, events: list[str]) -> None:
+        self.app = app
+        self.events = events
+
+    async def __call__(self, scope, receive, send) -> None:
+        async def send_with_marker(message) -> None:
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                self.events.append("body-end")
+
+        await self.app(scope, receive, send_with_marker)
+
+
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
@@ -32,8 +48,8 @@ def settings(tmp_path) -> Settings:
 
 @pytest.fixture(autouse=True)
 def _no_external_validation(monkeypatch):
-    """The deck validates the top link on render; tests must never hit the network."""
-    monkeypatch.setattr("imovel.web.validate_listing", lambda *args, **kwargs: True)
+    """The deck checks the top link in a background task; tests must never hit the network."""
+    monkeypatch.setattr("imovel.web.probe_status", lambda *args, **kwargs: 200)
 
 
 @pytest.fixture
@@ -51,7 +67,10 @@ def client(settings, monkeypatch):
     monkeypatch.setattr("imovel.web.fetch_detail", fake_detail)
 
     app = create_app(settings)
+    events: list[str] = []
+    app.add_middleware(_BodyEndRecorder, events=events)
     with TestClient(app) as test_client:
+        test_client.body_events = events
         with session_scope(settings) as session:
             session.add(Source(id="agency", name="Agência", type="json_ld", config={}, enabled=True))
             session.add(Source(id="portal", name="Portal", type="json_ld", config={}, enabled=True))
@@ -316,26 +335,71 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
     assert "saiu do ar" in body
 
 
-def test_deck_skips_a_listing_whose_page_is_gone(client, monkeypatch):
-    """A 410 must not be rendered, even if the listing is still flagged active."""
+def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkeypatch):
+    """A 410 must not block the render; it disappears from the next deck load."""
     _login(client)
 
     import imovel.web as web
 
-    calls: list[int] = []
+    events: list[str] = client.body_events
+    events.clear()
 
-    def fake_validate(session, settings, listing, client=None, ttl=None):
-        calls.append(listing.id)
-        if listing.id == 2:  # the most recent unseen listing
-            listing.is_active = False
-            return False
-        return True
+    def fake_probe(url, _settings, client=None, **_kwargs):
+        events.append(f"probe:{url}")
+        return 410 if url.endswith("/imovel/2") else 200
 
-    monkeypatch.setattr(web, "validate_listing", fake_validate)
+    monkeypatch.setattr(web, "probe_status", fake_probe)
 
-    body = client.get("/deck").text
-    assert 'data-id="2"' not in body
-    assert calls  # validation ran
+    first = client.get("/deck").text
+    assert 'data-id="2"' in first  # the response never waits on the portal
+    # Message ordering: the probe starts only after the final body message was delivered.
+    assert events == ["body-end", "probe:https://example.com/imovel/2"]
+
+    second = client.get("/deck").text
+    assert 'data-id="2"' not in second
+
+
+def test_link_check_discards_a_result_when_the_listing_identity_changed(client, monkeypatch, settings):
+    """A restore can reuse the id for another listing; the old URL's result must not apply."""
+    import imovel.web as web
+
+    def fake_probe(url, _settings, **_kwargs):
+        with session_scope(settings) as session:
+            session.get(Listing, 2).url = "https://example.com/imovel/replacement"
+        return 410
+
+    monkeypatch.setattr(web, "probe_status", fake_probe)
+    web._revalidate_off_request(settings, 2, client.app.state.backup)
+
+    with session_scope(settings) as session:
+        listing = session.get(Listing, 2)
+        assert listing.is_active is True
+        assert listing.link_checked_at is None
+
+
+def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypatch, settings, tmp_path):
+    """A probe that started before a restore must not write into the restored database."""
+    import imovel.web as web
+
+    backup = client.app.state.backup
+    archive = tmp_path / "original.dump"
+    backup.dump(archive)
+    restored = False
+
+    def fake_probe(url, _settings, **_kwargs):
+        nonlocal restored
+        backup.restore(archive)
+        restored = True
+        return 410
+
+    monkeypatch.setattr(web, "probe_status", fake_probe)
+    web._revalidate_off_request(settings, 2, backup)
+
+    assert restored
+    with session_scope(settings) as session:
+        listing = session.get(Listing, 2)
+        assert listing.is_active is True
+        assert listing.link_checked_at is None
 
 
 def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
@@ -344,7 +408,7 @@ def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
 
     import imovel.web as web
 
-    monkeypatch.setattr(web, "validate_listing", lambda *a, **k: True)
+    monkeypatch.setattr(web, "probe_status", lambda *a, **k: None)
 
     body = client.get("/deck").text
     assert 'class="deck-card' in body

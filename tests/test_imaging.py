@@ -23,6 +23,7 @@ def make_settings(**overrides: object) -> SimpleNamespace:
     values: dict[str, object] = {
         "user_agent": "test-agent",
         "request_timeout": 5,
+        "images_timeout": 5,
         "images_allowed_hosts": ("cdn.example.com",),
         "images_cache_max_mb": 1,
         "images_max_bytes": 1024,
@@ -100,6 +101,15 @@ def test_uses_default_allowlist_when_setting_missing(tmp_path: Path) -> None:
         content, media_type = proxy.fetch("https://static.imovelweb.com.br/photo.jpg")
     assert content == PAYLOAD
     assert media_type == "image/png"
+
+
+def test_image_timeout_is_shorter_than_the_scrape_timeout(tmp_path: Path) -> None:
+    """Images are on the page's path, so the proxy must not inherit the 40 s scrape budget."""
+    proxy_settings = make_settings(images_timeout=7.5)
+    with ImageProxy(
+        proxy_settings, cache_dir=tmp_path / "cache", transport=make_rejecting_transport()
+    ) as proxy:
+        assert proxy._client.timeout.read == 7.5
 
 
 def test_caches_downloaded_image(tmp_path: Path) -> None:

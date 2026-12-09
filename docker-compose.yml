@@ -35,6 +35,7 @@ services:
       TZ: ${TZ}
       LOG_LEVEL: ${LOG_LEVEL}
       IMAGES_CACHE_DIR: /app/.cache/img
+      IMAGES_TIMEOUT: ${IMAGES_TIMEOUT:-10.0}
     ports:
       - "${APP_PORT}:8000"
     depends_on:
