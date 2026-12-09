@@ -39,7 +39,7 @@ def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, 
         .where(Listing.group_key.in_(keys), Listing.is_active.is_(True))
         .group_by(Listing.group_key)
     ).all()
-    return {group_key: count for group_key, count in rows}
+    return dict(rows)
 
 
 def _order(statement, sort: str):

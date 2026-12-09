@@ -16,11 +16,13 @@ from .web import build_web
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """Close the long-lived HTTP clients when the application shuts down."""
-    yield
-    for name in ("detail_client", "image_proxy"):
-        resource = getattr(app.state, name, None)
-        if resource is not None:
-            resource.close()
+    try:
+        yield
+    finally:
+        for name in ("detail_client", "image_proxy"):
+            resource = getattr(app.state, name, None)
+            if resource is not None:
+                resource.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
