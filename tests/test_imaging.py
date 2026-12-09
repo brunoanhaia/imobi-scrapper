@@ -230,6 +230,20 @@ def test_negative_cache_expires_and_retries(tmp_path: Path) -> None:
     assert not miss_path.exists()
 
 
+def test_under_cap_does_not_rescan_the_cache(tmp_path: Path, monkeypatch) -> None:
+    """A write must not stat the whole cache directory while it is well under the cap."""
+    proxy_settings = make_settings(images_cache_max_mb=64)
+    with ImageProxy(
+        proxy_settings, cache_dir=tmp_path / "cache", transport=make_image_transport()
+    ) as proxy:
+        calls: list[int] = []
+        monkeypatch.setattr(proxy, "_evict", lambda: calls.append(1))
+        proxy.fetch("https://cdn.example.com/a.png")
+        proxy.fetch("https://cdn.example.com/b.png")
+
+    assert calls == []
+
+
 def test_lru_eviction_removes_oldest_entry(tmp_path: Path) -> None:
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()

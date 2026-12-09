@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse, urlsplit
@@ -78,6 +79,12 @@ class ImageProxy:
             follow_redirects=True,
             timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),
         )
+        self._cache_lock = threading.Lock()
+        self._cache_cap = int(
+            getattr(settings, "images_cache_max_mb", DEFAULT_CACHE_MAX_MB) * 1024 * 1024
+        )
+        # Measured once: otherwise every write would have to stat the whole cache directory.
+        self._cache_bytes = self._measure_cache()
 
     def close(self) -> None:
         self._client.close()
@@ -119,7 +126,7 @@ class ImageProxy:
             raise
 
         self._write_cache(key, effective_url, content, media_type)
-        self._evict()
+        self._note_write(len(content))
         logger.debug("cached image %s (%s bytes)", effective_url, len(content))
         return content, media_type
 
@@ -232,38 +239,62 @@ class ImageProxy:
         payload = {"created_at": datetime.now(UTC).isoformat()}
         self._atomic_write(self._miss_path(key), json.dumps(payload).encode("utf-8"))
 
-    def _evict(self) -> None:
-        """Drop oldest files until the cache shrinks back under 90% of its cap."""
-        cap = int(getattr(self.settings, "images_cache_max_mb", DEFAULT_CACHE_MAX_MB) * 1024 * 1024)
-        entries: list[tuple[float, int, Path]] = []
+    def _note_write(self, size: int) -> None:
+        """Account a new entry and only scan the cache when the cap may be exceeded."""
+        with self._cache_lock:
+            self._cache_bytes += size + 1024  # JSON sidecar overhead
+            over_cap = self._cache_bytes > self._cache_cap
+        if over_cap:
+            self._evict()
+
+    def _measure_cache(self) -> int:
+        """Total size of the cache directory (one scan, at startup)."""
         total = 0
         try:
             for entry in self.cache_dir.iterdir():
-                try:
-                    stat = entry.stat()
-                except OSError:
-                    continue
                 if not entry.is_file():
                     continue
-                entries.append((stat.st_mtime, stat.st_size, entry))
-                total += stat.st_size
+                try:
+                    total += entry.stat().st_size
+                except OSError:
+                    continue
         except OSError:
-            return
-        if total <= cap:
-            return
+            return 0
+        return total
 
-        target = int(cap * CACHE_TARGET_RATIO)
-        removed = 0
-        for _mtime, size, entry in sorted(entries, key=lambda item: item[0]):
-            if total <= target:
-                break
+    def _evict(self) -> None:
+        """Drop oldest files until the cache shrinks back under 90% of its cap."""
+        with self._cache_lock:
+            if self._cache_bytes <= self._cache_cap:
+                return
+            entries: list[tuple[float, int, Path]] = []
+            total = 0
             try:
-                entry.unlink()
+                for entry in self.cache_dir.iterdir():
+                    if not entry.is_file():
+                        continue
+                    try:
+                        stat = entry.stat()
+                    except OSError:
+                        continue
+                    entries.append((stat.st_mtime, stat.st_size, entry))
+                    total += stat.st_size
             except OSError:
-                continue
-            total -= size
-            removed += 1
-        logger.debug("image cache evicted %s files (%s bytes left)", removed, total)
+                return
+
+            target = int(self._cache_cap * CACHE_TARGET_RATIO)
+            removed = 0
+            for _mtime, size, entry in sorted(entries, key=lambda item: item[0]):
+                if total <= target:
+                    break
+                try:
+                    entry.unlink()
+                except OSError:
+                    continue
+                total -= size
+                removed += 1
+            self._cache_bytes = total
+            logger.debug("image cache evicted %s files (%s bytes left)", removed, total)
 
     @staticmethod
     def _atomic_write(path: Path, data: bytes) -> None:
