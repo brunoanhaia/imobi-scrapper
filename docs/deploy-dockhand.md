@@ -83,6 +83,10 @@ http:
 
 - **Update**: push to `main`, then Dockhand *Deploy* (or let auto-sync run). The image is rebuilt
   and the stack redeployed; the named volumes keep the data.
+- **After restoring egress** (for example after fixing a network change): clear the stale negative
+  cache so failed photos are retried:
+  `podman exec imovel-app sh -c 'rm -f /app/data/img-cache/*.miss'`. Browsers may keep showing a
+  cached placeholder for up to one hour (`Cache-Control: max-age=3600`); a hard refresh clears it.
 - **Rollback**: deploy an earlier commit from the same Git stack (Dockhand keeps the deploy
   history); if a migration ran, restore a backup downloaded before the update.
 
@@ -98,7 +102,9 @@ http:
 - `app` and `db` publish **no** host ports. The only entry point is Traefik, gated by TinyAuth.
 - `app` joins three networks: `imovel_db` (internal, database only), `imovel_egress` (outbound,
   for the on-demand image proxy and the deck link validation) and `traefik` (ingress). Without
-  `imovel_egress` the app cannot fetch listing photos and every card falls back to the placeholder.
+  `imovel_egress` the app cannot download photos that are not already cached, so those cards
+  fall back to the placeholder; cached photos still render because the proxy checks its disk
+  cache first.
 - `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure`; `ALLOWED_HOSTS` is the public
   hostname.
 - `FORWARDED_ALLOW_IPS="*"` is safe here because the app is not reachable outside the Docker
