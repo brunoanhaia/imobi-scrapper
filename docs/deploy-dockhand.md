@@ -96,6 +96,9 @@ http:
 ## Network and security notes
 
 - `app` and `db` publish **no** host ports. The only entry point is Traefik, gated by TinyAuth.
+- `app` joins three networks: `imovel_db` (internal, database only), `imovel_egress` (outbound,
+  for the on-demand image proxy and the deck link validation) and `traefik` (ingress). Without
+  `imovel_egress` the app cannot fetch listing photos and every card falls back to the placeholder.
 - `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure`; `ALLOWED_HOSTS` is the public
   hostname.
 - `FORWARDED_ALLOW_IPS="*"` is safe here because the app is not reachable outside the Docker
