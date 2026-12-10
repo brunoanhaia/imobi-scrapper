@@ -174,6 +174,7 @@ class Triage(Base):
     )
     seen: Mapped[bool] = mapped_column(Boolean, default=False)
     interested: Mapped[str | None] = mapped_column(String(10))
+    classified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow

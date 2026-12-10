@@ -12,7 +12,7 @@ from sqlalchemy import select
 from imovel.config import Settings
 from imovel.db import session_scope
 from imovel.detail import ListingDetail
-from imovel.models import Listing, Source
+from imovel.models import Listing, Source, Triage
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
 
@@ -174,6 +174,58 @@ def test_filter_options_are_cached(client, monkeypatch):
     client.get("/novos")
 
     assert calls == [1]
+
+
+def test_triage_stores_classified_at_and_undo_clears_it(client):
+    _login(client)
+
+    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+    with session_scope(client.app.state.settings) as session:
+        row = session.get(Triage, 1)
+        assert row is not None
+        assert row.classified_at is not None
+
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+    with session_scope(client.app.state.settings) as session:
+        row = session.get(Triage, 1)
+        assert row is not None
+        assert row.classified_at is None
+
+
+def test_htmx_triage_removes_the_card(client):
+    _login(client)
+
+    response = client.post(
+        "/triagem/1",
+        data={"decision": "no", "mode": "novos"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert 'id="card-1"' in response.text
+    assert 'hx-swap-oob="delete"' in response.text
+
+
+def test_htmx_detail_triage_does_not_remove_a_card(client):
+    _login(client)
+
+    response = client.post(
+        "/triagem/1",
+        data={"decision": "no", "mode": "detail"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert 'hx-swap-oob="delete"' not in response.text
+
+
+def test_detail_shows_inserted_and_classified_times(client):
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    body = client.get("/imovel/1").text
+
+    assert "Inserido" in body
+    assert "Classificado" in body
 
 
 def test_triage_yes_moves_listing_to_interessados(client):
@@ -528,6 +580,7 @@ def test_export_csv_contains_every_field_and_the_url(client):
     assert "url" in header
     assert "photos" in header
     assert "interested" in header
+    assert "classified_at" in header
     assert "price_previous" in header
     assert len(header) == len(set(header))
     assert len(header) >= 30

@@ -30,6 +30,9 @@ def test_ensure_schema_creates_and_stamps(tmp_path):
     columns = {column["name"] for column in inspector.get_columns("listing")}
     assert {"group_key", "area_land", "area_usable", "price"} <= columns
 
+    triage_columns = {column["name"] for column in inspector.get_columns("triage")}
+    assert "classified_at" in triage_columns
+
     indexes = {index["name"] for index in inspector.get_indexes("listing")}
     assert {
         "ix_listing_active_first_seen",
