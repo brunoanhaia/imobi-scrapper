@@ -581,16 +581,16 @@ def image(request: Request, u: str, w: int | None = None) -> Response:
     proxy: ImageProxy = request.app.state.image_proxy
     try:
         content, media_type = proxy.fetch(u, width=w)
-    except ImageURLRejected as exc:
-        # Bad host/scheme: visible at INFO so a new source CDN is easy to diagnose.
-        logger.warning("image proxy rejected %s: %s", u, exc)
+    except ImageURLRejected:
+        # Do not log the request URL (untrusted input): the browser network panel shows it.
+        logger.warning("image proxy rejected a URL: host or scheme not allowed")
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
             headers={"Cache-Control": "public, max-age=3600"},
         )
     except ImageError as exc:
-        logger.debug("image proxy rejected %s: %s", u, exc)
+        logger.debug("image proxy unavailable: %s", type(exc).__name__)
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
