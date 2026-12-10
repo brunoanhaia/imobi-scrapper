@@ -232,6 +232,9 @@ def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatc
     assert response.status_code == 200
     assert 'id="detail-extra"' in response.text
     assert "450.000" in response.text
+    # The outbound link must not wait for the extra (HTMX) request.
+    assert "Ver no site" in response.text
+    assert "https://example.com/imovel/1" in response.text
 
 
 def test_detail_extra_enriches_the_page(client):

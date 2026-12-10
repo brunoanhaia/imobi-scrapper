@@ -99,7 +99,9 @@ def test_uses_default_allowlist_when_setting_missing(tmp_path: Path) -> None:
     transport = make_image_transport()
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         content, media_type = proxy.fetch("https://static.imovelweb.com.br/photo.jpg")
+        navent, _ = proxy.fetch("https://img10.naventcdn.com/photo.jpg")
     assert content == PAYLOAD
+    assert navent == PAYLOAD
     assert media_type == "image/png"
 
 

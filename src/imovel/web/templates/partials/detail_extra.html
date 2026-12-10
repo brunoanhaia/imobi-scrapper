@@ -61,11 +61,11 @@
   {% if detail and detail.error and not gone %}
     <p class="warn">Não foi possível carregar os detalhes desta página agora.</p>
   {% endif %}
+{% endif %}
 
-  {% if not gone %}
-    <a class="btn ghost detail-link" href="{{ listing.url }}" target="_blank" rel="noopener">
-      <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#external"></use></svg> Ver no site
-    </a>
-  {% endif %}
+{% if not gone %}
+  <a class="btn ghost detail-link" href="{{ listing.url }}" target="_blank" rel="noopener">
+    <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#external"></use></svg> Ver no site
+  </a>
 {% endif %}
 </div>

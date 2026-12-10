@@ -24,7 +24,7 @@ from ..config import Settings
 from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
 from ..export import SCOPES, iter_csv, iter_json
-from ..imaging import ImageError, ImageProxy
+from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from .backup_routes import router as backup_router
@@ -581,6 +581,14 @@ def image(request: Request, u: str, w: int | None = None) -> Response:
     proxy: ImageProxy = request.app.state.image_proxy
     try:
         content, media_type = proxy.fetch(u, width=w)
+    except ImageURLRejected as exc:
+        # Bad host/scheme: visible at INFO so a new source CDN is easy to diagnose.
+        logger.warning("image proxy rejected %s: %s", u, exc)
+        return Response(
+            PLACEHOLDER_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
     except ImageError as exc:
         logger.debug("image proxy rejected %s: %s", u, exc)
         return Response(

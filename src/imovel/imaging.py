@@ -31,6 +31,7 @@ DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
     "img.olx.com.br",
     "images.olx.com.br",
     "imgbr.imovelwebcdn.com",
+    "naventcdn.com",
     "http2.mlstatic.com",
     "imovelweb.com.br",
 )
