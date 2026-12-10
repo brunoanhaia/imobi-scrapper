@@ -182,45 +182,43 @@ class ImageProxy:
             try:
                 with self._client.stream("GET", current, headers=headers) as response:
                     if response.is_redirect:
-                        location = response.headers.get("location")
-                        if not location:
-                            raise ImageUnavailable(
-                                f"redirect without a location from {current}"
-                            )
-                        current = urljoin(str(response.url), location)
-                        # SSRF guard: a redirect may not escape the allowlist either.
-                        self._validate_url(current)
+                        current = self._redirect_target(response)
                         continue
-                    if response.status_code != 200:
-                        logger.warning(
-                            "image request for %s returned HTTP %s", current, response.status_code
-                        )
-                        raise ImageUnavailable(f"HTTP {response.status_code} for {current}")
-
-                    media_type = (
-                        response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                    )
-                    if not media_type.startswith("image/"):
-                        logger.warning(
-                            "image request for %s returned content type %r", current, media_type
-                        )
-                        raise ImageUnavailable(f"non-image content type for {current}")
-
-                    data = bytearray()
-                    for chunk in response.iter_bytes():
-                        data.extend(chunk)
-                        if len(data) > max_bytes:
-                            logger.warning(
-                                "image request for %s exceeded %s bytes", current, max_bytes
-                            )
-                            raise ImageUnavailable(
-                                f"image is larger than {max_bytes} bytes: {current}"
-                            )
-                    return bytes(data), media_type
+                    return self._read_image(response, current, max_bytes)
             except httpx.HTTPError as exc:
                 logger.warning("image request for %s failed: %s", current, exc)
                 raise ImageUnavailable(f"failed to fetch image {current}") from exc
         raise ImageUnavailable(f"too many redirects for {url}")
+
+    def _redirect_target(self, response: httpx.Response) -> str:
+        """Resolve a redirect location and reject it when it escapes the allowlist."""
+        location = response.headers.get("location")
+        if not location:
+            raise ImageUnavailable(f"redirect without a location from {response.url}")
+        target = urljoin(str(response.url), location)
+        self._validate_url(target)
+        return target
+
+    def _read_image(
+        self, response: httpx.Response, url: str, max_bytes: int
+    ) -> tuple[bytes, str]:
+        """Validate the response and read the body under the size limit."""
+        if response.status_code != 200:
+            logger.warning("image request for %s returned HTTP %s", url, response.status_code)
+            raise ImageUnavailable(f"HTTP {response.status_code} for {url}")
+
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if not media_type.startswith("image/"):
+            logger.warning("image request for %s returned content type %r", url, media_type)
+            raise ImageUnavailable(f"non-image content type for {url}")
+
+        data = bytearray()
+        for chunk in response.iter_bytes():
+            data.extend(chunk)
+            if len(data) > max_bytes:
+                logger.warning("image request for %s exceeded %s bytes", url, max_bytes)
+                raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
+        return bytes(data), media_type
 
     def _cache_key(self, url: str, width: int | None) -> str:
         token = f"{url}|{'' if width is None else width}"

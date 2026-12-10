@@ -38,6 +38,7 @@ DETAIL_RETRY = timedelta(minutes=10)  # after a failure, retry soon instead of w
 DECISIONS = {"yes", "no", "maybe", "seen"}
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
+LOGIN_TEMPLATE = "login.html"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
 
@@ -63,7 +64,7 @@ _settings = settings_of
 def login_page(request: Request) -> Response:
     if request.session.get("authenticated"):
         return RedirectResponse(HOME_PATH, status_code=303)
-    return templates.TemplateResponse(request, "login.html", {"error": None})
+    return templates.TemplateResponse(request, LOGIN_TEMPLATE, {"error": None})
 
 
 @router.post("/login", response_class=HTMLResponse)
@@ -79,7 +80,7 @@ def login(
     if wait > 0:
         return templates.TemplateResponse(
             request,
-            "login.html",
+            LOGIN_TEMPLATE,
             {"error": f"Muitas tentativas. Tente novamente em {int(wait) + 1}s."},
             status_code=429,
         )
@@ -91,7 +92,7 @@ def login(
         return RedirectResponse(HOME_PATH, status_code=303)
     limiter.register_failure(key)
     return templates.TemplateResponse(
-        request, "login.html", {"error": "Usuário ou senha inválidos"}, status_code=401
+        request, LOGIN_TEMPLATE, {"error": "Usuário ou senha inválidos"}, status_code=401
     )
 
 
@@ -588,7 +589,7 @@ def export_json(request: Request) -> Response:
     )
 
 
-@router.get("/img")
+@router.get("/img", responses={403: {"description": "not authenticated"}})
 def image(request: Request, u: str, w: int | None = None) -> Response:
     if not request.session.get("authenticated"):
         raise HTTPException(status_code=403, detail="not authenticated")
