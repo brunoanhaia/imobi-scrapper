@@ -785,7 +785,7 @@ h1 {
 }
 
 .bulk-hint {
-  color: var(--muted, #64748b);
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -793,8 +793,9 @@ h1 {
   margin: 0 16px 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #ecfdf5;
-  color: #065f46;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
 }
 
 .bulk-confirm {
