@@ -7,6 +7,7 @@ import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import cast
+from urllib.parse import urljoin
 
 _SPACES = re.compile(r"\s+")
 _NUMBER = re.compile(r"\d[\d.,]*")
@@ -180,6 +181,20 @@ def same_city(candidate: str | None, expected: str | None) -> bool:
     if not expected:
         return True
     return normal_key(candidate) == normal_key(expected)
+
+
+def absolute_url(base: str | None, value: str | None) -> str | None:
+    """Resolve a possibly-relative URL against the source host, keeping only http(s)."""
+    if not value:
+        return None
+    candidate = str(value).strip()
+    if not candidate or candidate.lower().startswith("data:"):
+        return None
+    if candidate.startswith("//"):
+        return f"https:{candidate}"
+    base_url = f"{base.rstrip('/')}/" if base else ""
+    resolved = urljoin(base_url, candidate)
+    return resolved if resolved.startswith(("http://", "https://")) else None
 
 
 def content_hash(**fields: object) -> str:
