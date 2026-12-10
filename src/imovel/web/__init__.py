@@ -39,6 +39,7 @@ DETAIL_RETRY = timedelta(minutes=10)  # after a failure, retry soon instead of w
 DECISIONS = {"yes", "no", "maybe", "seen"}
 BULK_DECISIONS = {"yes", "no", "maybe"}
 BULK_ACTIONS = {"yes": "Aprovar", "no": "Remover", "maybe": "Marcar como talvez"}
+INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
@@ -287,7 +288,7 @@ def triage(
     if decision not in DECISIONS:
         if target:
             return RedirectResponse(_with_params(target, flash="error", card=listing_id), 303)
-        raise HTTPException(status_code=400, detail="decisão inválida")
+        raise HTTPException(status_code=400, detail=INVALID_DECISION)
 
     settings = _settings(request)
     with session_scope(settings) as session:
@@ -379,7 +380,11 @@ def undo(
 # --------------------------------------------------------------------------- bulk triage
 
 
-@router.post("/triagem/lote/preview", response_class=HTMLResponse)
+@router.post(
+    "/triagem/lote/preview",
+    response_class=HTMLResponse,
+    responses={400: {"description": INVALID_DECISION}},
+)
 def bulk_preview(
     request: Request,
     q: str = Form(""),
@@ -389,7 +394,7 @@ def bulk_preview(
     """Show how many unseen listings the bulk decision would touch."""
     ensure_auth(request)
     if decision not in BULK_DECISIONS:
-        raise HTTPException(status_code=400, detail="decisão inválida")
+        raise HTTPException(status_code=400, detail=INVALID_DECISION)
     settings = _settings(request)
     filters = Filters.from_query_string(q)
     with session_scope(settings) as session:
@@ -412,7 +417,10 @@ def bulk_preview(
     )
 
 
-@router.post("/triagem/lote/aplicar")
+@router.post(
+    "/triagem/lote/aplicar",
+    responses={400: {"description": INVALID_DECISION}},
+)
 def bulk_apply(
     request: Request,
     q: str = Form(""),
@@ -422,7 +430,7 @@ def bulk_apply(
     """Apply one decision to every unseen listing matching the filters."""
     ensure_auth(request)
     if decision not in BULK_DECISIONS:
-        raise HTTPException(status_code=400, detail="decisão inválida")
+        raise HTTPException(status_code=400, detail=INVALID_DECISION)
     settings = _settings(request)
     filters = Filters.from_query_string(q)
     now = utcnow()
