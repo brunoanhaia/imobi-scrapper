@@ -12,7 +12,7 @@ import threading
 from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import httpx
 
@@ -43,6 +43,7 @@ DEFAULT_NEGATIVE_TTL_SECONDS = 86400
 DEFAULT_CACHE_MAX_MB = 2048
 DEFAULT_TIMEOUT = 10.0  # shorter than request_timeout: images are on the page's critical path
 CACHE_TARGET_RATIO = 0.9
+MAX_REDIRECTS = 5
 
 
 class ImageError(Exception):
@@ -77,7 +78,7 @@ class ImageProxy:
         self._user_agent = getattr(settings, "user_agent", "imovel-image-proxy/0.1")
         self._client = httpx.Client(
             transport=transport,
-            follow_redirects=True,
+            follow_redirects=False,
             timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),
         )
         self._cache_lock = threading.Lock()
@@ -170,35 +171,56 @@ class ImageProxy:
         return False
 
     def _download(self, url: str, referer: str) -> tuple[bytes, str]:
-        """Perform the HTTP request, enforcing the size guard and final-redirect host check."""
+        """Fetch the image, validating every redirect hop before following it."""
         headers = {
             "User-Agent": self._user_agent,
             "Referer": referer,
         }
         max_bytes = int(getattr(self.settings, "images_max_bytes", DEFAULT_MAX_BYTES))
-        try:
-            with self._client.stream("GET", url, headers=headers) as response:
-                # SSRF guard: redirects may not escape the allowlist.
-                self._validate_url(str(response.url))
-                if response.status_code != 200:
-                    logger.warning("image request for %s returned HTTP %s", url, response.status_code)
-                    raise ImageUnavailable(f"HTTP {response.status_code} for {url}")
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            try:
+                with self._client.stream("GET", current, headers=headers) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise ImageUnavailable(
+                                f"redirect without a location from {current}"
+                            )
+                        current = urljoin(str(response.url), location)
+                        # SSRF guard: a redirect may not escape the allowlist either.
+                        self._validate_url(current)
+                        continue
+                    if response.status_code != 200:
+                        logger.warning(
+                            "image request for %s returned HTTP %s", current, response.status_code
+                        )
+                        raise ImageUnavailable(f"HTTP {response.status_code} for {current}")
 
-                media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                if not media_type.startswith("image/"):
-                    logger.warning("image request for %s returned content type %r", url, media_type)
-                    raise ImageUnavailable(f"non-image content type for {url}")
+                    media_type = (
+                        response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                    )
+                    if not media_type.startswith("image/"):
+                        logger.warning(
+                            "image request for %s returned content type %r", current, media_type
+                        )
+                        raise ImageUnavailable(f"non-image content type for {current}")
 
-                data = bytearray()
-                for chunk in response.iter_bytes():
-                    data.extend(chunk)
-                    if len(data) > max_bytes:
-                        logger.warning("image request for %s exceeded %s bytes", url, max_bytes)
-                        raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
-        except httpx.HTTPError as exc:
-            logger.warning("image request for %s failed: %s", url, exc)
-            raise ImageUnavailable(f"failed to fetch image {url}") from exc
-        return bytes(data), media_type
+                    data = bytearray()
+                    for chunk in response.iter_bytes():
+                        data.extend(chunk)
+                        if len(data) > max_bytes:
+                            logger.warning(
+                                "image request for %s exceeded %s bytes", current, max_bytes
+                            )
+                            raise ImageUnavailable(
+                                f"image is larger than {max_bytes} bytes: {current}"
+                            )
+                    return bytes(data), media_type
+            except httpx.HTTPError as exc:
+                logger.warning("image request for %s failed: %s", current, exc)
+                raise ImageUnavailable(f"failed to fetch image {current}") from exc
+        raise ImageUnavailable(f"too many redirects for {url}")
 
     def _cache_key(self, url: str, width: int | None) -> str:
         token = f"{url}|{'' if width is None else width}"

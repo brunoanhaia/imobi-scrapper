@@ -28,7 +28,7 @@ from ..imaging import ImageError, ImageProxy
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from .backup_routes import router as backup_router
-from .common import BASE_DIR, ensure_auth, settings_of, templates
+from .common import BASE_DIR, LoginLimiter, ensure_auth, settings_of, templates
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
 
 logger = logging.getLogger(__name__)
@@ -73,17 +73,29 @@ def login(
     password: str = Form(...),
 ) -> Response:
     settings = _settings(request)
+    limiter: LoginLimiter = request.app.state.login_limiter
+    key = request.client.host if request.client else "unknown"
+    wait = limiter.locked_for(key)
+    if wait > 0:
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {"error": f"Muitas tentativas. Tente novamente em {int(wait) + 1}s."},
+            status_code=429,
+        )
     if secrets.compare_digest(username, settings.admin_user) and secrets.compare_digest(
         password, settings.admin_password
     ):
+        limiter.reset(key)
         request.session["authenticated"] = True
         return RedirectResponse(HOME_PATH, status_code=303)
+    limiter.register_failure(key)
     return templates.TemplateResponse(
         request, "login.html", {"error": "Usuário ou senha inválidos"}, status_code=401
     )
 
 
-@router.get("/logout")
+@router.post("/logout")
 def logout(request: Request) -> Response:
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
@@ -578,6 +590,8 @@ def export_json(request: Request) -> Response:
 
 @router.get("/img")
 def image(request: Request, u: str, w: int | None = None) -> Response:
+    if not request.session.get("authenticated"):
+        raise HTTPException(status_code=403, detail="not authenticated")
     proxy: ImageProxy = request.app.state.image_proxy
     try:
         content, media_type = proxy.fetch(u, width=w)
@@ -608,6 +622,7 @@ def build_web(app: FastAPI, settings: Settings) -> None:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
     app.state.settings = settings
     app.state.backup = BackupManager(settings)
+    app.state.login_limiter = LoginLimiter()
     app.state.detail_client = httpx.Client(
         headers={
             "User-Agent": settings.user_agent,
