@@ -162,7 +162,16 @@ def run_source(settings: Settings, row: tuple[str, str, str, dict, bool]) -> Run
                 client.close()
 
             if error is None:
-                run.deactivated = _deactivate_missing(session, source_id, seen_ids)
+                run.deactivated = (
+                    _deactivate_missing(session, source_id, seen_ids)
+                    if _should_deactivate(scraper, error)
+                    else 0
+                )
+                if scraper is not None and not scraper.complete:
+                    logger.info(
+                        "source %s: partial enumeration, keeping unseen listings active",
+                        source_id,
+                    )
                 run.status = _status_for(run)
             else:
                 run.status = RunStatus.failed.value
@@ -188,6 +197,11 @@ def run_source(settings: Settings, row: tuple[str, str, str, dict, bool]) -> Run
         session.commit()
         session.expunge(run)
         return run
+
+
+def _should_deactivate(scraper: Scraper | None, error: Exception | None) -> bool:
+    """Only a clean, complete enumeration may mark the unseen listings as gone."""
+    return error is None and scraper is not None and scraper.complete
 
 
 def _status_for(run: Run) -> str:
@@ -256,6 +270,7 @@ def _ingest(
 
     for raw in scraper.fetch():
         if run.fetched >= criteria.max_items_per_run:
+            scraper.complete = False
             logger.warning(
                 "source %s reached max_items_per_run=%s, stopping",
                 scraper.spec.id,
