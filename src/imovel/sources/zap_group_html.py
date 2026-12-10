@@ -69,6 +69,7 @@ class ZapGroupScraper(BrowserScraper):
                     break
                 cards = HTMLParser(html).css(CARD_SELECTOR)
                 if not cards:
+                    self.complete = False
                     self.log.warning("no cards at %s (page %s)", url, page)
                     break
 
@@ -79,6 +80,8 @@ class ZapGroupScraper(BrowserScraper):
 
                 if len(cards) < config.items_per_page:
                     break
+            else:
+                self.complete = False
         finally:
             self.close_browser()
 

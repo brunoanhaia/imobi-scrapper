@@ -101,6 +101,9 @@ class Scraper(ABC):
         self.settings = settings
         self.client = client
         self.log = logger.getChild(spec.id)
+        # Set to False by scrapers that stop before enumerating the whole source (page/item
+        # caps, WAF truncation); only a complete run may deactivate unseen listings.
+        self.complete = True
 
     @property
     def config(self) -> SourceConfig:

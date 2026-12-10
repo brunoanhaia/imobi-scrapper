@@ -114,17 +114,22 @@ class ImoviewScraper(Scraper):
         for page in range(1, self.max_pages + 1):
             payload = self._fetch_page(page)
             if payload is None:
+                self.complete = False
                 return
 
             items = payload.get("lista") or []
             total = self._update_total(payload, total)
             if not items:
+                self.complete = False
                 return
 
             yield from self._parse_all(items)
 
+            if len(items) < PAGE_SIZE:
+                return
             if total and page * PAGE_SIZE >= total:
                 return
+        self.complete = False
 
     def _update_total(self, payload: dict[str, Any], total: int | None) -> int | None:
         if total is not None:
