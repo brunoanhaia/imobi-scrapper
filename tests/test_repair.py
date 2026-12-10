@@ -1,0 +1,59 @@
+"""Repair of relative URLs stored before ingestion normalized them."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+
+from imovel.config import Settings
+from imovel.db import create_all, session_scope
+from imovel.models import Listing, Source
+from imovel.repair import repair_relative_urls
+
+
+def _seed(tmp_path) -> Settings:
+    settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'repair.db'}")
+    create_all(settings)
+    with session_scope(settings) as session:
+        session.add(
+            Source(
+                id="agency",
+                name="Agência",
+                type="generic_html",
+                config={"host": "https://agency.example"},
+                enabled=True,
+            )
+        )
+        session.add(
+            Listing(
+                source_id="agency",
+                external_id="1",
+                url="imovel/1",
+                photos=["/a.jpg", "data:image/png;base64,x"],
+                photo_large="/a.jpg",
+                is_active=True,
+            )
+        )
+    return settings
+
+
+def test_repair_makes_urls_absolute(tmp_path):
+    settings = _seed(tmp_path)
+
+    stats = repair_relative_urls(settings)
+
+    assert stats == {"listings": 1, "photos": 1}
+    with session_scope(settings) as session:
+        listing = session.scalar(select(Listing))
+        assert listing.url == "https://agency.example/imovel/1"
+        assert listing.photos == ["https://agency.example/a.jpg"]
+        assert listing.photo_large == "https://agency.example/a.jpg"
+
+
+def test_repair_dry_run_does_not_write(tmp_path):
+    settings = _seed(tmp_path)
+
+    stats = repair_relative_urls(settings, dry_run=True)
+
+    assert stats == {"listings": 1, "photos": 1}
+    with session_scope(settings) as session:
+        assert session.scalar(select(Listing)).url == "imovel/1"

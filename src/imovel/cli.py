@@ -162,6 +162,18 @@ def check_links(
 
 
 @app.command()
+def repair_urls(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only report what would change."),
+) -> None:
+    """Make stored listing and image URLs absolute using each source host."""
+    _setup_logging()
+    from .repair import repair_relative_urls
+
+    stats = repair_relative_urls(get_settings(), dry_run=dry_run)
+    typer.echo(" ".join(f"{key}={value}" for key, value in stats.items()))
+
+
+@app.command()
 def stats() -> None:
     """Quick counters for the database."""
     _setup_logging()

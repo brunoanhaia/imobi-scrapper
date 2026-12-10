@@ -74,6 +74,24 @@ def test_ingest_commits_in_batches(session, criteria, settings, monkeypatch):
     assert commits == [1]
 
 
+def test_ingest_makes_relative_urls_absolute(session, criteria, settings):
+    """Relative source URLs must become absolute before the image proxy/link sees them."""
+    raw = _raw("1", url="imovel/1", photos=["/foto.jpg", "data:image/png;base64,x"])
+
+    _ingest(
+        session,
+        _make_scraper([raw], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+
+    listing = session.scalar(select(Listing))
+    assert listing.url == "https://example.com/imovel/1"
+    assert listing.photos == ["https://example.com/foto.jpg"]
+    assert listing.photo_large == "https://example.com/foto.jpg"
+
+
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
     raws = [
         _raw("1", "400000"),

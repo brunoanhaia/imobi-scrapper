@@ -22,7 +22,7 @@ from .models import (
     Triage,
     utcnow,
 )
-from .normalize import build_group_key, content_hash, normal_key
+from .normalize import absolute_url, build_group_key, content_hash, normal_key
 from .sources import RawListing, Scraper, SourceSpec, get_scraper, load_all
 
 logger = logging.getLogger(__name__)
@@ -218,7 +218,7 @@ class _Scope:
 
     def rejection(self, raw: RawListing) -> str | None:
         """Why this listing is out of scope, or ``None`` when it should be stored."""
-        if not raw.url or not raw.external_id:
+        if not raw.url or not raw.external_id or not raw.url.startswith(("http://", "https://")):
             return "invalid"
         if self._out_of_scope(raw):
             return "scope"
@@ -238,6 +238,19 @@ class _Scope:
         return False
 
 
+def _normalize_urls(raw: RawListing, host: str) -> RawListing:
+    """Make the listing URL and photos absolute so links and the image proxy work."""
+    photos = [url for photo in raw.photos if (url := absolute_url(host, photo))]
+    photo_large = absolute_url(host, raw.photo_large) or (photos[0] if photos else None)
+    return raw.model_copy(
+        update={
+            "url": absolute_url(host, raw.url) or "",
+            "photos": photos,
+            "photo_large": photo_large,
+        }
+    )
+
+
 def _ingest(
     session: Session,
     scraper: Scraper,
@@ -246,6 +259,7 @@ def _ingest(
     seen_ids: set[str],
 ) -> None:
     scope = _Scope.from_criteria(criteria)
+    host = getattr(scraper.spec.config, "host", "")
     # One query for the source's current listings instead of one SELECT per scraped item.
     existing = {
         listing.external_id: listing
@@ -264,6 +278,7 @@ def _ingest(
             break
 
         run.fetched += 1
+        raw = _normalize_urls(raw, host)
 
         if raw.external_id in seen_ids:
             continue
