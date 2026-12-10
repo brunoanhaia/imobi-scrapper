@@ -232,6 +232,10 @@ def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatc
     assert response.status_code == 200
     assert 'id="detail-extra"' in response.text
     assert "450.000" in response.text
+    # The outbound link must not wait for the extra (HTMX) request.
+    assert "Ver no site" in response.text
+    assert 'id="detail-link"' in response.text
+    assert 'href="https://example.com/imovel/1"' in response.text
 
 
 def test_detail_extra_enriches_the_page(client):
@@ -241,6 +245,7 @@ def test_detail_extra_enriches_the_page(client):
     assert "Também anunciado em" in body
     assert "250 m²" in body
     assert "450" in body  # condo fee from the on-demand detail
+    assert 'id="detail-link"' in body
 
 
 def test_image_proxy_falls_back_to_placeholder(client):
@@ -388,7 +393,8 @@ def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
         assert listing.is_active is False
 
 
-def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
+@pytest.mark.parametrize("suffix", ["", "/extra"])
+def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch, suffix):
     """A listing_detail row with a cached 410 must not keep the listing alive."""
     _login(client)
 
@@ -396,12 +402,16 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
         session.add(ListingDetailRow(listing_id=2, photos=[], error="HTTP 410 for x"))
 
     def boom(*_args, **_kwargs):
-        raise AssertionError("should not fetch again inside the retry window")
+        pytest.fail("should not fetch again inside the retry window")
 
     monkeypatch.setattr("imovel.web.fetch_detail", boom)
-    body = client.get("/imovel/2/extra").text
+    response = client.get(f"/imovel/2{suffix}")
 
-    assert "saiu do ar" in body
+    assert response.status_code == 200
+    assert "saiu do ar" in response.text
+    assert "Ver no site" not in response.text
+    with session_scope(client.app.state.settings) as session:
+        assert session.get(Listing, 2).is_active is False
 
 
 def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkeypatch):

@@ -24,7 +24,7 @@ from ..config import Settings
 from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
 from ..export import SCOPES, iter_csv, iter_json
-from ..imaging import ImageError, ImageProxy
+from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from .backup_routes import router as backup_router
@@ -451,6 +451,7 @@ def detail(listing_id: int, request: Request) -> Response:
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         detail_row = session.get(ListingDetail, listing_id)
+        verdict = _cached_verdict(session, listing, detail_row)
         triage_row = session.get(Triage, listing_id)
         photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
             listing.photos or []
@@ -464,7 +465,7 @@ def detail(listing_id: int, request: Request) -> Response:
             "group": [],
             "history": [],
             "description": "",
-            "gone": not listing.is_active,
+            "gone": verdict is True or not listing.is_active,
             "enriched": False,
         }
 
@@ -581,8 +582,16 @@ def image(request: Request, u: str, w: int | None = None) -> Response:
     proxy: ImageProxy = request.app.state.image_proxy
     try:
         content, media_type = proxy.fetch(u, width=w)
+    except ImageURLRejected:
+        # Do not log the request URL (untrusted input): the browser network panel shows it.
+        logger.warning("image proxy rejected a URL: host or scheme not allowed")
+        return Response(
+            PLACEHOLDER_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
     except ImageError as exc:
-        logger.debug("image proxy rejected %s: %s", u, exc)
+        logger.debug("image proxy unavailable: %s", type(exc).__name__)
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
