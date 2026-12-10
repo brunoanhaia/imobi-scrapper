@@ -232,6 +232,79 @@ def test_detail_shows_inserted_and_classified_times(client):
     assert "Classificado" in body
 
 
+def test_bulk_preview_counts_scoped_listings(client):
+    """The preview counts only unseen listings matching the filters."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/lote/preview",
+        data={"q": "bairro=Centro", "decision": "no", "next": "/novos"},
+    )
+
+    assert response.status_code == 200
+    assert "<b>1</b> imóvel" in response.text
+
+
+def test_bulk_apply_marks_only_matching_unseen(client):
+    """Bulk apply updates the filtered unseen listings only."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/lote/aplicar",
+        data={"q": "bairro=Centro", "decision": "no", "next": "/novos"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert "bulk=no" in response.headers["location"]
+    with session_scope(client.app.state.settings) as session:
+        centro = session.get(Triage, 1)
+        claret = session.get(Triage, 2)
+        assert centro is not None and centro.seen and centro.interested == "no"
+        assert centro.classified_at is not None
+        assert claret is None or not claret.seen
+
+
+def test_bulk_only_affects_unseen(client):
+    """A listing already triaged is not overwritten by a bulk action."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    client.post("/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"})
+
+    with session_scope(client.app.state.settings) as session:
+        first = session.get(Triage, 1)
+        second = session.get(Triage, 2)
+        assert first is not None and first.interested == "yes"
+        assert second is not None and second.interested == "no"
+
+
+def test_bulk_rejects_unknown_decision(client):
+    """Only yes/no/maybe are accepted by the bulk endpoint."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/lote/aplicar", data={"decision": "talvez", "next": "/novos"}
+    )
+
+    assert response.status_code == 400
+
+
+def test_list_shows_bulk_actions(client):
+    """The novos list exposes the bulk action form."""
+    _login(client)
+    body = client.get("/novos").text
+    assert "Ações em lote" in body
+    assert 'name="decision"' in body
+
+
+def test_bulk_notice_is_rendered(client):
+    """After applying, the list shows how many listings were processed."""
+    _login(client)
+    body = client.get("/novos?bulk=no&count=1").text
+    assert "Ação em lote (Remover)" in body
+
+
 def test_triage_yes_moves_listing_to_interessados(client):
     _login(client)
     listing_id = 1
