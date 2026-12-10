@@ -79,6 +79,7 @@ class ImageProxy:
         self._client = httpx.Client(
             transport=transport,
             follow_redirects=True,
+            event_hooks={"request": [self._validate_request]},
             timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),
         )
         self._cache_lock = threading.Lock()
@@ -170,8 +171,12 @@ class ImageProxy:
                 return True
         return False
 
+    def _validate_request(self, request: httpx.Request) -> None:
+        """Apply the outbound allowlist before the initial request and each redirect hop."""
+        self._validate_url(str(request.url))
+
     def _download(self, url: str, referer: str) -> tuple[bytes, str]:
-        """Perform the HTTP request, enforcing the size guard and final-redirect host check."""
+        """Fetch an image and enforce the response size limit."""
         headers = {
             "User-Agent": self._user_agent,
             "Referer": referer,
@@ -179,8 +184,6 @@ class ImageProxy:
         max_bytes = int(getattr(self.settings, "images_max_bytes", DEFAULT_MAX_BYTES))
         try:
             with self._client.stream("GET", url, headers=headers) as response:
-                # SSRF guard: redirects may not escape the allowlist.
-                self._validate_url(str(response.url))
                 if response.status_code != 200:
                     logger.warning("image request for %s returned HTTP %s", url, response.status_code)
                     raise ImageUnavailable(f"HTTP {response.status_code} for {url}")

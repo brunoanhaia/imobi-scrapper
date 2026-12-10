@@ -451,6 +451,7 @@ def detail(listing_id: int, request: Request) -> Response:
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         detail_row = session.get(ListingDetail, listing_id)
+        verdict = _cached_verdict(session, listing, detail_row)
         triage_row = session.get(Triage, listing_id)
         photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
             listing.photos or []
@@ -464,7 +465,7 @@ def detail(listing_id: int, request: Request) -> Response:
             "group": [],
             "history": [],
             "description": "",
-            "gone": not listing.is_active,
+            "gone": verdict is True or not listing.is_active,
             "enriched": False,
         }
 

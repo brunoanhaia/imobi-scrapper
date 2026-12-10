@@ -85,13 +85,25 @@ def test_rejects_redirect_to_non_allowlisted_host(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "cdn.example.com":
             return httpx.Response(302, headers={"Location": "https://evil.example.net/photo.jpg"})
-        return httpx.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
+        pytest.fail("blocked redirect must not reach the transport")
 
     proxy_settings = make_settings()
     transport = httpx.MockTransport(handler)
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageURLRejected):
             proxy.fetch("https://cdn.example.com/photo.jpg")
+
+
+def test_follows_redirect_between_allowlisted_https_hosts(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "cdn.example.com":
+            return httpx.Response(302, headers={"Location": "https://img10.naventcdn.com/photo.jpg"})
+        assert request.url.host == "img10.naventcdn.com"
+        return httpx.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
+
+    proxy_settings = make_settings(images_allowed_hosts=("cdn.example.com", "naventcdn.com"))
+    with ImageProxy(proxy_settings, cache_dir=tmp_path, transport=httpx.MockTransport(handler)) as proxy:
+        assert proxy.fetch("https://cdn.example.com/photo.jpg") == (PAYLOAD, "image/png")
 
 
 def test_uses_default_allowlist_when_setting_missing(tmp_path: Path) -> None:
