@@ -260,9 +260,12 @@ def test_bulk_apply_marks_only_matching_unseen(client):
     with session_scope(client.app.state.settings) as session:
         centro = session.get(Triage, 1)
         claret = session.get(Triage, 2)
-        assert centro is not None and centro.seen and centro.interested == "no"
+        assert centro is not None
+        assert centro.seen
+        assert centro.interested == "no"
         assert centro.classified_at is not None
-        assert claret is None or not claret.seen
+        if claret is not None:
+            assert not claret.seen
 
 
 def test_bulk_only_affects_unseen(client):
@@ -275,8 +278,10 @@ def test_bulk_only_affects_unseen(client):
     with session_scope(client.app.state.settings) as session:
         first = session.get(Triage, 1)
         second = session.get(Triage, 2)
-        assert first is not None and first.interested == "yes"
-        assert second is not None and second.interested == "no"
+        assert first is not None
+        assert first.interested == "yes"
+        assert second is not None
+        assert second.interested == "no"
 
 
 def test_bulk_rejects_unknown_decision(client):
