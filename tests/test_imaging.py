@@ -95,6 +95,7 @@ def test_rejects_redirect_to_non_allowlisted_host(tmp_path: Path) -> None:
 
 
 def test_follows_an_allowlisted_redirect(tmp_path: Path) -> None:
+    """Redirects inside the allowlist are followed manually."""
     calls: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

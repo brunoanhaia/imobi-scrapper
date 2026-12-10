@@ -22,6 +22,7 @@ def _settings(tmp_path) -> Settings:
 
 
 def test_second_manager_cannot_dump_concurrently(tmp_path):
+    """A second worker must not dump while the flock is held."""
     settings = _settings(tmp_path)
     first = BackupManager(settings)
     second = BackupManager(settings)
@@ -32,6 +33,7 @@ def test_second_manager_cannot_dump_concurrently(tmp_path):
 
 
 def test_sqlite_restore_removes_wal_sidecars(tmp_path):
+    """A restore must not leave a stale WAL next to the new database file."""
     settings = _settings(tmp_path)
     manager = BackupManager(settings)
     target = Path(make_url(settings.database_url).database or "")

@@ -12,6 +12,7 @@ from imovel.models import Listing, PriceHistory, Run, Source, TriageEvent
 
 
 def test_prune_keeps_the_newest_rows(tmp_path):
+    """Only rows beyond the configured limits are deleted."""
     settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'm.db'}")
     create_all(settings)
     now = datetime.now(UTC)

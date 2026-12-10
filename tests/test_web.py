@@ -141,6 +141,7 @@ def test_login_accepts_admin_credentials(client):
 
 
 def test_login_is_rate_limited(client):
+    """Too many failures lock the IP even for the right password."""
     for _ in range(5):
         response = client.post(
             "/login",
@@ -153,6 +154,7 @@ def test_login_is_rate_limited(client):
 
 
 def test_logout_is_post_only(client):
+    """Logout only accepts POST and then requires a new login."""
     _login(client)
     assert client.get("/logout", follow_redirects=False).status_code == 405
     response = client.post("/logout", follow_redirects=False)
@@ -161,12 +163,14 @@ def test_logout_is_post_only(client):
 
 
 def test_readyz_checks_the_database(client):
+    """Readiness succeeds when the database answers."""
     response = client.get("/readyz")
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
 
 
 def test_readyz_reports_unavailable_when_the_database_fails(client, monkeypatch):
+    """Readiness returns 503 when the database cannot be queried."""
     import contextlib
 
     import imovel.server as server
@@ -292,6 +296,7 @@ def test_image_proxy_falls_back_to_placeholder(client):
 
 
 def test_image_proxy_requires_authentication(client):
+    """The image proxy is not an open endpoint."""
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.status_code == 403
 
