@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.5](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.4...v0.2.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* allow the Navent CDN and render the source link before enrichment ([#15](https://github.com/brunoanhaia/imobi-scrapper/issues/15)) ([3bdd9fc](https://github.com/brunoanhaia/imobi-scrapper/commit/3bdd9fcc260b0de5755448cf2e3ce33703381ccc))
+
 ## [0.2.4](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.3...v0.2.4) (2026-12-10)
 
 
