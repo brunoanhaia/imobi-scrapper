@@ -177,6 +177,7 @@ def test_filter_options_are_cached(client, monkeypatch):
 
 
 def test_triage_stores_classified_at_and_undo_clears_it(client):
+    """Triaging records the classification time; undo clears it."""
     _login(client)
 
     client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
@@ -193,6 +194,7 @@ def test_triage_stores_classified_at_and_undo_clears_it(client):
 
 
 def test_htmx_triage_removes_the_card(client):
+    """The HTMX response deletes the triaged card out-of-band."""
     _login(client)
 
     response = client.post(
@@ -207,6 +209,7 @@ def test_htmx_triage_removes_the_card(client):
 
 
 def test_htmx_detail_triage_does_not_remove_a_card(client):
+    """Detail triage must not try to delete a list card."""
     _login(client)
 
     response = client.post(
@@ -219,6 +222,7 @@ def test_htmx_detail_triage_does_not_remove_a_card(client):
 
 
 def test_detail_shows_inserted_and_classified_times(client):
+    """The detail page shows when the listing was inserted and classified."""
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
 
