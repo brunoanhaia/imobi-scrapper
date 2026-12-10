@@ -265,6 +265,17 @@ def test_deck_renders_one_card_per_group(client):
     assert 'name="next"' in body
 
 
+def test_novos_counter_matches_deck(client):
+    """The list header and the deck show the same unique-property count."""
+    _login(client)
+
+    list_body = client.get("/novos").text
+    deck_body = client.get("/deck").text
+
+    assert 'class="count">1</span>' in list_body  # two listings, one group
+    assert 'id="deck-progress">1</span>' in deck_body
+
+
 def test_deck_total_counts_ungrouped_listings_separately(client, settings):
     """Ungrouped listings must each count as their own deck group."""
     _login(client)
@@ -293,7 +304,7 @@ def test_htmx_cards_partial_skips_count_and_filter_options(client, monkeypatch):
         raise AssertionError("the cards partial must not run this query")
 
     monkeypatch.setattr(web, "filter_options", boom)
-    monkeypatch.setattr(queries, "_count", boom)
+    monkeypatch.setattr(queries, "_count_groups", boom)
 
     response = client.get("/novos", headers={"HX-Request": "true"})
     assert response.status_code == 200
