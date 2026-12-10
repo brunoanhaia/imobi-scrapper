@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.3...v0.2.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **pipeline:** only deactivate listings after a complete enumeration ([#13](https://github.com/brunoanhaia/imobi-scrapper/issues/13)) ([afe4dae](https://github.com/brunoanhaia/imobi-scrapper/commit/afe4dae1270529739ebb9f23ca6f3e81bd253b42))
+
 ## [0.2.3](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.2...v0.2.3) (2026-12-09)
 
 
