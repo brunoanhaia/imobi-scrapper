@@ -116,6 +116,9 @@ Each execution writes a `run` row with `fetched`, `kept`, `created`, `updated`, 
 `suspect` is the alarm for silent breakage: a `generic_html` source that starts returning zero
 items instead of looking like "no new listings today".
 
+`run`, `price_history` and `triage_event` are append-only and grow forever; `imovel prune`
+keeps the newest 500 runs, 730 days of price history and 5,000 triage events by default.
+
 ## Schema evolution
 
 Alembic owns the schema (`alembic.ini` + `migrations/`). `db.ensure_schema()` runs on every CLI

@@ -47,6 +47,8 @@ class BrowserClient:
             args=[
                 "--disable-blink-features=AutomationControlled",
                 "--disable-gpu",
+                # The deploy stack drops all capabilities and sets no-new-privileges, so
+                # Chromium's setuid/user-namespace sandbox cannot initialize here.
                 "--no-sandbox",
                 "--disable-dev-shm-usage",
             ],

@@ -162,6 +162,22 @@ def check_links(
 
 
 @app.command()
+def prune(
+    runs: int = typer.Option(500, "--runs", help="Keep the newest N run rows."),
+    history_days: int = typer.Option(730, "--history-days", help="Drop price history older than N days."),
+    events: int = typer.Option(5000, "--events", help="Keep the newest N triage events."),
+) -> None:
+    """Delete old audit/history rows so the database does not grow forever."""
+    _setup_logging()
+    from .maintenance import prune as run_prune
+
+    stats = run_prune(
+        get_settings(), keep_runs=runs, history_days=history_days, keep_events=events
+    )
+    typer.echo(" ".join(f"{key}={value}" for key, value in stats.items()))
+
+
+@app.command()
 def stats() -> None:
     """Quick counters for the database."""
     _setup_logging()

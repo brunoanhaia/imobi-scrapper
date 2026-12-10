@@ -94,6 +94,26 @@ def test_rejects_redirect_to_non_allowlisted_host(tmp_path: Path) -> None:
             proxy.fetch("https://cdn.example.com/photo.jpg")
 
 
+def test_follows_an_allowlisted_redirect(tmp_path: Path) -> None:
+    """Redirects inside the allowlist are followed manually."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if request.url.path == "/start.png":
+            return httpx.Response(302, headers={"Location": "/real.png"})
+        return httpx.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
+
+    with ImageProxy(
+        make_settings(), cache_dir=tmp_path / "cache", transport=httpx.MockTransport(handler)
+    ) as proxy:
+        content, media_type = proxy.fetch("https://cdn.example.com/start.png")
+
+    assert content == PAYLOAD
+    assert media_type == "image/png"
+    assert len(calls) == 2
+
+
 def test_uses_default_allowlist_when_setting_missing(tmp_path: Path) -> None:
     proxy_settings = SimpleNamespace(user_agent="test-agent", request_timeout=5)
     transport = make_image_transport()

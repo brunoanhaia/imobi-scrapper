@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +82,17 @@ class Settings(BaseSettings):
         # The container healthcheck talks to localhost with a Host header that is not the
         # public domain; accept it without weakening the domain restriction.
         return [*hosts, "localhost", "127.0.0.1"] if hosts else []
+
+    @model_validator(mode="after")
+    def _reject_development_secrets(self) -> Settings:
+        """Refuse the shipped development secrets once a public host is configured."""
+        if not self.allowed_hosts:
+            return self
+        if self.admin_password in {"admin", "change-me", ""}:
+            raise ValueError("ADMIN_PASSWORD is still a development default")
+        if self.admin_secret_key in {"insecure-development-key", "change-me-too", ""}:
+            raise ValueError("ADMIN_SECRET_KEY is still a development default")
+        return self
 
     @property
     def default_min_price(self) -> Decimal:
