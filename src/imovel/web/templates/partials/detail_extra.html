@@ -22,6 +22,10 @@
   <li><span>Condomínio</span><b>{{ (detail.condo_fee if detail and detail.condo_fee else listing.condo_fee)|brl }}</b></li>
   <li><span>IPTU</span><b>{{ (detail.iptu if detail and detail.iptu else listing.iptu)|brl }}</b></li>
   <li><span>Fonte</span><b>{{ listing.source_id }}</b></li>
+  <li><span>Inserido</span><b>{{ listing.first_seen_at|datetime }}</b></li>
+  {% if triage and triage.classified_at %}
+    <li><span>Classificado</span><b>{{ triage.classified_at|datetime }}</b></li>
+  {% endif %}
 </ul>
 
 {% if enriched %}
