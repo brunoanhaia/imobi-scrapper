@@ -1,9 +1,8 @@
-"""Add the triage classification timestamp.
+"""Add the triage classification timestamp to triage rows."""
 
-Revision ID: f4a5b6c7d8e9
-Revises: c1a2b3d4e5f6
-Create Date: 2026-12-10
-"""
+# Revision ID: f4a5b6c7d8e9
+# Revises: c1a2b3d4e5f6
+# Create Date: 2026-12-10
 
 from __future__ import annotations
 
