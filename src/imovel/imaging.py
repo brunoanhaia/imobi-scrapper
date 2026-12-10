@@ -162,7 +162,9 @@ class ImageProxy:
         return host
 
     def _host_allowed(self, host: str) -> bool:
-        suffixes = getattr(self.settings, "images_allowed_hosts", DEFAULT_ALLOWED_HOSTS)
+        suffixes = getattr(self.settings, "allowed_image_hosts", None)
+        if not suffixes:
+            suffixes = getattr(self.settings, "images_allowed_hosts", DEFAULT_ALLOWED_HOSTS)
         for raw_suffix in suffixes:
             suffix = str(raw_suffix).strip().lower().lstrip(".")
             if suffix and (host == suffix or host.endswith("." + suffix)):

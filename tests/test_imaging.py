@@ -94,6 +94,32 @@ def test_rejects_redirect_to_non_allowlisted_host(tmp_path: Path) -> None:
             proxy.fetch("https://cdn.example.com/photo.jpg")
 
 
+def test_extra_image_hosts_are_merged():
+    """Extra hosts from the environment are added to the built-in allowlist."""
+    from imovel.config import Settings
+
+    settings = Settings(
+        _env_file=None, images_extra_hosts="agency.example.com, cdn.agency.example.com"
+    )
+    assert "agency.example.com" in settings.allowed_image_hosts
+    assert "cdn.agency.example.com" in settings.allowed_image_hosts
+    assert "cdn.chavesnamao.com.br" in settings.allowed_image_hosts
+
+
+def test_uses_allowed_image_hosts_override(tmp_path: Path) -> None:
+    """The proxy honours the combined allowlist exposed by Settings."""
+    proxy_settings = make_settings(
+        allowed_image_hosts=("cdn.example.com", "extra.example.com")
+    )
+    with ImageProxy(
+        proxy_settings, cache_dir=tmp_path / "cache", transport=make_image_transport()
+    ) as proxy:
+        content, media_type = proxy.fetch("https://extra.example.com/photo.jpg")
+
+    assert content == PAYLOAD
+    assert media_type == "image/png"
+
+
 def test_uses_default_allowlist_when_setting_missing(tmp_path: Path) -> None:
     proxy_settings = SimpleNamespace(user_agent="test-agent", request_timeout=5)
     transport = make_image_transport()

@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from imovel.normalize import (
+    absolute_url,
     city_from_region,
     external_id_from_url,
     guess_property_type,
@@ -111,3 +112,19 @@ def test_build_group_key_merges_equivalent_listings():
     # missing area or price is never merged
     assert build_group_key("Jardim Claret", "house", 3, None, Decimal("450000")) is None
     assert build_group_key("Jardim Claret", "house", 3, Decimal("120"), None) is None
+
+
+def test_absolute_url_resolves_relative_paths():
+    assert absolute_url("https://site.com", "imovel/1") == "https://site.com/imovel/1"
+    assert absolute_url("https://site.com/", "/foto.jpg") == "https://site.com/foto.jpg"
+    assert (
+        absolute_url("https://site.com", "//cdn.site.com/x.jpg")
+        == "https://cdn.site.com/x.jpg"
+    )
+
+
+def test_absolute_url_keeps_absolute_and_rejects_other_schemes():
+    assert absolute_url("https://site.com", "http://cdn/x.jpg") == "http://cdn/x.jpg"
+    assert absolute_url("https://site.com", "data:image/png;base64,x") is None
+    assert absolute_url("https://site.com", "javascript:void(0)") is None
+    assert absolute_url(None, "foto.jpg") is None

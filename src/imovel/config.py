@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     images_cache_max_mb: int = 2048
     images_max_bytes: int = 8 * 1024 * 1024
     images_negative_ttl_seconds: int = 86400
+    # Extra CDN hosts for sources you add, comma-separated (merged with the defaults).
+    images_extra_hosts: str = ""
     # Images sit in the page path, so they get a much shorter budget than a scrape request.
     images_timeout: float = 10.0
 
@@ -81,6 +83,13 @@ class Settings(BaseSettings):
         # The container healthcheck talks to localhost with a Host header that is not the
         # public domain; accept it without weakening the domain restriction.
         return [*hosts, "localhost", "127.0.0.1"] if hosts else []
+
+    @property
+    def allowed_image_hosts(self) -> tuple[str, ...]:
+        extras = tuple(
+            host.strip() for host in self.images_extra_hosts.split(",") if host.strip()
+        )
+        return (*self.images_allowed_hosts, *extras)
 
     @property
     def default_min_price(self) -> Decimal:
