@@ -64,6 +64,10 @@ server confirmed it. `deck-enhance.js` (~100 lines) only translates gestures int
 to load, the buttons still work. Keyboard/tap model: **Enter opens the original ad in a new tab**
 (agency/portal page) and **tapping the card opens our detail page**, which validates the link.
 
+On `/novos`, **Ações em lote** applies approve/remove/maybe to every unseen listing matching the
+current filters (neighborhood, type, price, source); a confirmation screen shows how many
+listings will change before applying.
+
 The detail page fetches the listing page **once** on demand (7-day TTL, cached in
 `listing_detail`) — no bulk image download, no iframe (portals send `X-Frame-Options: DENY`).
 

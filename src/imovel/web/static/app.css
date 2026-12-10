@@ -767,3 +767,43 @@ h1 {
   color: var(--yes);
   font-size: 13px;
 }
+
+.bulk {
+  margin: 12px 16px;
+}
+
+.bulk summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.bulk form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bulk-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.notice {
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.bulk-confirm {
+  padding: 16px;
+}
+
+.bulk-confirm-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
