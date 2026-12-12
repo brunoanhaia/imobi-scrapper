@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.5...v0.3.0) (2026-12-12)
+
+
+### Features
+
+* bulk triage by the current filters (resubmit to main) ([#21](https://github.com/brunoanhaia/imobi-scrapper/issues/21)) ([7cba74a](https://github.com/brunoanhaia/imobi-scrapper/commit/7cba74a9773307e8a539156a91697afcd6805793))
+* harden auth, images, backups and operations ([#11](https://github.com/brunoanhaia/imobi-scrapper/issues/11)) ([d08e3dc](https://github.com/brunoanhaia/imobi-scrapper/commit/d08e3dc7c7be501828fb6d2bf716811954edda80))
+* store triage classification time and remove triaged cards ([#18](https://github.com/brunoanhaia/imobi-scrapper/issues/18)) ([a22d5d6](https://github.com/brunoanhaia/imobi-scrapper/commit/a22d5d64ccb0c5c386346a4cde02cc2caceed992))
+
+
+### Bug Fixes
+
+* **backup:** keep the restore target and use role-agnostic dumps ([#22](https://github.com/brunoanhaia/imobi-scrapper/issues/22)) ([f79053a](https://github.com/brunoanhaia/imobi-scrapper/commit/f79053aca1f6ae407a0a3e70d7eff21660049180))
+* normalize relative source URLs and repair stored rows ([#12](https://github.com/brunoanhaia/imobi-scrapper/issues/12)) ([4a92084](https://github.com/brunoanhaia/imobi-scrapper/commit/4a92084afd4d7bc7b42c6e30b4085e4fef646aa7))
+* **pipeline:** recover from a concurrent insert during upsert ([#23](https://github.com/brunoanhaia/imobi-scrapper/issues/23)) ([7edbfab](https://github.com/brunoanhaia/imobi-scrapper/commit/7edbfabff76622ea3e015c21cea77c5fd5a85a5d))
+* **web:** keep the triage event log append-only on undo ([#24](https://github.com/brunoanhaia/imobi-scrapper/issues/24)) ([25ac72d](https://github.com/brunoanhaia/imobi-scrapper/commit/25ac72dd959140d4864142bd70fd375def617626))
+* **web:** use the deck's unique-property count on the list ([#17](https://github.com/brunoanhaia/imobi-scrapper/issues/17)) ([21c7373](https://github.com/brunoanhaia/imobi-scrapper/commit/21c7373121d1f0560918fdb4ac5332cc5d2ff02f))
+
 ## [0.2.5](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.4...v0.2.5) (2026-12-10)
 
 
