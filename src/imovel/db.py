@@ -19,6 +19,10 @@ from .models import Base
 
 logger = logging.getLogger(__name__)
 
+
+class SchemaError(RuntimeError):
+    """The existing database schema is older than this version and cannot be stamped blindly."""
+
 _engines: dict[str, Engine] = {}
 _factories: dict[str, sessionmaker[Session]] = {}
 
@@ -91,14 +95,42 @@ def _alembic_config(settings: Settings):
     return config
 
 
+def _missing_columns(engine: Engine) -> list[str]:
+    """Columns present in the models but missing from tables that already exist."""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    missing: list[str] = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue
+        columns = {column["name"] for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name not in columns:
+                missing.append(f"{table.name}.{column.name}")
+    return missing
+
+
+def _assert_current_schema(engine: Engine) -> None:
+    missing = _missing_columns(engine)
+    if not missing:
+        return
+    sample = ", ".join(missing[:10]) + ("..." if len(missing) > 10 else "")
+    raise SchemaError(
+        "banco sem alembic_version e com schema antigo; faltam colunas: "
+        f"{sample}. Restaure um dump versionado ou faça o upgrade manual."
+    )
+
+
 def ensure_schema(settings: Settings) -> None:
     """Bring the database to the current schema (run migrations or bootstrap a fresh one)."""
     # Versioned database: run pending Alembic revisions. Fresh or legacy database (no
-    # ``alembic_version``): create the current schema and stamp it.
+    # ``alembic_version``): create the current schema and stamp it, but only when the existing
+    # tables already have every current column.
     engine = init_engine(settings)
     config = _alembic_config(settings)
     if config is None:
         logger.warning("alembic migrations not found; falling back to create_all")
+        _assert_current_schema(engine)
         Base.metadata.create_all(bind=engine)
         return
 
@@ -106,9 +138,11 @@ def ensure_schema(settings: Settings) -> None:
 
     if inspect(engine).has_table("alembic_version"):
         command.upgrade(config, "head")
-    else:
-        Base.metadata.create_all(bind=engine)
-        command.stamp(config, "head")
+        return
+
+    _assert_current_schema(engine)
+    Base.metadata.create_all(bind=engine)
+    command.stamp(config, "head")
 
 
 @contextmanager

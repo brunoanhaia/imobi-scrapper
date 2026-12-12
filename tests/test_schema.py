@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import inspect
 
 from imovel.config import Settings
-from imovel.db import ensure_schema, find_migrations_dir, init_engine
+from imovel.db import SchemaError, create_all, ensure_schema, find_migrations_dir, init_engine
 
 
 def _settings(tmp_path) -> Settings:
@@ -50,3 +51,24 @@ def test_ensure_schema_is_idempotent(tmp_path):
 
     engine = init_engine(settings)
     assert inspect(engine).has_table("listing")
+
+
+def test_complete_but_unstamped_schema_is_stamped(tmp_path):
+    settings = _settings(tmp_path)
+    create_all(settings)  # tables, but no alembic_version
+
+    ensure_schema(settings)
+
+    assert inspect(init_engine(settings)).has_table("alembic_version")
+
+
+def test_legacy_schema_with_missing_columns_is_rejected(tmp_path):
+    settings = _settings(tmp_path)
+    engine = init_engine(settings)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE listing (id INTEGER PRIMARY KEY, source_id VARCHAR(64))"
+        )
+
+    with pytest.raises(SchemaError, match="schema antigo"):
+        ensure_schema(settings)
