@@ -19,6 +19,10 @@ mkdir -p "$DIR"
 do_backup() {
     # busybox date has no sub-second precision, so make the name unique explicitly:
     # the safety dump must never overwrite the file being restored.
+    prune_after=1
+    if [ "${1:-}" = "--no-prune" ]; then
+        prune_after=0
+    fi
     base="$DIR/${PREFIX}$(date -u +%Y%m%d-%H%M%S)"
     target="${base}${SUFFIX}"
     n=1
@@ -26,9 +30,11 @@ do_backup() {
         target="${base}-${n}${SUFFIX}"
         n=$((n + 1))
     done
-    pg_dump --format=custom --no-owner --file "$target"
+    pg_dump --format=custom --no-owner --no-privileges --file "$target"
     echo "backup written to $target ($(du -h "$target" | cut -f1))"
-    prune
+    if [ "$prune_after" -eq 1 ]; then
+        prune
+    fi
 }
 
 prune() {
@@ -61,9 +67,10 @@ case "${1:-backup}" in
         fi
         [ -f "$file" ] || { echo "backup not found: $file" >&2; exit 2; }
         echo "safety backup before restore:"
-        do_backup
-        pg_restore --clean --if-exists --no-owner --single-transaction --dbname "$PGDATABASE" "$file"
+        do_backup --no-prune
+        pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --dbname "$PGDATABASE" "$file"
         echo "restored $file"
+        prune
         ;;
     loop)
         while :; do
