@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from imovel import __version__
 from imovel.config import Settings
 from imovel.db import session_scope
 from imovel.detail import ListingDetail
@@ -193,6 +194,20 @@ def test_readyz_reports_unavailable_when_the_database_fails(client, monkeypatch)
     monkeypatch.setattr(server, "session_scope", BrokenScope)
     response = client.get("/readyz")
     assert response.status_code == 503
+
+
+def test_version_endpoint(client):
+    """The explicit version endpoint exposes the packaged version."""
+    response = client.get("/version")
+    assert response.status_code == 200
+    assert response.json()["version"] == __version__
+
+
+def test_base_template_exposes_version(client):
+    """The UI carries the version in a meta tag and in the topbar."""
+    body = client.get("/login").text
+    assert f'name="app-version" content="{__version__}"' in body
+    assert f"v{__version__}" in body
 
 
 def test_list_shows_cards_with_price_and_neighborhood(client):

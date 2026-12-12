@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
+  <meta name="app-version" content="{{ app_version }}">
   <title>{% block title %}{{ title or "Imóveis" }}{% endblock %} · Rio Claro</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
@@ -12,7 +13,7 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/novos">Imóveis Rio Claro</a>
+    <a class="brand" href="/novos">Imóveis Rio Claro <small class="brand-version">v{{ app_version }}</small></a>
     {% if request.session.get('authenticated') %}
       <a class="link" href="/backup">backup</a>
     {% endif %}

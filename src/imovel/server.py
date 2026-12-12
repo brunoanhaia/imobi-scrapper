@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,6 +14,8 @@ from .admin import build_admin
 from .config import Settings, get_settings
 from .db import ensure_schema, init_engine, session_scope
 from .web import build_web
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -29,12 +32,17 @@ async def _lifespan(app: FastAPI):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    logger.info("imovel-scrapper %s starting", __version__)
     engine = init_engine(settings)
     ensure_schema(settings)
 
     app = FastAPI(title="imovel-scrapper", version=__version__, lifespan=_lifespan)
     build_admin(app, engine, settings)
     build_web(app, settings)
+
+    @app.get("/version", tags=["ops"])
+    def version() -> dict[str, str]:
+        return {"version": __version__}
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:

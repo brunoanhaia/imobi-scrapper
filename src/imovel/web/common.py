@@ -12,12 +12,14 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
+from .. import __version__
 from ..backup import human_size
 from ..config import Settings, get_settings
 
 BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.auto_reload = False
+templates.env.globals["app_version"] = __version__
 _DISPLAY_TZ = ZoneInfo(get_settings().tz)
 
 
