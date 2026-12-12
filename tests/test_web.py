@@ -12,7 +12,7 @@ from sqlalchemy import select
 from imovel.config import Settings
 from imovel.db import session_scope
 from imovel.detail import ListingDetail
-from imovel.models import Listing, Source, Triage
+from imovel.models import Listing, Source, Triage, TriageEvent
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
 
@@ -636,6 +636,23 @@ def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
 
     body = client.get("/deck").text
     assert 'class="deck-card' in body
+
+
+def test_undo_appends_an_event_instead_of_deleting(client):
+    """Undo keeps the audit trail by appending an event."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+
+    with session_scope(client.app.state.settings) as session:
+        events = list(
+            session.scalars(
+                select(TriageEvent)
+                .where(TriageEvent.listing_id == 1)
+                .order_by(TriageEvent.id)
+            )
+        )
+    assert [event.decision for event in events] == ["no", "undo"]
 
 
 def test_undo_with_next_returns_to_the_deck(client):
