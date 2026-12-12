@@ -286,6 +286,7 @@ def triage(
         else:
             row.seen = True
             row.interested = decision
+        row.classified_at = utcnow()
         row.updated_at = utcnow()
         session.add(TriageEvent(listing_id=listing_id, decision=decision))
         session.flush()
@@ -334,6 +335,7 @@ def undo(
         if row is not None:
             row.seen = False
             row.interested = None
+            row.classified_at = None
             row.updated_at = utcnow()
 
         listing = session.get(Listing, listing_id)

@@ -1,3 +1,6 @@
+{% if mode != 'detail' %}
+<div id="card-{{ listing_id }}" hx-swap-oob="delete"></div>
+{% endif %}
 <div id="toast" class="toast show" hx-swap-oob="true">
   <span>{{ label }}</span>
   <button class="undo"

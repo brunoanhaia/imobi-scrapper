@@ -55,6 +55,7 @@ FIELDS: tuple[str, ...] = (
     "seen",
     "interested",
     "notes",
+    "classified_at",
     "first_seen_at",
     "last_seen_at",
     "link_checked_at",
@@ -195,8 +196,18 @@ def _price_per_sqm(price: Decimal | None, area: Decimal | None) -> Decimal | Non
 
 def _triage_values(triage: Triage | None) -> dict[str, Any]:
     if triage is None:
-        return {"seen": False, "interested": None, "notes": None}
-    return {"seen": bool(triage.seen), "interested": triage.interested, "notes": triage.notes}
+        return {
+            "seen": False,
+            "interested": None,
+            "notes": None,
+            "classified_at": None,
+        }
+    return {
+        "seen": bool(triage.seen),
+        "interested": triage.interested,
+        "notes": triage.notes,
+        "classified_at": _iso(triage.classified_at),
+    }
 
 
 def _csv_cell(value: Any) -> str:

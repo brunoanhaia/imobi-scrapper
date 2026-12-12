@@ -179,12 +179,16 @@ class TriageAdmin(ModelView, model=Triage):
         Triage.listing_id,
         Triage.seen,
         Triage.interested,
+        Triage.classified_at,
         Triage.notes,
         Triage.updated_at,
     ]
     column_sortable_list = [Triage.updated_at]
     column_filters = [BooleanFilter(column=Triage.seen)]
-    column_formatters = {Triage.updated_at: _fmt_datetime}
+    column_formatters = {
+        Triage.updated_at: _fmt_datetime,
+        Triage.classified_at: _fmt_datetime,
+    }
 
 
 class SourceAdmin(ModelView, model=Source):
