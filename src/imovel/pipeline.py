@@ -330,14 +330,30 @@ def _upsert(
     _insert_or_update(session, source_id, raw, now, run)
 
 
+def _is_unique_violation(error: IntegrityError) -> bool:
+    """Whether the failure is a unique-key conflict rather than another integrity rule."""
+    orig = getattr(error, "orig", None)
+    if getattr(orig, "pgcode", None) == "23505" or getattr(orig, "sqlstate", None) == "23505":
+        return True
+    message = str(orig or error).lower()
+    return "unique constraint" in message or "duplicate key" in message
+
+
 def _insert_or_update(
     session: Session, source_id: str, raw: RawListing, now, run: Run
 ) -> Listing:
     """Insert, or fall back to an update when another process won the unique-key race."""
+    # begin_nested() flushes pending state before opening the SAVEPOINT; flush here so a
+    # failure from an earlier row cannot be mistaken for this insert's conflict.
+    # One SAVEPOINT per insert costs an extra round trip; revisit with dialect-specific
+    # ON CONFLICT if insert throughput becomes a bottleneck.
+    session.flush()
     try:
         with session.begin_nested():
-            return _insert_listing(session, source_id, raw, now, run)
-    except IntegrityError:
+            listing = _insert_listing(session, source_id, raw, now)
+    except IntegrityError as error:
+        if not _is_unique_violation(error):
+            raise
         existing = session.scalar(
             select(Listing).where(
                 Listing.source_id == source_id, Listing.external_id == raw.external_id
@@ -347,10 +363,14 @@ def _insert_or_update(
             raise
         _update_listing(session, existing, raw, now, run)
         return existing
+    # Counters live outside the savepoint: a database rollback cannot undo Python state.
+    run.created += 1
+    run.kept += 1
+    return listing
 
 
 def _insert_listing(
-    session: Session, source_id: str, raw: RawListing, now, run: Run
+    session: Session, source_id: str, raw: RawListing, now
 ) -> Listing:
     listing = Listing(
         source_id=source_id,
@@ -367,8 +387,6 @@ def _insert_listing(
     session.add(Triage(listing_id=listing.id))
     if raw.price is not None:
         session.add(PriceHistory(listing_id=listing.id, price=raw.price, seen_at=now))
-    run.created += 1
-    run.kept += 1
     return listing
 
 
