@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="bulk-confirm">
+  <a class="back" href="{{ next_url }}">← voltar</a>
+  <h1>{{ decision_label }} em lote</h1>
+  <p>
+    Isso vai aplicar <b>{{ decision_label }}</b> a
+    <b>{{ count }}</b> {% if count == 1 %}imóvel{% else %}imóveis{% endif %}
+    não visto(s) com os filtros atuais.
+  </p>
+
+  {% if filters.neighborhoods %}
+    <p><span>Bairros:</span> {{ filters.neighborhoods|join(', ') }}</p>
+  {% endif %}
+  {% if filters.property_type %}
+    <p><span>Tipo:</span> {{ filters.property_type }}</p>
+  {% endif %}
+  {% if filters.min_price or filters.max_price %}
+    <p><span>Preço:</span> {{ filters.min_price or '—' }} a {{ filters.max_price or '—' }}</p>
+  {% endif %}
+
+  <form method="post" action="/triagem/lote/aplicar" class="bulk-confirm-form">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="decision" value="{{ decision }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <button class="btn yes" type="submit">Confirmar</button>
+    <a class="btn ghost" href="{{ next_url }}">Cancelar</a>
+  </form>
+
+  <p class="bulk-hint">Isso marca os imóveis, não apaga do banco. O desfazer é individual.</p>
+</div>
+{% endblock %}
