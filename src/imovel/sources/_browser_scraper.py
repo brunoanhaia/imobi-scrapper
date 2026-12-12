@@ -37,6 +37,7 @@ class BrowserScraper(Scraper):
         try:
             return self._browser.html(url, wait_for=wait_for, fresh=fresh)
         except HttpError as exc:
+            self.complete = False
             self.log.warning("stopping pagination at %s: %s", url, exc)
             return None
 

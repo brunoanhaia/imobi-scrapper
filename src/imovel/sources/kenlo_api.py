@@ -84,17 +84,22 @@ class KenloScraper(Scraper):
         for page in range(1, self.max_pages + 1):
             payload = self._fetch_page(page)
             if payload is None:
+                self.complete = False
                 return
 
             items = payload.get("data") or []
             total = self._update_total(payload, total)
             if not items:
+                self.complete = False
                 return
 
             yield from self._parse_all(items)
 
+            if len(items) < config.items_per_page:
+                return
             if total and page * config.items_per_page >= total:
                 return
+        self.complete = False
 
     def _update_total(self, payload: dict[str, Any], total: int | None) -> int | None:
         if total is not None:

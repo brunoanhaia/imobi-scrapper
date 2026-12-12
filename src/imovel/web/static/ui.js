@@ -115,6 +115,11 @@
     if (href.startsWith('/') && !href.startsWith('//')) window.location.assign(href);
   });
 
+  // The browser can restore a list from bfcache after a triage; reload so the card is gone.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+  });
+
   window.addEventListener('online', flushQueue);
   window.addEventListener('offline', () => {
     setOnlineState(false);

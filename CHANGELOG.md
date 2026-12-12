@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.5](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.4...v0.2.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* allow the Navent CDN and render the source link before enrichment ([#15](https://github.com/brunoanhaia/imobi-scrapper/issues/15)) ([3bdd9fc](https://github.com/brunoanhaia/imobi-scrapper/commit/3bdd9fcc260b0de5755448cf2e3ce33703381ccc))
+
+## [0.2.4](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.3...v0.2.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **pipeline:** only deactivate listings after a complete enumeration ([#13](https://github.com/brunoanhaia/imobi-scrapper/issues/13)) ([afe4dae](https://github.com/brunoanhaia/imobi-scrapper/commit/afe4dae1270529739ebb9f23ca6f3e81bd253b42))
+
+## [0.2.3](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.2...v0.2.3) (2026-12-09)
+
+
+### Performance Improvements
+
+* cut list/export/scrape CPU and DB load ([#9](https://github.com/brunoanhaia/imobi-scrapper/issues/9)) ([0a8de3b](https://github.com/brunoanhaia/imobi-scrapper/commit/0a8de3bb46bdbed5d6a70766ca0af3d84d577733))
+
 ## [0.2.2](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.1...v0.2.2) (2026-12-09)
 
 

@@ -110,6 +110,8 @@ class GenericHtmlScraper(Scraper):
         for page in range(config.page_start, self.max_pages + config.page_start):
             cards = self._fetch_page(path, page, config)
             if not cards:
+                # Zero cards can also mean a broken selector; never deactivate on that.
+                self.complete = False
                 return
             for card in cards:
                 raw = self._parse_card(card)
@@ -117,6 +119,7 @@ class GenericHtmlScraper(Scraper):
                     yield raw
             if len(cards) < config.items_per_page:
                 return
+        self.complete = False
 
     def _fetch_page(self, path: str, page: int, config: GenericHtmlConfig) -> list:
         url = self._page_url(path, page)

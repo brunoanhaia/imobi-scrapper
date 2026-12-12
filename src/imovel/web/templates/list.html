@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div class="head-row">
-    <h1>{{ title }} <span class="count">{{ total }}</span></h1>
+    <h1>{{ title }} <span class="count">{{ total }}</span> imóveis</h1>
     <a class="icon-btn" href="/deck?{{ query }}" title="Modo deck" aria-label="Modo deck">
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#deck"></use></svg>
     </a>
@@ -25,6 +25,24 @@
   </div>
   {% include "partials/filters.html" %}
 </div>
+
+{% if bulk %}
+  <p class="notice">Ação em lote ({{ bulk_action }}) aplicada a {{ bulk_count }} {% if bulk_count == 1 %}imóvel{% else %}imóveis{% endif %}.</p>
+{% endif %}
+
+{% if mode == 'novos' and total %}
+<details class="bulk">
+  <summary>Ações em lote</summary>
+  <p class="bulk-hint">Aplica aos imóveis não vistos com os filtros atuais. Você confirma a quantidade na próxima tela.</p>
+  <form method="post" action="/triagem/lote/preview">
+    <input type="hidden" name="q" value="{{ query }}">
+    <input type="hidden" name="next" value="{{ current_url }}">
+    <button class="btn yes" type="submit" name="decision" value="yes">Aprovar todos</button>
+    <button class="btn no" type="submit" name="decision" value="no">Remover todos</button>
+    <button class="btn maybe" type="submit" name="decision" value="maybe">Marcar todos como talvez</button>
+  </form>
+</details>
+{% endif %}
 
 <div id="cards" class="cards">
   {% include "partials/cards.html" %}

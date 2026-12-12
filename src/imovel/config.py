@@ -61,6 +61,7 @@ class Settings(BaseSettings):
         "img.olx.com.br",
         "images.olx.com.br",
         "imgbr.imovelwebcdn.com",
+        "naventcdn.com",
         "http2.mlstatic.com",
         "imovelweb.com.br",
     )
@@ -68,6 +69,8 @@ class Settings(BaseSettings):
     images_cache_max_mb: int = 2048
     images_max_bytes: int = 8 * 1024 * 1024
     images_negative_ttl_seconds: int = 86400
+    # Extra CDN hosts for sources you add, comma-separated (merged with the defaults).
+    images_extra_hosts: str = ""
     # Images sit in the page path, so they get a much shorter budget than a scrape request.
     images_timeout: float = 10.0
 
@@ -93,6 +96,13 @@ class Settings(BaseSettings):
         if self.admin_secret_key in {"insecure-development-key", "change-me-too", ""}:
             raise ValueError("ADMIN_SECRET_KEY is still a development default")
         return self
+
+    @property
+    def allowed_image_hosts(self) -> tuple[str, ...]:
+        extras = tuple(
+            host.strip() for host in self.images_extra_hosts.split(",") if host.strip()
+        )
+        return (*self.images_allowed_hosts, *extras)
 
     @property
     def default_min_price(self) -> Decimal:

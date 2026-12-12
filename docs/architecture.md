@@ -82,7 +82,9 @@ declared once per type, not per site.
   (undo + statistics). The scraper still never touches either.
 - `/img` proxies listing photos: host allowlist (SSRF guard), per-CDN size rewriting, disk cache
   with negative caching and an LRU cap (`imaging.py`). This solves hotlink blocking, avoids
-  handing the portals your IP, and means photos are downloaded only when viewed.
+  handing the portals your IP, and means photos are downloaded only when viewed. Photos on a CDN
+  outside the built-in list need `IMAGES_EXTRA_HOSTS`; relative listing/photo URLs are made
+  absolute at ingestion (`imovel repair-urls` fixes rows stored before that).
 - `/imovel/{id}` enriches on demand: one request per listing opened, cached in `listing_detail`
   for 7 days (`detail.py` extracts og:image, JSON-LD photos and description text).
 

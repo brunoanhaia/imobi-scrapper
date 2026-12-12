@@ -162,6 +162,18 @@ def check_links(
 
 
 @app.command()
+def repair_urls(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only report what would change."),
+) -> None:
+    """Make stored listing and image URLs absolute using each source host."""
+    _setup_logging()
+    from .repair import repair_relative_urls
+
+    stats = repair_relative_urls(get_settings(), dry_run=dry_run)
+    typer.echo(" ".join(f"{key}={value}" for key, value in stats.items()))
+
+
+@app.command()
 def prune(
     runs: int = typer.Option(500, "--runs", help="Keep the newest N run rows."),
     history_days: int = typer.Option(730, "--history-days", help="Drop price history older than N days."),

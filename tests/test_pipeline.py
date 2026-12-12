@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from imovel.models import Listing, PriceHistory, Run, Source, Triage
-from imovel.pipeline import _deactivate_missing, _ingest
+from imovel.pipeline import _deactivate_missing, _ingest, _should_deactivate
 from imovel.sources.base import RawListing, Scraper, SourceConfig, SourceSpec
 
 
@@ -72,6 +72,53 @@ def test_ingest_commits_in_batches(session, criteria, settings, monkeypatch):
     )
 
     assert commits == [1]
+
+
+def test_ingest_marks_partial_when_item_cap_is_hit(session, criteria, settings):
+    """Hitting max_items_per_run must not let the run deactivate the unseen tail."""
+    criteria.max_items_per_run = 2
+    scraper = _make_scraper([_raw("1"), _raw("2"), _raw("3")], settings, criteria)
+
+    _ingest(
+        session,
+        scraper,
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+
+    assert scraper.complete is False
+
+
+def test_ingest_makes_relative_urls_absolute(session, criteria, settings):
+    """Relative source URLs must become absolute before the image proxy/link sees them."""
+    raw = _raw(
+        "1",
+        url="imovel/1",
+        photos=["https://[invalid/foto.jpg", "/foto.jpg", "data:image/png;base64,x"],
+    )
+
+    _ingest(
+        session,
+        _make_scraper([raw], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+
+    listing = session.scalar(select(Listing))
+    assert listing.url == "https://example.com/imovel/1"
+    assert listing.photos == ["https://example.com/foto.jpg"]
+    assert listing.photo_large == "https://example.com/foto.jpg"
+
+
+def test_only_complete_clean_runs_deactivate():
+    from types import SimpleNamespace
+
+    assert _should_deactivate(SimpleNamespace(complete=True), None) is True
+    assert _should_deactivate(SimpleNamespace(complete=False), None) is False
+    assert _should_deactivate(None, None) is False
+    assert _should_deactivate(SimpleNamespace(complete=True), RuntimeError("boom")) is False
 
 
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):

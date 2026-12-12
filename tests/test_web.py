@@ -12,7 +12,7 @@ from sqlalchemy import select
 from imovel.config import Settings
 from imovel.db import session_scope
 from imovel.detail import ListingDetail
-from imovel.models import Listing, Source
+from imovel.models import Listing, Source, Triage
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
 
@@ -221,6 +221,140 @@ def test_filter_options_are_cached(client, monkeypatch):
     assert calls == [1]
 
 
+def test_triage_stores_classified_at_and_undo_clears_it(client):
+    """Triaging records the classification time; undo clears it."""
+    _login(client)
+
+    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+    with session_scope(client.app.state.settings) as session:
+        row = session.get(Triage, 1)
+        assert row is not None
+        assert row.classified_at is not None
+
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+    with session_scope(client.app.state.settings) as session:
+        row = session.get(Triage, 1)
+        assert row is not None
+        assert row.classified_at is None
+
+
+def test_htmx_triage_removes_the_card(client):
+    """The HTMX response deletes the triaged card out-of-band."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/1",
+        data={"decision": "no", "mode": "novos"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert 'id="card-1"' in response.text
+    assert 'hx-swap-oob="delete"' in response.text
+
+
+def test_htmx_detail_triage_does_not_remove_a_card(client):
+    """Detail triage must not try to delete a list card."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/1",
+        data={"decision": "no", "mode": "detail"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert 'hx-swap-oob="delete"' not in response.text
+
+
+def test_detail_shows_inserted_and_classified_times(client):
+    """The detail page shows when the listing was inserted and classified."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    body = client.get("/imovel/1").text
+
+    assert "Inserido" in body
+    assert "Classificado" in body
+
+
+def test_bulk_preview_counts_scoped_listings(client):
+    """The preview counts only unseen listings matching the filters."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/lote/preview",
+        data={"q": "bairro=Centro", "decision": "no", "next": "/novos"},
+    )
+
+    assert response.status_code == 200
+    assert "<b>1</b> imóvel" in response.text
+
+
+def test_bulk_apply_marks_only_matching_unseen(client):
+    """Bulk apply updates the filtered unseen listings only."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/lote/aplicar",
+        data={"q": "bairro=Centro", "decision": "no", "next": "/novos"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert "bulk=no" in response.headers["location"]
+    with session_scope(client.app.state.settings) as session:
+        centro = session.get(Triage, 1)
+        claret = session.get(Triage, 2)
+        assert centro is not None
+        assert centro.seen
+        assert centro.interested == "no"
+        assert centro.classified_at is not None
+        if claret is not None:
+            assert not claret.seen
+
+
+def test_bulk_only_affects_unseen(client):
+    """A listing already triaged is not overwritten by a bulk action."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    client.post("/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"})
+
+    with session_scope(client.app.state.settings) as session:
+        first = session.get(Triage, 1)
+        second = session.get(Triage, 2)
+        assert first is not None
+        assert first.interested == "yes"
+        assert second is not None
+        assert second.interested == "no"
+
+
+def test_bulk_rejects_unknown_decision(client):
+    """Only yes/no/maybe are accepted by the bulk endpoint."""
+    _login(client)
+
+    response = client.post(
+        "/triagem/lote/aplicar", data={"decision": "talvez", "next": "/novos"}
+    )
+
+    assert response.status_code == 400
+
+
+def test_list_shows_bulk_actions(client):
+    """The novos list exposes the bulk action form."""
+    _login(client)
+    body = client.get("/novos").text
+    assert "Ações em lote" in body
+    assert 'name="decision"' in body
+
+
+def test_bulk_notice_is_rendered(client):
+    """After applying, the list shows how many listings were processed."""
+    _login(client)
+    body = client.get("/novos?bulk=no&count=1").text
+    assert "Ação em lote (Remover)" in body
+
+
 def test_triage_yes_moves_listing_to_interessados(client):
     _login(client)
     listing_id = 1
@@ -277,6 +411,10 @@ def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatc
     assert response.status_code == 200
     assert 'id="detail-extra"' in response.text
     assert "450.000" in response.text
+    # The outbound link must not wait for the extra (HTMX) request.
+    assert "Ver no site" in response.text
+    assert 'id="detail-link"' in response.text
+    assert 'href="https://example.com/imovel/1"' in response.text
 
 
 def test_detail_extra_enriches_the_page(client):
@@ -286,6 +424,7 @@ def test_detail_extra_enriches_the_page(client):
     assert "Também anunciado em" in body
     assert "250 m²" in body
     assert "450" in body  # condo fee from the on-demand detail
+    assert 'id="detail-link"' in body
 
 
 def test_image_proxy_falls_back_to_placeholder(client):
@@ -310,6 +449,17 @@ def test_deck_renders_one_card_per_group(client):
     assert "deck-enhance.js" in body
     assert 'name="decision"' in body
     assert 'name="next"' in body
+
+
+def test_novos_counter_matches_deck(client):
+    """The list header and the deck show the same unique-property count."""
+    _login(client)
+
+    list_body = client.get("/novos").text
+    deck_body = client.get("/deck").text
+
+    assert 'class="count">1</span>' in list_body  # two listings, one group
+    assert 'id="deck-progress">1</span>' in deck_body
 
 
 def test_deck_total_counts_ungrouped_listings_separately(client, settings):
@@ -340,7 +490,7 @@ def test_htmx_cards_partial_skips_count_and_filter_options(client, monkeypatch):
         raise AssertionError("the cards partial must not run this query")
 
     monkeypatch.setattr(web, "filter_options", boom)
-    monkeypatch.setattr(queries, "_count", boom)
+    monkeypatch.setattr(queries, "_count_groups", boom)
 
     response = client.get("/novos", headers={"HX-Request": "true"})
     assert response.status_code == 200
@@ -440,7 +590,8 @@ def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
         assert listing.is_active is False
 
 
-def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
+@pytest.mark.parametrize("suffix", ["", "/extra"])
+def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch, suffix):
     """A listing_detail row with a cached 410 must not keep the listing alive."""
     _login(client)
 
@@ -448,12 +599,16 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch):
         session.add(ListingDetailRow(listing_id=2, photos=[], error="HTTP 410 for x"))
 
     def boom(*_args, **_kwargs):
-        raise AssertionError("should not fetch again inside the retry window")
+        pytest.fail("should not fetch again inside the retry window")
 
     monkeypatch.setattr("imovel.web.fetch_detail", boom)
-    body = client.get("/imovel/2/extra").text
+    response = client.get(f"/imovel/2{suffix}")
 
-    assert "saiu do ar" in body
+    assert response.status_code == 200
+    assert "saiu do ar" in response.text
+    assert "Ver no site" not in response.text
+    with session_scope(client.app.state.settings) as session:
+        assert session.get(Listing, 2).is_active is False
 
 
 def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkeypatch):
@@ -570,6 +725,7 @@ def test_export_csv_contains_every_field_and_the_url(client):
     assert "url" in header
     assert "photos" in header
     assert "interested" in header
+    assert "classified_at" in header
     assert "price_previous" in header
     assert len(header) == len(set(header))
     assert len(header) >= 30

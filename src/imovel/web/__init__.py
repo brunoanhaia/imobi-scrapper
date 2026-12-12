@@ -15,7 +15,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -24,9 +24,10 @@ from ..config import Settings
 from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
 from ..export import SCOPES, iter_csv, iter_json
-from ..imaging import ImageError, ImageProxy
+from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
+from ..querying import _apply_filters, _unseen
 from .backup_routes import router as backup_router
 from .common import BASE_DIR, LoginLimiter, ensure_auth, settings_of, templates
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
@@ -36,6 +37,9 @@ logger = logging.getLogger(__name__)
 DETAIL_TTL = timedelta(days=7)
 DETAIL_RETRY = timedelta(minutes=10)  # after a failure, retry soon instead of waiting a week
 DECISIONS = {"yes", "no", "maybe", "seen"}
+BULK_DECISIONS = {"yes", "no", "maybe"}
+BULK_ACTIONS = {"yes": "Aprovar", "no": "Remover", "maybe": "Marcar como talvez"}
+INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
 LOGIN_TEMPLATE = "login.html"
@@ -51,6 +55,16 @@ def _safe_next(value: str) -> str:
 def _with_params(url: str, **params: object) -> str:
     separator = "&" if "?" in url else "?"
     return f"{url}{separator}{urlencode({k: str(v) for k, v in params.items()})}"
+
+
+def _bulk_statement(filters: Filters):
+    """Active, unseen listings matching the current filters."""
+    return _apply_filters(
+        select(Listing)
+        .outerjoin(Triage, Triage.listing_id == Listing.id)
+        .where(Listing.is_active.is_(True), _unseen()),
+        filters,
+    )
 
 
 router = APIRouter()
@@ -130,6 +144,10 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     next_url = f"{request.url.path}?{query}&page={page + 1}" if query else (
         f"{request.url.path}?page={page + 1}"
     )
+    bulk = request.query_params.get("bulk")
+    bulk = bulk if bulk in BULK_DECISIONS else None
+    bulk_count_raw = request.query_params.get("count")
+    bulk_count = int(bulk_count_raw) if bulk_count_raw and bulk_count_raw.isdigit() else 0
     context = {
         "request": request,
         "cards": cards,
@@ -142,6 +160,10 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         "query": query,
         "options": options,
         "title": title,
+        "current_url": f"{request.url.path}?{query}" if query else request.url.path,
+        "bulk": bulk,
+        "bulk_count": bulk_count,
+        "bulk_action": BULK_ACTIONS.get(bulk) if bulk else None,
         "export_scope": {"novos": "novos", "yes": "yes", "maybe": "maybe", "no": "no"}.get(
             mode, "todos"
         ),
@@ -279,7 +301,7 @@ def triage(
     if decision not in DECISIONS:
         if target:
             return RedirectResponse(_with_params(target, flash="error", card=listing_id), 303)
-        raise HTTPException(status_code=400, detail="decisão inválida")
+        raise HTTPException(status_code=400, detail=INVALID_DECISION)
 
     settings = _settings(request)
     with session_scope(settings) as session:
@@ -299,6 +321,7 @@ def triage(
         else:
             row.seen = True
             row.interested = decision
+        row.classified_at = utcnow()
         row.updated_at = utcnow()
         session.add(TriageEvent(listing_id=listing_id, decision=decision))
         session.flush()
@@ -347,6 +370,7 @@ def undo(
         if row is not None:
             row.seen = False
             row.interested = None
+            row.classified_at = None
             row.updated_at = utcnow()
 
         listing = session.get(Listing, listing_id)
@@ -364,6 +388,79 @@ def undo(
         "partials/undo.html",
         {"card": card, "mode": mode},
     )
+
+
+# --------------------------------------------------------------------------- bulk triage
+
+
+@router.post(
+    "/triagem/lote/preview",
+    response_class=HTMLResponse,
+    responses={400: {"description": INVALID_DECISION}},
+)
+def bulk_preview(
+    request: Request,
+    q: str = Form(""),
+    decision: str = Form(...),
+    next_url: str = Form("", alias="next"),
+) -> Response:
+    """Show how many unseen listings the bulk decision would touch."""
+    ensure_auth(request)
+    if decision not in BULK_DECISIONS:
+        raise HTTPException(status_code=400, detail=INVALID_DECISION)
+    settings = _settings(request)
+    filters = Filters.from_query_string(q)
+    with session_scope(settings) as session:
+        count = (
+            session.scalar(select(func.count()).select_from(_bulk_statement(filters).subquery()))
+            or 0
+        )
+    return templates.TemplateResponse(
+        request,
+        "bulk_confirm.html",
+        {
+            "request": request,
+            "count": count,
+            "decision": decision,
+            "decision_label": BULK_ACTIONS[decision],
+            "q": q,
+            "next_url": _safe_next(next_url) or HOME_PATH,
+            "filters": filters,
+        },
+    )
+
+
+@router.post(
+    "/triagem/lote/aplicar",
+    responses={400: {"description": INVALID_DECISION}},
+)
+def bulk_apply(
+    request: Request,
+    q: str = Form(""),
+    decision: str = Form(...),
+    next_url: str = Form("", alias="next"),
+) -> Response:
+    """Apply one decision to every unseen listing matching the filters."""
+    ensure_auth(request)
+    if decision not in BULK_DECISIONS:
+        raise HTTPException(status_code=400, detail=INVALID_DECISION)
+    settings = _settings(request)
+    filters = Filters.from_query_string(q)
+    now = utcnow()
+    with session_scope(settings) as session:
+        listings = list(session.scalars(_bulk_statement(filters)))
+        for listing in listings:
+            row = session.get(Triage, listing.id)
+            if row is None:
+                row = Triage(listing_id=listing.id)
+                session.add(row)
+            row.seen = True
+            row.interested = decision
+            row.classified_at = now
+            row.updated_at = now
+            session.add(TriageEvent(listing_id=listing.id, decision=decision))
+    target = _safe_next(next_url) or HOME_PATH
+    return RedirectResponse(_with_params(target, bulk=decision, count=len(listings)), 303)
 
 
 # --------------------------------------------------------------------------- detail
@@ -464,6 +561,7 @@ def detail(listing_id: int, request: Request) -> Response:
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         detail_row = session.get(ListingDetail, listing_id)
+        verdict = _cached_verdict(session, listing, detail_row)
         triage_row = session.get(Triage, listing_id)
         photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
             listing.photos or []
@@ -477,7 +575,7 @@ def detail(listing_id: int, request: Request) -> Response:
             "group": [],
             "history": [],
             "description": "",
-            "gone": not listing.is_active,
+            "gone": verdict is True or not listing.is_active,
             "enriched": False,
         }
 
@@ -596,8 +694,16 @@ def image(request: Request, u: str, w: int | None = None) -> Response:
     proxy: ImageProxy = request.app.state.image_proxy
     try:
         content, media_type = proxy.fetch(u, width=w)
+    except ImageURLRejected:
+        # Do not log the request URL (untrusted input): the browser network panel shows it.
+        logger.warning("image proxy rejected a URL: host or scheme not allowed")
+        return Response(
+            PLACEHOLDER_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
     except ImageError as exc:
-        logger.debug("image proxy rejected %s: %s", u, exc)
+        logger.debug("image proxy unavailable: %s", type(exc).__name__)
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",

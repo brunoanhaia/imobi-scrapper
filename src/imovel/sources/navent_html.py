@@ -114,6 +114,7 @@ class NaventScraper(BrowserScraper):
                 tree = HTMLParser(html)
                 prices = tree.css(PRICE_SELECTOR)
                 if not prices:
+                    self.complete = False
                     self.log.warning("no cards at %s (page %s)", url, page)
                     break
 
@@ -127,6 +128,8 @@ class NaventScraper(BrowserScraper):
 
                 if len(prices) < config.items_per_page:
                     break
+            else:
+                self.complete = False
         finally:
             self.close_browser()
 
