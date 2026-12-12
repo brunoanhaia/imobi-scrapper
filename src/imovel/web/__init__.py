@@ -357,14 +357,11 @@ def undo(
     ensure_auth(request)
     settings = _settings(request)
     with session_scope(settings) as session:
-        event = session.scalar(
-            select(TriageEvent)
-            .where(TriageEvent.listing_id == listing_id)
-            .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
-            .limit(1)
-        )
-        if event is not None:
-            session.delete(event)
+        listing = session.get(Listing, listing_id)
+        if listing is None:
+            raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
+
+        session.add(TriageEvent(listing_id=listing_id, decision="undo"))
 
         row = session.get(Triage, listing_id)
         if row is not None:
@@ -373,9 +370,6 @@ def undo(
             row.classified_at = None
             row.updated_at = utcnow()
 
-        listing = session.get(Listing, listing_id)
-        if listing is None:
-            raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         card = card_payload(listing, None, 1)
 
     target = _safe_next(next_url)
