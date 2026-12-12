@@ -140,6 +140,61 @@ def test_login_accepts_admin_credentials(client):
     assert client.get("/novos").status_code == 200
 
 
+def test_login_is_rate_limited(client):
+    """Too many failures lock the IP even for the right password."""
+    for _ in range(5):
+        response = client.post(
+            "/login",
+            data={"username": "admin", "password": "wrong-password"},  # nosec B105 - test only
+        )
+        assert response.status_code == 401
+
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+    )
+    assert response.status_code == 429
+
+
+def test_logout_is_post_only(client):
+    """Logout only accepts POST and then requires a new login."""
+    _login(client)
+    assert client.get("/logout", follow_redirects=False).status_code == 405
+    response = client.post("/logout", follow_redirects=False)
+    assert response.status_code == 303
+    assert client.get("/novos", follow_redirects=False).status_code == 307
+
+
+def test_readyz_checks_the_database(client):
+    """Readiness succeeds when the database answers."""
+    response = client.get("/readyz")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+
+
+def test_readyz_reports_unavailable_when_the_database_fails(client, monkeypatch):
+    """Readiness returns 503 when the database cannot be queried."""
+    import imovel.server as server
+
+    class BrokenScope:
+        """Context manager that fails as soon as the database is entered."""
+
+        def __init__(self, _settings) -> None:
+            self.settings = _settings
+
+        def __enter__(self):
+            """Raise to simulate a database that is not reachable."""
+            raise RuntimeError("database is down")
+
+        def __exit__(self, *_exc) -> bool:
+            """Do not swallow the simulated failure."""
+            return False
+
+    monkeypatch.setattr(server, "session_scope", BrokenScope)
+    response = client.get("/readyz")
+    assert response.status_code == 503
+
+
 def test_list_shows_cards_with_price_and_neighborhood(client):
     _login(client)
     body = client.get("/novos").text
@@ -383,9 +438,16 @@ def test_detail_extra_enriches_the_page(client):
 
 
 def test_image_proxy_falls_back_to_placeholder(client):
+    _login(client)
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/svg+xml")
+
+
+def test_image_proxy_requires_authentication(client):
+    """The image proxy is not an open endpoint."""
+    response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
+    assert response.status_code == 403
 
 
 def test_deck_renders_one_card_per_group(client):

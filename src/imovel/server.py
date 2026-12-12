@@ -5,11 +5,13 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from . import __version__
 from .admin import build_admin
 from .config import Settings, get_settings
-from .db import ensure_schema, init_engine
+from .db import ensure_schema, init_engine, session_scope
 from .web import build_web
 
 
@@ -37,5 +39,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    @app.get("/readyz", tags=["ops"])
+    def readyz() -> JSONResponse:
+        """Readiness: unlike liveness, this fails when the database is unreachable."""
+        try:
+            with session_scope(settings) as session:
+                session.execute(text("SELECT 1"))
+        except Exception:  # noqa: BLE001 - any database failure means "not ready"
+            return JSONResponse(
+                {"status": "unavailable", "version": __version__}, status_code=503
+            )
+        return JSONResponse({"status": "ready", "version": __version__})
 
     return app

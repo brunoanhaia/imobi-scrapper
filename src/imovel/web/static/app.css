@@ -64,6 +64,19 @@ img {
   font-size: 14px;
 }
 
+.logout-form {
+  display: inline;
+  margin: 0;
+}
+
+.logout-form .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
 .tabbar {
   position: fixed;
   bottom: 0;

@@ -25,6 +25,11 @@ from sqlalchemy.engine import make_url
 from .config import Settings
 from .db import ensure_schema, init_engine
 
+try:  # POSIX only; the deployment is Linux, but keep the local thread lock as a fallback.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
 logger = logging.getLogger(__name__)
 
 DUMP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.dump$")
@@ -66,6 +71,7 @@ class BackupManager:
         self.state_dir = Path(settings.state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.flag = self.state_dir / "maintenance"
+        self.lock_path = self.state_dir / "backup.lock"
         self.maintenance = threading.Event()
         if self.flag.exists():
             logger.warning("removing a stale maintenance flag from a previous run")
@@ -228,6 +234,9 @@ class BackupManager:
         temporary = target.with_name(f"{target.name}.restore")
         try:
             self._sqlite_copy(uploaded, temporary)
+            # A WAL from the previous database must never be replayed against the new file.
+            for suffix in ("-wal", "-shm", "-journal"):
+                target.with_name(f"{target.name}{suffix}").unlink(missing_ok=True)
             os.replace(temporary, target)
         except (OSError, sqlite3.Error):
             temporary.unlink(missing_ok=True)
@@ -323,7 +332,22 @@ class BackupManager:
     def _exclusive(self) -> Iterator[None]:
         if not self._lock.acquire(blocking=False):
             raise BackupBusy("outro backup ou restauração já está em andamento")
+        handle = None
         try:
+            if fcntl is not None:
+                # Multiple workers share the state volume; the thread lock is per process.
+                handle = self.lock_path.open("a+", encoding="utf-8")
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as error:
+                    raise BackupBusy(
+                        "outro backup ou restauração já está em andamento"
+                    ) from error
             yield
         finally:
+            if handle is not None:
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                finally:
+                    handle.close()
             self._lock.release()

@@ -16,7 +16,9 @@
     {% if request.session.get('authenticated') %}
       <a class="link" href="/backup">backup</a>
     {% endif %}
-    <a class="link" href="/logout">sair</a>
+    <form method="post" action="/logout" class="logout-form">
+      <button type="submit" class="link">sair</button>
+    </form>
   </header>
 
   <p id="offline-banner" class="offline-banner" hidden>
