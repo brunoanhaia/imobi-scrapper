@@ -92,7 +92,11 @@ def test_ingest_marks_partial_when_item_cap_is_hit(session, criteria, settings):
 
 def test_ingest_makes_relative_urls_absolute(session, criteria, settings):
     """Relative source URLs must become absolute before the image proxy/link sees them."""
-    raw = _raw("1", url="imovel/1", photos=["/foto.jpg", "data:image/png;base64,x"])
+    raw = _raw(
+        "1",
+        url="imovel/1",
+        photos=["https://[invalid/foto.jpg", "/foto.jpg", "data:image/png;base64,x"],
+    )
 
     _ingest(
         session,

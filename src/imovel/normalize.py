@@ -193,7 +193,10 @@ def absolute_url(base: str | None, value: str | None) -> str | None:
     if candidate.startswith("//"):
         return f"https:{candidate}"
     base_url = f"{base.rstrip('/')}/" if base else ""
-    resolved = urljoin(base_url, candidate)
+    try:
+        resolved = urljoin(base_url, candidate)
+    except ValueError:
+        return None
     return resolved if resolved.startswith(("http://", "https://")) else None
 
 
