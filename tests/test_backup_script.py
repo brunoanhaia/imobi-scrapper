@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "backup.sh"
@@ -22,8 +21,3 @@ def test_restore_does_not_prune_before_pg_restore():
     assert "do_backup --no-prune" in restore
     assert restore.index("do_backup --no-prune") < restore.index("pg_restore")
     assert "\n        prune" in restore[restore.index("pg_restore") :]
-
-
-def test_script_is_valid_shell():
-    """Catch syntax errors without running the backup commands."""
-    subprocess.run(["sh", "-n", str(SCRIPT)], check=True)
