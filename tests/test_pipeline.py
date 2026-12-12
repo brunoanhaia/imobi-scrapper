@@ -6,9 +6,16 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from imovel.models import Listing, PriceHistory, Run, Source, Triage
-from imovel.pipeline import _deactivate_missing, _ingest, _should_deactivate
+from imovel.pipeline import (
+    _deactivate_missing,
+    _ingest,
+    _is_unique_violation,
+    _should_deactivate,
+    _upsert,
+)
 from imovel.sources.base import RawListing, Scraper, SourceConfig, SourceSpec
 
 
@@ -119,6 +126,70 @@ def test_only_complete_clean_runs_deactivate():
     assert _should_deactivate(SimpleNamespace(complete=False), None) is False
     assert _should_deactivate(None, None) is False
     assert _should_deactivate(SimpleNamespace(complete=True), RuntimeError("boom")) is False
+
+
+def _seed_race_listing(session) -> None:
+    """Store the row that a concurrent process inserted after the prefetch."""
+    session.add(
+        Listing(
+            source_id="test",
+            external_id="1",
+            url="https://example.com/imovel/1",
+            title="Casa",
+            price=Decimal("400000"),
+            is_active=True,
+        )
+    )
+    session.flush()
+
+
+def _assert_race_recovered(session, run) -> None:
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    assert listing is not None
+    assert listing.price == Decimal("420000")
+    assert run.updated == 1
+    assert run.created == 0
+    assert run.kept == 1
+    assert session.query(Listing).count() == 1
+    assert session.query(PriceHistory).count() == 1
+
+
+def test_upsert_recovers_from_a_unique_key_race(session, criteria, settings):
+    """A concurrent insert between prefetch and write must fall back to an update."""
+    _seed_race_listing(session)
+    run = _new_run(session, criteria)
+
+    _upsert(session, "test", _raw("1", price="420000"), run, {})
+
+    _assert_race_recovered(session, run)
+
+
+def test_upsert_recovers_from_a_unique_key_race_without_prefetch(
+    session, criteria, settings, monkeypatch
+):
+    """The fallback SELECT can miss a row that appears before the insert."""
+    _seed_race_listing(session)
+    run = _new_run(session, criteria)
+    real_scalar = session.scalar
+    calls = {"count": 0}
+
+    def scalar(*args, **kwargs):
+        calls["count"] += 1
+        return None if calls["count"] == 1 else real_scalar(*args, **kwargs)
+
+    monkeypatch.setattr(session, "scalar", scalar)
+    _upsert(session, "test", _raw("1", price="420000"), run, None)
+
+    assert calls["count"] == 2
+    _assert_race_recovered(session, run)
+
+
+def test_only_unique_violations_are_treated_as_a_race():
+    unique = IntegrityError("insert", {}, Exception("UNIQUE constraint failed: listing.url"))
+    not_null = IntegrityError("insert", {}, Exception("NOT NULL constraint failed: listing.url"))
+
+    assert _is_unique_violation(unique) is True
+    assert _is_unique_violation(not_null) is False
 
 
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
