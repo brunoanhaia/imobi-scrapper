@@ -90,6 +90,28 @@ def test_ingest_marks_partial_when_item_cap_is_hit(session, criteria, settings):
     assert scraper.complete is False
 
 
+def test_ingest_makes_relative_urls_absolute(session, criteria, settings):
+    """Relative source URLs must become absolute before the image proxy/link sees them."""
+    raw = _raw(
+        "1",
+        url="imovel/1",
+        photos=["https://[invalid/foto.jpg", "/foto.jpg", "data:image/png;base64,x"],
+    )
+
+    _ingest(
+        session,
+        _make_scraper([raw], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+
+    listing = session.scalar(select(Listing))
+    assert listing.url == "https://example.com/imovel/1"
+    assert listing.photos == ["https://example.com/foto.jpg"]
+    assert listing.photo_large == "https://example.com/foto.jpg"
+
+
 def test_only_complete_clean_runs_deactivate():
     from types import SimpleNamespace
 
