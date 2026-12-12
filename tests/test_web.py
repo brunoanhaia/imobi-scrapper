@@ -149,7 +149,10 @@ def test_login_is_rate_limited(client):
         )
         assert response.status_code == 401
 
-    response = client.post("/login", data={"username": "admin", "password": "secret"})
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+    )
     assert response.status_code == 429
 
 
@@ -171,16 +174,23 @@ def test_readyz_checks_the_database(client):
 
 def test_readyz_reports_unavailable_when_the_database_fails(client, monkeypatch):
     """Readiness returns 503 when the database cannot be queried."""
-    import contextlib
-
     import imovel.server as server
 
-    @contextlib.contextmanager
-    def broken(_settings):
-        raise RuntimeError("database is down")
-        yield  # pragma: no cover - never reached
+    class BrokenScope:
+        """Context manager that fails as soon as the database is entered."""
 
-    monkeypatch.setattr(server, "session_scope", broken)
+        def __init__(self, _settings) -> None:
+            self.settings = _settings
+
+        def __enter__(self):
+            """Raise to simulate a database that is not reachable."""
+            raise RuntimeError("database is down")
+
+        def __exit__(self, *_exc) -> bool:
+            """Do not swallow the simulated failure."""
+            return False
+
+    monkeypatch.setattr(server, "session_scope", BrokenScope)
     response = client.get("/readyz")
     assert response.status_code == 503
 
