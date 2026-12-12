@@ -59,12 +59,25 @@ def _apply_mode(statement, mode: str):
     return statement
 
 
-def _count(session: Session, statement) -> int:
-    return session.scalar(select(func.count()).select_from(statement.order_by(None).subquery())) or 0
-
-
 def _paginate(statement, page: int):
     return statement.limit(PAGE_SIZE + 1).offset((page - 1) * PAGE_SIZE)
+
+
+def _count_groups(session: Session, filters: Filters, mode: str = "novos") -> int:
+    """Count distinct listing groups for a mode; the deck and the list share this metric."""
+    grouped = func.count(func.distinct(Listing.group_key))
+    ungrouped = func.count(func.distinct(case((Listing.group_key.is_(None), Listing.id))))
+    statement = (
+        select(grouped + ungrouped)
+        .select_from(Listing)
+        .outerjoin(Triage, Triage.listing_id == Listing.id)
+        .where(Listing.is_active.is_(True))
+    )
+    statement = _apply_mode(statement, mode)
+    if mode == "novos":
+        statement = statement.where(_deck_scope())
+    statement = _apply_filters(statement, filters)
+    return session.scalar(statement) or 0
 
 
 def fetch_cards(
@@ -75,9 +88,9 @@ def fetch_cards(
     sort: str = "recent",
     with_total: bool = True,
 ) -> tuple[list[dict], bool, int]:
-    """Return (cards, has_next, total) for a triage mode."""
+    """Return (cards, has_next, total) for a triage mode; total counts distinct listings."""
     statement = _apply_mode(_card_statement(filters), mode)
-    total = _count(session, statement) if with_total else 0
+    total = _count_groups(session, filters, mode) if with_total else 0
     statement = _order(statement, sort)
 
     rows = session.execute(_paginate(statement, page)).all()
@@ -89,22 +102,6 @@ def fetch_cards(
         for listing, triage in rows
     ]
     return cards, has_next, total
-
-
-def _count_groups(session: Session, filters: Filters) -> int:
-    """Count distinct deck groups without materialising the unseen rows in Python."""
-    grouped = func.count(func.distinct(Listing.group_key))
-    ungrouped = func.count(func.distinct(case((Listing.group_key.is_(None), Listing.id))))
-    statement = (
-        _apply_filters(
-            select(grouped + ungrouped)
-            .select_from(Listing)
-            .outerjoin(Triage, Triage.listing_id == Listing.id)
-            .where(Listing.is_active.is_(True), _unseen(), _deck_scope()),
-            filters,
-        )
-    )
-    return session.scalar(statement) or 0
 
 
 def _unique_cards(rows, limit: int) -> tuple[list[dict], dict[int, str | None]]:
