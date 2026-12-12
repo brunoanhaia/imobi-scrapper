@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from imovel.models import Listing, PriceHistory, Run, Source, Triage
-from imovel.pipeline import _deactivate_missing, _ingest, _should_deactivate
+from imovel.pipeline import _deactivate_missing, _ingest, _should_deactivate, _upsert
 from imovel.sources.base import RawListing, Scraper, SourceConfig, SourceSpec
 
 
@@ -97,6 +97,30 @@ def test_only_complete_clean_runs_deactivate():
     assert _should_deactivate(SimpleNamespace(complete=False), None) is False
     assert _should_deactivate(None, None) is False
     assert _should_deactivate(SimpleNamespace(complete=True), RuntimeError("boom")) is False
+
+
+def test_upsert_recovers_from_a_unique_key_race(session, criteria, settings):
+    """A concurrent insert between prefetch and write must fall back to an update."""
+    session.add(
+        Listing(
+            source_id="test",
+            external_id="1",
+            url="https://example.com/imovel/1",
+            title="Casa",
+            price=Decimal("400000"),
+            is_active=True,
+        )
+    )
+    session.flush()
+    run = _new_run(session, criteria)
+
+    _upsert(session, "test", _raw("1", price="420000"), run, {})
+
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    assert listing is not None
+    assert listing.price == Decimal("420000")
+    assert run.updated == 1
+    assert run.created == 0
 
 
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
