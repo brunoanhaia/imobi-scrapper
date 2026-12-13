@@ -539,14 +539,14 @@ def test_deck_renders_one_card_per_group(client):
     assert 'name="next"' in body
 
 
-def test_novos_counter_matches_deck(client):
-    """The list header and the deck show the same unique-property count."""
+def test_novos_counter_matches_the_rendered_cards(client):
+    """The list header counts every rendered row; the deck still counts unique groups."""
     _login(client)
 
     list_body = client.get("/novos").text
     deck_body = client.get("/deck").text
 
-    assert 'class="count">1</span>' in list_body  # two listings, one group
+    assert 'class="count">2</span>' in list_body  # two listings, even in one group
     assert 'id="deck-progress">1</span>' in deck_body
 
 
@@ -1702,3 +1702,57 @@ def test_deck_ignores_a_non_numeric_decided_id(client):
     body = client.get("/deck?flash=yes&decided=abc").text
 
     assert "/triagem/abc/undo" not in body
+
+
+def test_undo_restores_the_previous_decision(client):
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+
+    with session_scope(client.app.state.settings) as session:
+        row = session.get(Triage, 1)
+        assert row.seen is True
+        assert row.interested == "yes"
+
+
+def test_undo_outside_novos_removes_the_card(client):
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    response = client.post("/triagem/1/undo", data={"mode": "yes"})
+
+    assert 'hx-swap-oob="afterbegin:#cards"' not in response.text
+
+
+def test_deck_skips_many_duplicates_of_one_group(client):
+    from imovel.querying import Filters
+    from imovel.web.queries import fetch_deck
+
+    with session_scope(client.app.state.settings) as session:
+        for index in range(20):
+            session.add(
+                Listing(
+                    source_id="agency",
+                    external_id=f"dup-{index}",
+                    url=f"https://example.com/imovel/dup-{index}",
+                    title="Duplicado",
+                    group_key="same-group",
+                    is_active=True,
+                )
+            )
+        session.add(
+            Listing(
+                source_id="agency",
+                external_id="other",
+                url="https://example.com/imovel/other",
+                title="Outro",
+                group_key="other-group",
+                is_active=True,
+            )
+        )
+    with session_scope(client.app.state.settings) as session:
+        cards, _total = fetch_deck(session, Filters(), limit=2)
+
+    assert len(cards) == 2

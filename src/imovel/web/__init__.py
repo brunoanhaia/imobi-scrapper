@@ -495,6 +495,20 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
         logger.warning("link revalidation failed for listing %s", listing_id, exc_info=True)
 
 
+def _sources_count(session, listing: Listing) -> int:
+    """Distinct active sources advertising the same group, for the card badge."""
+    key = listing.group_key_override or listing.group_key
+    if not key:
+        return 1
+    count = session.scalar(
+        select(func.count(func.distinct(Listing.source_id))).where(
+            func.coalesce(Listing.group_key_override, Listing.group_key) == key,
+            Listing.is_active.is_(True),
+        )
+    )
+    return count or 1
+
+
 def _with_failed(
     session, cards: list[dict], flash: str | None, failed_id: str | None, settings: Settings
 ) -> list[dict]:
@@ -507,7 +521,7 @@ def _with_failed(
     payload = card_payload(
         failed,
         session.get(Triage, failed.id),
-        1,
+        _sources_count(session, failed),
         insight=insights_for_listing(session, failed, settings),
         median=market_for_listing(session, failed, settings),
     )
@@ -599,19 +613,36 @@ def undo(
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
 
+        history = list(
+            session.scalars(
+                select(TriageEvent)
+                .where(
+                    TriageEvent.listing_id == listing_id,
+                    TriageEvent.decision.in_(DECISIONS),
+                )
+                .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
+                .limit(2)
+            )
+        )
+        previous = history[1] if len(history) > 1 else None
         session.add(TriageEvent(listing_id=listing_id, decision="undo"))
 
         row = session.get(Triage, listing_id)
         if row is not None:
-            row.seen = False
-            row.interested = None
-            row.classified_at = None
+            if previous is None or previous.decision == "seen":
+                row.seen = False
+                row.interested = None
+                row.classified_at = None
+            else:
+                row.seen = True
+                row.interested = previous.decision
+                row.classified_at = previous.created_at
             row.updated_at = utcnow()
 
         card = card_payload(
             listing,
             row,
-            1,
+            _sources_count(session, listing),
             insight=insights_for_listing(session, listing, settings),
             median=market_for_listing(session, listing, settings),
         )

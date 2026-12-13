@@ -1,8 +1,10 @@
 <div id="toast" class="toast" hx-swap-oob="true"></div>
-{% if mode != 'detail' %}
+{% if mode == 'novos' %}
 {# htmx inserts the children of an out-of-band element: keep the card inside a wrapper. #}
 <div hx-swap-oob="afterbegin:#cards">
   {% set c = card %}
   {% include "partials/card.html" %}
 </div>
+{% elif mode != 'detail' %}
+<div id="card-{{ card.id }}" hx-swap-oob="delete"></div>
 {% endif %}

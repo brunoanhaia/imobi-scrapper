@@ -16,9 +16,17 @@
   {% if filters.property_type %}
     <p><span>Tipo:</span> {{ filters.property_type }}</p>
   {% endif %}
-  {% if filters.min_price or filters.max_price %}
-    <p><span>Preço:</span> {{ filters.min_price or '—' }} a {{ filters.max_price or '—' }}</p>
+  {% if filters.min_price is not none or filters.max_price is not none %}
+    <p><span>Preço:</span>
+      {% if filters.min_price is not none %}R$ {{ filters.min_price|brl }}{% else %}—{% endif %}
+      a
+      {% if filters.max_price is not none %}R$ {{ filters.max_price|brl }}{% else %}—{% endif %}
+    </p>
   {% endif %}
+  {% if filters.bedrooms %}<p><span>Quartos:</span> {{ filters.bedrooms }}+</p>{% endif %}
+  {% if filters.max_ppm2 is not none %}<p><span>R$/m² máx.:</span> R$ {{ filters.max_ppm2|brl }}</p>{% endif %}
+  {% if filters.source_id %}<p><span>Fonte:</span> {{ filters.source_id }}</p>{% endif %}
+  {% if filters.q %}<p><span>Busca:</span> {{ filters.q }}</p>{% endif %}
 
   {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
 

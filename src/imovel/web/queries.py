@@ -80,6 +80,21 @@ def _paginate(statement, page: int):
     return statement.limit(PAGE_SIZE + 1).offset((page - 1) * PAGE_SIZE)
 
 
+def _count_rows(session: Session, filters: Filters, mode: str = "novos") -> int:
+    """Count individual cards for the list header (the deck counts groups)."""
+    statement = (
+        select(func.count(Listing.id))
+        .select_from(Listing)
+        .outerjoin(Triage, Triage.listing_id == Listing.id)
+        .where(Listing.is_active.is_(True))
+    )
+    statement = _apply_mode(statement, mode)
+    if mode == "novos":
+        statement = statement.where(_deck_scope())
+    statement = _apply_filters(statement, filters)
+    return session.scalar(statement) or 0
+
+
 def _count_groups(session: Session, filters: Filters, mode: str = "novos") -> int:
     """Count distinct listing groups for a mode; the deck and the list share this metric."""
     grouped = func.count(func.distinct(effective_group_key()))
@@ -108,7 +123,7 @@ def fetch_cards(
 ) -> tuple[list[dict], bool, int]:
     """Return (cards, has_next, total) for a triage mode; total counts distinct listings."""
     statement = _apply_mode(_card_statement(filters), mode)
-    total = _count_groups(session, filters, mode) if with_total else 0
+    total = _count_rows(session, filters, mode) if with_total else 0
     statement = _order(statement, sort)
 
     rows = session.execute(_paginate(statement, page)).all()
@@ -190,9 +205,19 @@ def fetch_deck(
         _card_statement(filters)
         .where(_unseen(), _deck_scope())
         .order_by(Listing.first_seen_at.desc(), Listing.id.desc())
-        .limit(limit * 6)
     )
-    rows = session.execute(statement).all()
+    # A single group can contribute many rows; fetch in batches until enough distinct groups
+    # are available instead of assuming a fixed duplicate ratio.
+    rows = []
+    offset = 0
+    cards, groups = [], {}
+    while len(cards) < limit and len(rows) < 1000:
+        batch = session.execute(statement.limit(100).offset(offset)).all()
+        if not batch:
+            break
+        rows.extend(batch)
+        offset += len(batch)
+        cards, groups = _unique_cards(rows, limit)
     listings = [listing for listing, _triage in rows]
     insight_map = _insight_map(session, listings, settings)
     median_map = _median_map(session, listings, settings)
