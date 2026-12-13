@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from playwright.sync_api import Error as PlaywrightError
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
-from imovel.browser import _block_heavy_assets
+from imovel.browser import BrowserClient, _block_heavy_assets
 from imovel.sources.navent_html import NaventScraper, _card_of
 from imovel.sources.olx_html import OlxScraper
 from imovel.sources.zap_group_html import ZapGroupScraper
@@ -167,3 +169,76 @@ def test_olx_skips_other_cities(olx_scraper):
     foreign = HTMLParser(html).css_first("section.olx-adcard")
 
     assert olx_scraper._parse_card(foreign, olx_scraper.olx_config) is None
+
+
+class _FakeContext:
+    def add_init_script(self, *_args: object) -> None:
+        """Accept the anti-automation init script."""
+
+    def route(self, *_args: object) -> None:
+        """Accept the resource-blocking route."""
+
+    def new_page(self) -> SimpleNamespace:
+        """Return a page placeholder; the test never navigates."""
+        return SimpleNamespace()
+
+    def close(self) -> None:
+        """Close the fake context."""
+
+
+class _FakeBrowser:
+    def new_context(self, **_kwargs: object) -> _FakeContext:
+        """Return a fresh fake context."""
+        return _FakeContext()
+
+    def close(self) -> None:
+        """Close the fake browser."""
+
+
+class _FakeChromium:
+    def __init__(self, calls: list[bool]) -> None:
+        """Record every ``chromium_sandbox`` value asked for."""
+        self.calls = calls
+
+    def launch(self, **kwargs: object) -> _FakeBrowser:
+        """Fail once when the sandbox is requested, mimicking this container."""
+        sandbox = bool(kwargs["chromium_sandbox"])
+        self.calls.append(sandbox)
+        if sandbox:
+            raise PlaywrightError("Chromium sandbox is unavailable")
+        return _FakeBrowser()
+
+
+class _FakePlaywright:
+    def __init__(self, calls: list[bool]) -> None:
+        """Store the launch log shared with the fake Chromium."""
+        self.chromium = _FakeChromium(calls)
+
+    def stop(self) -> None:
+        """Stop the fake driver."""
+
+
+class _FakeSyncPlaywright:
+    def __init__(self, calls: list[bool]) -> None:
+        """Store the launch log shared with the fake browser."""
+        self.calls = calls
+
+    def start(self) -> _FakePlaywright:
+        """Return a driver using the shared launch log."""
+        return _FakePlaywright(self.calls)
+
+
+def test_sandbox_fallback_is_remembered_for_the_process(settings, monkeypatch, caplog):
+    """The kernel setting is process-wide: fail once, then launch without the sandbox."""
+    monkeypatch.setattr(BrowserClient, "_sandbox_unavailable", False)
+    calls: list[bool] = []
+    monkeypatch.setattr("imovel.browser.sync_playwright", lambda: _FakeSyncPlaywright(calls))
+
+    with caplog.at_level(logging.WARNING, logger="imovel.browser"):
+        with BrowserClient(settings):
+            pass
+        with BrowserClient(settings):
+            pass
+
+    assert calls == [True, False, False]
+    assert sum("sandbox" in record.message.lower() for record in caplog.records) == 1
