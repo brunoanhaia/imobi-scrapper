@@ -59,6 +59,13 @@ img {
   letter-spacing: .2px;
 }
 
+.brand-version {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 70%;
+}
+
 .topbar .link {
   color: rgb(203 213 225);
   font-size: 14px;
