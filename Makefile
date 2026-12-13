@@ -21,11 +21,12 @@ down: ## stop everything
 	$(COMPOSE) down
 
 dev: ## run the web UI locally against the compose database (no image build)
-	@DATABASE_URL=$${DATABASE_URL:-postgresql+psycopg://$${POSTGRES_USER:-imovel}:$${POSTGRES_PASSWORD:-imovel}@127.0.0.1:5432/$${POSTGRES_DB:-imovel}} \
+	@DATABASE_URL="postgresql+psycopg://imovel_app:$$($(COMPOSE) exec -T db cat /run/secrets/app_db_password)@127.0.0.1:5432/$${POSTGRES_DB:-imovel}" \
 		.venv/bin/imovel serve --host 127.0.0.1 --port 8080
 
 e2e: ## sandbox server for browser tests (throwaway database imovel_e2e, port 8081)
-	.venv/bin/python scripts/e2e.py --port 8081
+	@DATABASE_URL="postgresql+psycopg://$${POSTGRES_USER:-imovel}:$$($(COMPOSE) exec -T db cat /run/secrets/postgres_password)@127.0.0.1:5432/$${POSTGRES_DB:-imovel}" \
+		.venv/bin/python scripts/e2e.py --port 8081
 
 backup: ## dump the database into ./backups right now
 	$(COMPOSE) run --rm backup backup

@@ -80,6 +80,47 @@ def test_entrypoint_ignores_an_incomplete_app_role():
     assert url == "sentinel"
 
 
+def test_entrypoint_reads_the_app_password_file(tmp_path):
+    secret = tmp_path / "app_db_password"
+    secret.write_text("synthetic-password\n", encoding="utf-8")
+    url = _run_entrypoint(
+        {
+            "APP_DB_USER": "imovel_app",
+            "APP_DB_PASSWORD_FILE": str(secret),
+            "POSTGRES_DB": "imovel",
+            "DATABASE_URL": "postgresql+psycopg://superuser:secret@db:5432/imovel",
+        }
+    )
+    assert url == "postgresql+psycopg://imovel_app:synthetic-password@db:5432/imovel"
+
+
+def test_entrypoint_file_overrides_a_stale_env_password(tmp_path):
+    secret = tmp_path / "app_db_password"
+    secret.write_text("fresh-password\n", encoding="utf-8")
+    url = _run_entrypoint(
+        {
+            "APP_DB_USER": "imovel_app",
+            "APP_DB_PASSWORD": "stale-password",  # nosec B105 - test fixture
+            "APP_DB_PASSWORD_FILE": str(secret),
+            "POSTGRES_DB": "imovel",
+            "DATABASE_URL": "postgresql+psycopg://superuser:secret@db:5432/imovel",
+        }
+    )
+    assert url == "postgresql+psycopg://imovel_app:fresh-password@db:5432/imovel"
+
+
+def test_entrypoint_reads_the_bootstrap_password_file(tmp_path):
+    secret = tmp_path / "database_password"
+    secret.write_text("bootstrap-secret\n", encoding="utf-8")
+    url = _run_entrypoint(
+        {
+            "DATABASE_URL": "postgresql+psycopg://imovel@db:5432/imovel",
+            "DATABASE_PASSWORD_FILE": str(secret),
+        }
+    )
+    assert url == "postgresql+psycopg://imovel:bootstrap-secret@db:5432/imovel"
+
+
 def test_entrypoint_injects_and_encodes_the_bootstrap_password():
     """Compose passes the password separately so '@', '/', ':' and '%' are always safe."""
     url = _run_entrypoint(

@@ -21,17 +21,24 @@ services:
       - no-new-privileges:true
     pids_limit: 128
     mem_limit: 512m
+    entrypoint: ["/usr/local/bin/imovel-db-entrypoint.sh"]
     environment:
       POSTGRES_USER: "${POSTGRES_USER:-imovel}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       POSTGRES_DB: "${POSTGRES_DB:-imovel}"
-      APP_DB_USER: "${APP_DB_USER:-}"
-      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      APP_UID: "10001"
+      APP_GID: "10001"
     volumes:
       - imovel_pgdata:/var/lib/postgresql/data
-      - ./scripts/postgres-init.sh:/docker-entrypoint-initdb.d/10-imovel-app-role.sh:ro
+      - imovel_secrets:/run/secrets
+      - ./scripts/db-entrypoint.sh:/usr/local/bin/imovel-db-entrypoint.sh:ro
+      - ./scripts/db-rotate.sql:/app/db-rotate.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-imovel} -d ${POSTGRES_DB:-imovel}"]
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-imovel} -d ${POSTGRES_DB:-imovel} && test -f /run/secrets/db_ready
       interval: 5s
       timeout: 3s
       retries: 30
@@ -44,16 +51,11 @@ services:
     pids_limit: 128
     mem_limit: 512m
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}@db:5432/${POSTGRES_DB:-imovel}"
-      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
-      # deliberately carries no password so special characters cannot break it.
-      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+      DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB:-imovel}"
       DB_POOL_SIZE: "${DB_POOL_SIZE:-5}"
       DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-10}"
-      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
-      ADMIN_SECRET_KEY: "${ADMIN_SECRET_KEY:?Set ADMIN_SECRET_KEY}"
-      APP_DB_USER: "${APP_DB_USER:-}"
-      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
       POSTGRES_DB: "${POSTGRES_DB:-imovel}"
       DB_HOST: "${DB_HOST:-db}"
       DB_PORT: "${DB_PORT:-5432}"
@@ -84,6 +86,7 @@ services:
       FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
     volumes:
       - imovel_state:/app/data:U
+      - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
         condition: service_healthy
@@ -117,12 +120,9 @@ services:
     pids_limit: 256
     mem_limit: 1536m
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}@db:5432/${POSTGRES_DB:-imovel}"
-      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
-      # deliberately carries no password so special characters cannot break it.
-      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
-      APP_DB_USER: "${APP_DB_USER:-}"
-      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
+      DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB:-imovel}"
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
       POSTGRES_DB: "${POSTGRES_DB:-imovel}"
       DB_HOST: "${DB_HOST:-db}"
       DB_PORT: "${DB_PORT:-5432}"
@@ -139,6 +139,7 @@ services:
       STATE_DIR: /app/data
     volumes:
       - imovel_state:/app/data:U
+      - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
         condition: service_healthy
@@ -169,6 +170,8 @@ volumes:
     name: imovel_pgdata
   imovel_state:
     name: imovel_state
+  imovel_secrets:
+    name: imovel_secrets
 
 networks:
   imovel_db:

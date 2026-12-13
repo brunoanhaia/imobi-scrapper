@@ -12,9 +12,11 @@ from sqlalchemy import text
 
 from . import __version__
 from .admin import build_admin
+from .admin_account import initialize_setup
 from .auth import SharedLoginLimiter
 from .config import Settings, get_settings
 from .db import ensure_schema, init_engine, session_scope
+from .secrets import ADMIN_SECRET_FILENAME, SETUP_TOKEN_FILENAME, load_or_create_secret
 from .sessions import EPOCH_FILENAME, SessionEpoch
 from .web import build_web
 
@@ -46,17 +48,30 @@ def _warn_if_superuser(engine) -> None:
         return
     if superuser:
         logger.warning(
-            "database role is a superuser; set APP_DB_USER/APP_DB_PASSWORD to use the "
-            "least-privilege role (see docs/deploy-dockhand.md)"
+            "database role is a superuser; the container entrypoint generates and applies the "
+            "least-privilege application role automatically"
         )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    bootstrap_admin: tuple[str, str] | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     logger.info("imovel-scrapper %s starting", __version__)
+    if not settings.admin_secret_key:
+        settings = settings.model_copy(
+            update={
+                "admin_secret_key": load_or_create_secret(
+                    Path(settings.state_dir) / ADMIN_SECRET_FILENAME
+                )
+            }
+        )
     engine = init_engine(settings)
     ensure_schema(settings)
     _warn_if_superuser(engine)
+    setup_state = initialize_setup(settings, bootstrap_admin)
 
     # The interactive docs enumerate every route; keep them for local development only.
     public = bool(settings.allowed_hosts)
@@ -72,8 +87,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     session_epoch = SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
     app.state.login_limiter = rate_limiter
     app.state.session_epoch = session_epoch
+    app.state.setup_state = setup_state
+    if setup_state.configured():
+        app.state.setup_token = None
+    else:
+        token = settings.setup_token or load_or_create_secret(
+            Path(settings.state_dir) / SETUP_TOKEN_FILENAME
+        )
+        app.state.setup_token = token
+        logger.warning(
+            "Admin setup required. Open /setup and enter this setup token: %s", token
+        )
     build_admin(app, engine, settings, rate_limiter, session_epoch)
-    build_web(app, settings, rate_limiter, session_epoch)
+    build_web(app, settings, rate_limiter, session_epoch, setup_state)
 
     @app.get("/version", tags=["ops"])
     def version() -> dict[str, str]:

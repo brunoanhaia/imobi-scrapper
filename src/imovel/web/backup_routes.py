@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from ..auth import secret_matches
+from ..admin_account import verify_admin_password
 from ..backup import BackupBusy, BackupError, BackupManager
 from .common import CSRF_INVALID, csrf_token, ensure_auth, settings_of, templates, verify_csrf
 
@@ -124,7 +124,7 @@ async def backup_restore(
     verify_csrf(request, csrf)
     if confirmation.strip().upper() != "RESTAURAR":
         return _error_page(request, "Digite RESTAURAR para confirmar a substituição dos dados.")
-    if not secret_matches(password, settings.admin_password):
+    if not verify_admin_password(settings, password):
         return _error_page(request, "Senha do admin incorreta.")
 
     limit = settings.backup_max_upload_mb * 1024 * 1024

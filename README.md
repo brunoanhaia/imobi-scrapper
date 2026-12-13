@@ -22,13 +22,13 @@ pip install -e ".[dev]"
 
 imovel seed          # tables + default criteria + starter sources
 imovel scrape        # collect
-ADMIN_PASSWORD=dev-only ADMIN_SECRET_KEY=dev-only-secret imovel serve --host 127.0.0.1
-# http://localhost:8000/admin — never use the placeholder credentials on a public bind.
+imovel serve --host 127.0.0.1
+# http://localhost:8000/setup — the one-time token is printed in the server log.
+# Or create/reset the admin directly: imovel admin reset --username admin
 ```
 
-`imovel serve` refuses to bind a non-loopback address while `ADMIN_PASSWORD`/`ADMIN_SECRET_KEY`
-are still the shipped defaults (or empty). Set `ALLOW_INSECURE_DEFAULTS=true` only for a
-throwaway local instance.
+The first browser access shows the setup screen; after the administrator is created, `/login`
+is the entry point. The session signing key and the setup token are generated in `data/`.
 
 Without `DATABASE_URL` the default is `sqlite:///data/imovel.db`. If you already copied `.env`
 for the containers, override it for local runs — environment variables win over `.env`:
@@ -41,16 +41,14 @@ DATABASE_URL=sqlite:///data/imovel.db imovel scrape
 
 ```bash
 cp .env.example .env
-# Required: fill the three secrets in .env.
-openssl rand -hex 32          # -> POSTGRES_PASSWORD
-openssl rand -hex 32          # -> ADMIN_PASSWORD
-openssl rand -hex 32          # -> ADMIN_SECRET_KEY
 docker compose up -d          # or: podman-compose up -d
-docker compose logs -f scraper
+docker compose logs -f app    # find the one-time setup token
+# open http://localhost:8080/setup and create the administrator
 ```
 
 That starts `db` (Postgres), `app` (web UI on port 8000) and `scraper` (scheduled collector).
-Everything is configured through environment variables; see `.env.example`.
+Database passwords are generated in the `imovel_secrets` volume on first start; no secrets go
+in `.env`. The admin account is created at `/setup` and stored as a salted hash in Postgres.
 
 ## Triage interface
 

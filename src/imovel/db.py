@@ -11,7 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import create_engine, inspect
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import PROJECT_ROOT, Settings
@@ -35,8 +36,33 @@ def _ensure_sqlite_dir(url: str) -> None:
         Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
 
 
-def init_engine(settings: Settings) -> Engine:
+def _database_url_with_password(settings: Settings) -> str:
+    """Inject the generated app password for CLI commands run through ``compose exec``."""
     url = settings.database_url
+    if url.startswith("sqlite:"):
+        return url
+    password_file = os.environ.get("DATABASE_PASSWORD_FILE") or os.environ.get(
+        "APP_DB_PASSWORD_FILE"
+    )
+    if not password_file:
+        return url
+    try:
+        password = Path(password_file).read_text(encoding="utf-8").strip()
+    except OSError:
+        return url
+    if not password:
+        return url
+    try:
+        parsed = make_url(url, keep_blank_values=True)
+    except ArgumentError:
+        return url
+    if parsed.password or not parsed.username:
+        return url
+    return parsed.set(password=password).render_as_string(hide_password=False)
+
+
+def init_engine(settings: Settings) -> Engine:
+    url = _database_url_with_password(settings)
     if url in _engines:
         return _engines[url]
 
@@ -61,7 +87,7 @@ def init_engine(settings: Settings) -> Engine:
 
 def get_session_factory(settings: Settings) -> sessionmaker[Session]:
     init_engine(settings)
-    return _factories[settings.database_url]
+    return _factories[_database_url_with_password(settings)]
 
 
 def create_all(settings: Settings) -> None:
@@ -91,7 +117,8 @@ def _alembic_config(settings: Settings):
     ini_path = migrations_dir.parent / "alembic.ini"
     config = Config(str(ini_path)) if ini_path.exists() else Config()
     config.set_main_option("script_location", str(migrations_dir))
-    config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+    url = _database_url_with_password(settings)
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     return config
 
 

@@ -22,6 +22,9 @@ from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
 from imovel.sources.base import RawListing
 
+ADMIN_USER = "admin"
+ADMIN_PASSWORD = "test-admin-password"  # nosec B105 - test fixture
+
 
 class _BodyEndRecorder:
     """Pure ASGI middleware that records when the final response-body message is sent."""
@@ -45,8 +48,7 @@ def settings(tmp_path) -> Settings:
         _env_file=None,
         database_url=f"sqlite:///{tmp_path / 'web.db'}",
         rate_limit_seconds=0.0,
-        admin_user="admin",
-        admin_password="secret",  # nosec B106 - test fixture, not a real secret
+        admin_secret_key="insecure-development-key",
         backup_dir=str(tmp_path / "backups"),
         state_dir=str(tmp_path),
     )
@@ -72,7 +74,7 @@ def client(settings, monkeypatch):
 
     monkeypatch.setattr("imovel.web.fetch_detail", fake_detail)
 
-    app = create_app(settings)
+    app = create_app(settings, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     events: list[str] = []
     app.add_middleware(_BodyEndRecorder, events=events)
     with TestClient(app) as test_client:
@@ -122,7 +124,7 @@ def client(settings, monkeypatch):
 
 def _login(client: TestClient) -> None:
     response = client.post(
-        "/login", data={"username": "admin", "password": "secret"}, follow_redirects=False  # nosec B105
+        "/login", data={"username": "admin", "password": ADMIN_PASSWORD}, follow_redirects=False  # nosec B105
     )
     assert response.status_code == 303
     # The triage UI writes the session CSRF token into the base template; HTMX sends it as a
@@ -172,7 +174,7 @@ def test_login_is_rate_limited(client):
 
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
     )
     assert response.status_code == 429
 
@@ -930,7 +932,7 @@ def test_restore_roundtrip_restores_the_previous_state(client, settings):
     token = _csrf(client)
     response = client.post(
         "/backup/restore",
-        data={"csrf": token, "password": "secret", "confirmation": "RESTAURAR"},  # nosec B105
+        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},  # nosec B105
         files={"file": ("backup.dump", dump, "application/octet-stream")},
         follow_redirects=False,
     )
@@ -963,7 +965,7 @@ def test_restore_rejects_an_invalid_archive(client):
     token = _csrf(client)
     response = client.post(
         "/backup/restore",
-        data={"csrf": token, "password": "secret", "confirmation": "RESTAURAR"},  # nosec B105
+        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},  # nosec B105
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
@@ -978,7 +980,7 @@ def test_restore_reports_missing_columns_in_an_unversioned_archive(client, tmp_p
     _login(client)
     response = client.post(
         "/backup/restore",
-        data={"csrf": _csrf(client), "password": "secret", "confirmation": "RESTAURAR"},  # nosec B105
+        data={"csrf": _csrf(client), "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},  # nosec B105
         files={"file": (archive.name, archive.read_bytes(), "application/octet-stream")},
     )
     assert response.status_code == 400
@@ -991,7 +993,7 @@ def test_restore_requires_the_confirmation_word(client):
     token = _csrf(client)
     response = client.post(
         "/backup/restore",
-        data={"csrf": token, "password": "secret", "confirmation": "sim"},  # nosec B105
+        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "sim"},  # nosec B105
         files={"file": ("backup.dump", b"whatever", "application/octet-stream")},
     )
     assert response.status_code == 400
@@ -1011,7 +1013,7 @@ def test_maintenance_blocks_the_triage_pages(client):
 def test_backup_can_be_disabled(settings, monkeypatch):
     monkeypatch.setattr("imovel.web.fetch_detail", lambda *args, **kwargs: None)
     disabled = settings.model_copy(update={"backup_enabled": False})
-    app = create_app(disabled)
+    app = create_app(disabled, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as client:
         _login(client)
         assert client.get("/backup").status_code == 404
@@ -1019,7 +1021,7 @@ def test_backup_can_be_disabled(settings, monkeypatch):
 
 def test_allowed_hosts_rejects_unknown_domains(settings):
     restricted = settings.model_copy(update={"allowed_hosts": "imoveis.example.com"})
-    app = create_app(restricted)
+    app = create_app(restricted, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as client:
         assert client.get("/login", headers={"host": "imoveis.example.com"}).status_code == 200
         assert client.get("/login", headers={"host": "evil.example"}).status_code == 400
@@ -1028,7 +1030,7 @@ def test_allowed_hosts_rejects_unknown_domains(settings):
 def test_triage_requires_a_csrf_token(client):
     """A logged-in write without the session token is rejected."""
     client.post(
-        "/login", data={"username": "admin", "password": "secret"}, follow_redirects=False  # nosec B105
+        "/login", data={"username": "admin", "password": ADMIN_PASSWORD}, follow_redirects=False  # nosec B105
     )
     response = client.post("/triagem/1", data={"decision": "yes"})
     assert response.status_code == 400
@@ -1125,7 +1127,7 @@ def test_restore_rejects_a_non_ascii_password_without_crashing(client):
 def test_cross_site_origin_is_rejected(client):
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         headers={"origin": "https://evil.example"},
     )
     assert response.status_code == 403
@@ -1134,7 +1136,7 @@ def test_cross_site_origin_is_rejected(client):
 def test_cross_site_fetch_metadata_is_rejected(client):
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         headers={"sec-fetch-site": "cross-site"},
     )
     assert response.status_code == 403
@@ -1143,7 +1145,7 @@ def test_cross_site_fetch_metadata_is_rejected(client):
 def test_same_origin_post_is_allowed(client):
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         headers={"origin": "http://testserver"},
         follow_redirects=False,
     )
@@ -1179,11 +1181,10 @@ def test_openapi_is_disabled_for_a_public_host(settings):
     public = settings.model_copy(
         update={
             "allowed_hosts": "imoveis.example.com",
-            "admin_password": "synthetic-password",  # nosec B105 - test fixture
             "admin_secret_key": "synthetic-secret-key",  # nosec B105 - test fixture
         }
     )
-    app = create_app(public)
+    app = create_app(public, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as local_client:
         response = local_client.get(
             "/openapi.json", headers={"host": "imoveis.example.com"}
@@ -1193,11 +1194,11 @@ def test_openapi_is_disabled_for_a_public_host(settings):
 
 def test_https_sessions_use_the_host_cookie_prefix(settings):
     secure = settings.model_copy(update={"session_https_only": True})
-    app = create_app(secure)
+    app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
         response = secure_client.post(
             "/login",
-            data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+            data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
             follow_redirects=False,
         )
     cookies = response.headers.get_list("set-cookie")
@@ -1258,12 +1259,12 @@ def test_a_cookie_signed_with_another_key_is_rejected(client):
 
 def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
     secure = settings.model_copy(update={"session_https_only": True})
-    app = create_app(secure)
+    app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
         _admin_csrf(secure_client)
         response = secure_client.post(
             "/admin/login",
-            data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+            data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
             follow_redirects=False,
         )
         assert response.status_code == 302
@@ -1275,7 +1276,7 @@ def test_null_origin_from_a_same_origin_form_is_allowed(client):
     """Chromium sends Origin: null with some referrer policies; Fetch Metadata disambiguates."""
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         headers={"origin": "null", "sec-fetch-site": "same-origin"},
         follow_redirects=False,
     )
@@ -1285,7 +1286,7 @@ def test_null_origin_from_a_same_origin_form_is_allowed(client):
 def test_null_origin_without_fetch_metadata_is_rejected(client):
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         headers={"origin": "null"},
     )
     assert response.status_code == 403
@@ -1315,7 +1316,7 @@ def test_oversized_form_is_rejected(client):
 def test_admin_login_requires_a_csrf_token(client):
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
     )
     assert response.status_code == 403
 
@@ -1325,7 +1326,7 @@ def test_admin_login_rejects_a_wrong_csrf_token(client):
     client.headers["X-CSRF-Token"] = "wrong"
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
     )
     assert response.status_code == 403
 
@@ -1411,7 +1412,7 @@ def test_admin_rejects_a_copied_cookie_after_logout(client):
     _admin_csrf(client)
     login = client.post(
         "/admin/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         follow_redirects=False,
     )
     assert login.status_code == 302
@@ -1464,7 +1465,7 @@ def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
     _admin_csrf(client)
     client.post(
         "/admin/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
         follow_redirects=False,
     )
     token = client.cookies.get("admin_csrf")

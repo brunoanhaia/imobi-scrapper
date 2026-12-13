@@ -26,23 +26,28 @@ The database is never published on the host; only Traefik reaches the app.
 | Build images on deploy | **on** |
 | Auto-sync | optional (schedule or webhook) |
 
-### Secrets (Dockhand Secrets or stack environment)
+### Secrets
 
-| Variable | Notes |
-|---|---|
-| `POSTGRES_PASSWORD` | strong random value |
-| `DATABASE_URL` | built by `deploy.compose.yaml`; the entrypoint injects `POSTGRES_PASSWORD` percent-encoded, so special characters are safe |
-| `ADMIN_PASSWORD` | strong random value |
-| `ADMIN_SECRET_KEY` | strong random value (rotating it logs everyone out) |
+There are **no database or admin passwords** in the Compose environment. On the first start,
+the `db` entrypoint generates `postgres_password` and `app_db_password` with owner-only
+permissions in the `imovel_secrets` volume, applies them to the fixed `imovel`/`imovel_app`
+roles, and only then publishes the readiness marker used by the app.
+
+- The app, scraper and backup service read `app_db_password` from the shared volume.
+- The admin account is created at `/setup` and stored as a salted hash in the `admin_account`
+  table (so it is included in database backups).
+- The session signing key and the one-time setup token are generated in the `imovel_state`
+  volume; the token is printed in the app logs on first start.
+- If the `imovel_secrets` volume is lost, the next start generates new passwords and rotates
+  the roles through the local Postgres socket. No manual SQL is required.
 
 ### Non-secret environment
 
 Copy `deploy/.env.example` and adjust:
 
 - `POSTGRES_USER`, `POSTGRES_DB`;
-- `ADMIN_USER`;
 - `APP_DOMAIN` (hostname only, e.g. `imoveis.example.com`);
-- `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT`, `TRAEFIK_CERT_RESOLVER`, `TINYAUTH_MIDDLEWARE`;
+- Traefik/TinyAuth middleware and network settings;
 - criteria, scrape interval and backup limits.
 
 The Traefik labels are already in `deploy.compose.yaml`:
@@ -72,12 +77,20 @@ http:
 
 ## First deploy
 
-1. Deploy the stack. `db` becomes healthy, `app` runs the Alembic migrations, `scraper` seeds the
-   criteria/sources and starts the first collection.
-2. Open `https://<APP_DOMAIN>/healthz` (through TinyAuth) — expect `{"status":"ok"}`.
-3. Log in with `ADMIN_USER` / `ADMIN_PASSWORD`.
-4. Check `/novos` and `/deck`, then `/backup` (see [backup-restore.md](backup-restore.md)).
-5. Optionally enable Dockhand auto-sync so a push to `main` rebuilds and redeploys the stack.
+1. Deploy the stack. `db` generates the database secrets and rotates the roles, `app` runs the
+   Alembic migrations (including `admin_account`), and `scraper` seeds the criteria/sources.
+2. Read the one-time setup token from the app logs:
+
+   ```bash
+   docker logs imovel-app 2>&1 | grep -i "setup token"
+   ```
+
+   The app stays in setup mode until the administrator is created.
+3. Open `https://<APP_DOMAIN>/setup` (through TinyAuth), enter the token and choose the admin
+   username/password.
+4. Log in with the new credentials at `/login`.
+5. Check `/novos` and `/deck`, then `/backup` (see [backup-restore.md](backup-restore.md)).
+6. Optionally enable Dockhand auto-sync so a push to `main` rebuilds and redeploys the stack.
 
 ## Update / rollback
 
@@ -117,89 +130,58 @@ http:
   so rotating the header does not remove the account lockout.
 - The app always accepts the `localhost`/`127.0.0.1` Host headers so the container healthcheck
   works; `ALLOWED_HOSTS` still restricts the public domain.
-- Rotate the four secrets before the first deploy; never commit a real `.env`.
+- Database and session secrets are generated in the containers; never commit a real `.env`.
 - Chromium tries its sandbox first. If the host kernel blocks unprivileged user namespaces,
   the scraper logs a warning and retries with `--no-sandbox`; set `BROWSER_NO_SANDBOX=true`
   to skip the attempt (the container still runs non-root with all capabilities dropped).
 
-## Least-privilege database role
+## Least-privilege database role and secrets
 
-`POSTGRES_USER` is the cluster superuser created by the Postgres image, and by default the
-application uses it for dumps and restores. A `.dump` is executable SQL, so a superuser role
-turns "restore a backup" into arbitrary command execution inside the database container.
+The bootstrap superuser (`POSTGRES_USER`, default `imovel`) is only used locally by the `db`
+entrypoint. The application, scraper and backup service connect as the fixed `imovel_app`
+role, which owns the database and schema and is granted `pg_signal_backend`.
 
-**New deployment (fresh `imovel_pgdata` volume):** set both `APP_DB_USER` and
-`APP_DB_PASSWORD` (Dockhand Secrets or the stack environment) before the first start. The
-`scripts/postgres-init.sh` init script creates a non-superuser role that owns the database and
-the `public` schema, and `/app/app-entrypoint.sh` switches `DATABASE_URL` to it automatically.
-The role is granted `pg_signal_backend` so the web restore can stop stale sessions. If the
-variables are empty, nothing changes and the bootstrap superuser is used.
+On every start, `scripts/db-entrypoint.sh`:
 
-The `db` service mounts `./scripts/postgres-init.sh`; deploy from a repository checkout (or
-keep that file next to `deploy.compose.yaml`).
+1. generates `postgres_password` and `app_db_password` in the `imovel_secrets` volume when
+   they are missing;
+2. starts the official Postgres entrypoint;
+3. applies both passwords through the local socket, creates `imovel_app` if needed, grants
+   `pg_signal_backend`, and transfers existing tables/sequences/views owned by the bootstrap
+   role to the app role;
+4. writes `/run/secrets/db_ready`, which the `db` healthcheck requires before the app starts.
 
-**Existing deployment:** init scripts only run on an empty volume, so migrate manually as the
-superuser, connected to the `imovel` database:
+This also works on an existing `imovel_pgdata` volume: the rotation uses the local socket, so
+the old bootstrap password is not needed. No `APP_DB_*` variables are required.
 
-```sql
-CREATE ROLE imovel_app LOGIN PASSWORD '<random value>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
-GRANT pg_signal_backend TO imovel_app;      -- used to stop sessions before a restore
-ALTER DATABASE imovel OWNER TO imovel_app;
-ALTER SCHEMA public OWNER TO imovel_app;
+The `db` service mounts `./scripts/db-entrypoint.sh` and `./scripts/db-rotate.sql`; deploy from
+a repository checkout (or keep both files next to `deploy.compose.yaml`).
 
--- Transfer existing objects explicitly. PostgreSQL 16 rejects REASSIGN OWNED for the
--- bootstrap role that initdb created, so change the owner per relation instead. Tables go
--- first: an owned sequence (SERIAL/IDENTITY) follows its table automatically, and trying to
--- ALTER it before the table fails with "sequence is linked to table".
-DO $$
-DECLARE obj record;
-BEGIN
-    FOR obj IN
-        SELECT c.relkind, n.nspname AS schema_name, c.relname AS relation_name
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.relowner = 'imovel'::regrole
-          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-          AND n.nspname NOT LIKE 'pg\_%'
-          AND c.relkind IN ('r', 'p', 'f', 'v', 'm')
-    LOOP
-        IF obj.relkind = 'm' THEN
-            EXECUTE format('ALTER MATERIALIZED VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
-        ELSIF obj.relkind = 'v' THEN
-            EXECUTE format('ALTER VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
-        ELSE
-            EXECUTE format('ALTER TABLE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
-        END IF;
-    END LOOP;
+To inspect the database manually:
 
-    -- Only standalone sequences are still owned by the bootstrap role here.
-    FOR obj IN
-        SELECT n.nspname AS schema_name, c.relname AS relation_name
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.relowner = 'imovel'::regrole
-          AND c.relkind = 'S'
-          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-          AND n.nspname NOT LIKE 'pg\_%'
-    LOOP
-        EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
-    END LOOP;
-END
-$$;
-
--- Verify the transfer before switching credentials; this must return no rows.
-SELECT n.nspname, c.relname
-FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE c.relowner = 'imovel'::regrole
-  AND n.nspname NOT IN ('pg_catalog', 'information_schema');
+```bash
+docker compose exec db psql -U imovel -d imovel
 ```
 
-Then set `APP_DB_USER=imovel_app` and `APP_DB_PASSWORD=<the same value>` and recreate the app
-and scraper containers. Keep the password raw in `APP_DB_PASSWORD`: the entrypoint percent-encodes
-it only when building `DATABASE_URL`, so a value such as `p%40ss` stays literal in both places.
-`scripts/backup.sh` uses the same pair for `pg_dump`/`pg_restore` when both are set, so
-`make restore` keeps restored tables owned by the application role.
-Run the migration on a maintenance window: a restore or a schema change
-performed while the old role still owns objects will need the superuser. Dumps stay compatible
-because both roles use `--no-owner --no-privileges`, and the app role can still dump and restore
-its own database.
+The local socket uses trust authentication inside the official image. If the `imovel_secrets`
+volume is lost, restart the stack; the entrypoint regenerates the passwords and rotates the
+roles automatically.
+
+### Administrator recovery
+
+The admin account lives in the `admin_account` table as a salted hash. If the password is lost,
+run the recovery command inside the app container:
+
+```bash
+docker compose exec app imovel admin reset --username admin
+```
+
+The command updates or creates the account, removes a pending setup token and rotates the
+session epoch (logging out existing sessions). The same command works for a local run with
+`DATABASE_URL` pointing at the database.
+
+### Upgrading an existing deployment
+
+The first start with this version runs the rotation automatically and then puts the web UI in
+setup mode. Read the one-time token from the logs, open `/setup`, and create a new admin
+account. The old `ADMIN_PASSWORD`/`APP_DB_PASSWORD` values are no longer used.

@@ -9,9 +9,10 @@ from urllib.parse import parse_qs
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from starlette.responses import PlainTextResponse, RedirectResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ..admin_account import SetupState
 from ..sessions import SessionEpoch, session_active
 
 SESSION_TOUCH_SECONDS = 60.0
@@ -60,6 +61,33 @@ class SessionIdleMiddleware(BaseHTTPMiddleware):
             if now - float(session["last_seen"]) > self.touch_seconds:
                 session["last_seen"] = now
         return await call_next(request)
+
+
+class SetupGuardMiddleware(BaseHTTPMiddleware):
+    """Redirect every request to /setup until the administrator account exists."""
+
+    ALLOWED_PREFIXES = (
+        "/setup",
+        "/static",
+        "/healthz",
+        "/readyz",
+        "/version",
+        "/favicon.ico",
+        "/admin/statics",
+    )
+
+    def __init__(self, app: ASGIApp, state: SetupState) -> None:
+        """Store the shared setup state."""
+        super().__init__(app)
+        self.state = state
+
+    async def dispatch(self, request: Request, call_next):
+        """Allow the setup page and health checks; redirect everything else."""
+        if self.state.configured() or request.url.path.startswith(self.ALLOWED_PREFIXES):
+            return await call_next(request)
+        if request.method in {"GET", "HEAD"}:
+            return RedirectResponse("/setup", status_code=303)
+        return PlainTextResponse("Configuração inicial necessária", status_code=409)
 
 
 class _ReplayBody:

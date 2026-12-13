@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import secrets as stdlib_secrets
 import time
 from collections.abc import Iterator
 from datetime import timedelta
@@ -19,7 +21,8 @@ from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ..auth import LoginLimiter, login_keys, secret_matches
+from ..admin_account import SetupState, create_admin, initialize_setup, verify_admin
+from ..auth import LoginLimiter, login_keys
 from ..backup import BackupManager
 from ..config import Settings
 from ..db import session_scope
@@ -29,10 +32,20 @@ from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from ..netguard import PinnedTransport, guarded_event_hooks
+from ..passwords import MIN_PASSWORD_LENGTH, PasswordTooShort
 from ..querying import _apply_filters, _unseen
+from ..secrets import SETUP_TOKEN_FILENAME, remove_secret
 from ..sessions import EPOCH_FILENAME, SessionEpoch
 from .backup_routes import router as backup_router
-from .common import BASE_DIR, ensure_auth, require_csrf, settings_of, templates
+from .common import (
+    BASE_DIR,
+    csrf_token,
+    ensure_auth,
+    require_csrf,
+    settings_of,
+    templates,
+    verify_csrf,
+)
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
 from .security import (
     ADMIN_BODY_LIMIT,
@@ -40,6 +53,7 @@ from .security import (
     WEB_BODY_LIMIT,
     RequestGuardMiddleware,
     SessionIdleMiddleware,
+    SetupGuardMiddleware,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,6 +67,8 @@ INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
 MAX_BULK = 5000
+SETUP_TEMPLATE = "setup.html"
+SETUP_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 MAX_PAGE = 10000
 BULK_TOO_MANY = "muitos imóveis ({limit}+); refine os filtros antes de aplicar em lote"
 LOGIN_TEMPLATE = "login.html"
@@ -96,6 +112,115 @@ _settings = settings_of
 # --------------------------------------------------------------------------- auth
 
 
+def _setup_validation_error(username: str, password: str, confirmation: str) -> str | None:
+    """Return the first validation message for the setup form, or ``None``."""
+    if not SETUP_USERNAME_RE.fullmatch(username):
+        return "Usuário inválido: use de 3 a 64 caracteres (letras, números, ., _, -)."
+    if password != confirmation:
+        return "As senhas não conferem."
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"A senha precisa ter pelo menos {MIN_PASSWORD_LENGTH} caracteres."
+    if password == username:
+        return "A senha não pode ser igual ao usuário."
+    return None
+
+
+def _setup_error(
+    request: Request, message: str, username: str = "", status_code: int = 400
+) -> Response:
+    response = templates.TemplateResponse(
+        request,
+        SETUP_TEMPLATE,
+        {
+            "csrf": csrf_token(request),
+            "error": message,
+            "username": username,
+            "min_password": MIN_PASSWORD_LENGTH,
+        },
+        status_code=status_code,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/setup", response_class=HTMLResponse)
+def setup_page(request: Request) -> Response:
+    """Render the one-time administrator setup form."""
+    if request.app.state.setup_state.configured():
+        return RedirectResponse("/login", status_code=303)
+    response = templates.TemplateResponse(
+        request,
+        SETUP_TEMPLATE,
+        {
+            "csrf": csrf_token(request),
+            "error": None,
+            "username": "",
+            "min_password": MIN_PASSWORD_LENGTH,
+        },
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post("/setup", response_class=HTMLResponse)
+def setup(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    confirmation: str = Form(...),
+    token: str = Form(...),
+    csrf: str = Form(...),
+) -> Response:
+    """Create the administrator account and leave setup mode."""
+    verify_csrf(request, csrf)
+    if request.app.state.setup_state.configured():
+        return RedirectResponse("/login", status_code=303)
+
+    settings = _settings(request)
+    limiter: LoginLimiter = request.app.state.login_limiter
+    keys = login_keys(request.client.host if request.client else None, "setup")
+    wait = max(limiter.locked_for(key) for key in keys)
+    if wait > 0:
+        return _setup_error(
+            request,
+            f"Muitas tentativas. Tente novamente em {int(wait) + 1}s.",
+            username,
+            status_code=429,
+        )
+
+    username = username.strip()
+    validation_error = _setup_validation_error(username, password, confirmation)
+    if validation_error is not None:
+        return _setup_error(request, validation_error, username)
+
+    expected = request.app.state.setup_token
+    if not expected or not stdlib_secrets.compare_digest(
+        token.encode("utf-8"), expected.encode("utf-8")
+    ):
+        for key in keys:
+            limiter.register_failure(key)
+        return _setup_error(request, "Token de configuração inválido.", username)
+
+    try:
+        created = create_admin(settings, username, password)
+    except (PasswordTooShort, ValueError):
+        return _setup_error(request, "Senha inválida.", username)
+
+    if not created:
+        request.app.state.setup_state.mark_configured()
+        return RedirectResponse("/login", status_code=303)
+
+    for key in keys:
+        limiter.reset(key)
+    request.app.state.setup_state.mark_configured()
+    request.app.state.setup_token = None
+    remove_secret(Path(settings.state_dir) / SETUP_TOKEN_FILENAME)
+    request.app.state.session_epoch.rotate()
+    request.session.clear()
+    logger.warning("administrator account %s created through the setup screen", username)
+    return RedirectResponse("/login", status_code=303)
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request) -> Response:
     if request.session.get("authenticated"):
@@ -120,9 +245,7 @@ def login(
             {"error": f"Muitas tentativas. Tente novamente em {int(wait) + 1}s."},
             status_code=429,
         )
-    user_ok = secret_matches(username, settings.admin_user)
-    password_ok = secret_matches(password, settings.admin_password)
-    if user_ok and password_ok:
+    if verify_admin(settings, username, password):
         for key in keys:
             limiter.reset(key)
         request.session.clear()
@@ -889,8 +1012,10 @@ def build_web(
     settings: Settings,
     login_limiter: LoginLimiter | None = None,
     session_epoch: SessionEpoch | None = None,
+    setup_state: SetupState | None = None,
 ) -> None:
     epoch = session_epoch or SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
+    state = setup_state or initialize_setup(settings)
     app.add_middleware(
         SessionIdleMiddleware,
         epoch=epoch,
@@ -906,6 +1031,9 @@ def build_web(
         https_only=settings.session_https_only,
     )
     app.add_middleware(RequestGuardMiddleware, secure=settings.session_https_only)
+    # Outside the CSRF/session stack: an unconfigured app must redirect before any admin
+    # form validation runs. The setup page itself is allowed through to the inner stack.
+    app.add_middleware(SetupGuardMiddleware, state=state)
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
     manager = BackupManager(settings)
