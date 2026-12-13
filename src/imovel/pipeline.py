@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from decimal import Decimal
 from pathlib import Path
 
@@ -140,6 +141,20 @@ def _criteria_with_overrides(
     )
 
 
+@dataclass
+class _RunState:
+    """Mutable state shared by the run setup, ingestion and finalization helpers."""
+
+    settings: Settings
+    source_id: str
+    run: Run
+    criteria: Criteria
+    client: HttpClient | None = None
+    scraper: Scraper | None = None
+    seen_ids: set[str] = dataclass_field(default_factory=set)
+    error: Exception | None = None
+
+
 def _recover_run(session: Session, run: Run) -> Run:
     """Roll back an aborted transaction and return a row that can be updated."""
     run_id = run.id
@@ -151,51 +166,38 @@ def _recover_run(session: Session, run: Run) -> Run:
     return persisted
 
 
-def _copy_client_counters(run: Run, scraper: Scraper | None, client: HttpClient | None) -> None:
-    if scraper is not None:
-        scraper.close()
-        run.requests = scraper.requests
-        run.failed_requests = scraper.failed_requests
-    elif client is not None:
-        run.requests = client.requests
-        run.failed_requests = client.failed
+def _copy_client_counters(state: _RunState) -> None:
+    if state.scraper is not None:
+        state.scraper.close()
+        state.run.requests = state.scraper.requests
+        state.run.failed_requests = state.scraper.failed_requests
+    elif state.client is not None:
+        state.run.requests = state.client.requests
+        state.run.failed_requests = state.client.failed
 
 
-def _finish_successful_run(
-    session: Session,
-    run: Run,
-    scraper: Scraper | None,
-    source_id: str,
-    seen_ids: set[str],
-) -> None:
-    if _should_deactivate(scraper, None, run.failed_requests):
-        run.deactivated = _deactivate_missing(session, source_id, seen_ids)
-    if scraper is not None and not scraper.complete:
+def _finish_successful_run(session: Session, state: _RunState) -> None:
+    run = state.run
+    if _should_deactivate(state.scraper, None, run.failed_requests):
+        run.deactivated = _deactivate_missing(session, state.source_id, state.seen_ids)
+    if state.scraper is not None and not state.scraper.complete:
         logger.info(
             "source %s: partial enumeration, keeping unseen listings active",
-            source_id,
+            state.source_id,
         )
     run.status = _status_for(run)
 
 
-def _finalize_run(
-    session: Session,
-    run: Run,
-    scraper: Scraper | None,
-    client: HttpClient | None,
-    error: Exception | None,
-    source_id: str,
-    seen_ids: set[str],
-) -> None:
-    _copy_client_counters(run, scraper, client)
-    if client is not None:
-        client.close()
-    if error is None:
-        _finish_successful_run(session, run, scraper, source_id, seen_ids)
+def _finalize_run(session: Session, state: _RunState) -> None:
+    _copy_client_counters(state)
+    if state.client is not None:
+        state.client.close()
+    if state.error is None:
+        _finish_successful_run(session, state)
     else:
-        run.status = RunStatus.failed.value
-        run.error = f"{type(error).__name__}: {error}"[:2000]
-    run.finished_at = utcnow()
+        state.run.status = RunStatus.failed.value
+        state.run.error = f"{type(state.error).__name__}: {state.error}"[:2000]
+    state.run.finished_at = utcnow()
     session.flush()
 
 
@@ -214,31 +216,35 @@ def run_source(
         criteria = _criteria_with_overrides(
             load_criteria(session, settings), min_price, max_price
         )
-        run = Run(
+        state = _RunState(
+            settings=settings,
             source_id=source_id,
-            started_at=utcnow(),
-            min_price=criteria.min_price,
-            max_price=criteria.max_price,
+            run=Run(
+                source_id=source_id,
+                started_at=utcnow(),
+                min_price=criteria.min_price,
+                max_price=criteria.max_price,
+            ),
+            criteria=criteria,
         )
-        session.add(run)
+        session.add(state.run)
         session.flush()
 
-        client: HttpClient | None = None
-        scraper: Scraper | None = None
-        seen_ids: set[str] = set()
-        error: Exception | None = None
         try:
             spec = build_spec(source_id, name, type_name, config)
-            client = HttpClient(settings)
-            scraper = get_scraper(type_name)(spec, criteria, settings, client)
-            _ingest(session, scraper, criteria, run, seen_ids)
+            state.client = HttpClient(settings)
+            state.scraper = get_scraper(type_name)(
+                spec, criteria, settings, state.client
+            )
+            _ingest(session, state.scraper, criteria, state.run, state.seen_ids)
         except Exception as exc:  # noqa: BLE001 - recorded in the run row
             logger.exception("source %s failed", source_id)
-            error = exc
-            run = _recover_run(session, run)
+            state.error = exc
+            state.run = _recover_run(session, state.run)
         finally:
-            _finalize_run(session, run, scraper, client, error, source_id, seen_ids)
+            _finalize_run(session, state)
 
+        run = state.run
         logger.info(
             "source %s: status=%s fetched=%s kept=%s created=%s updated=%s "
             "out_of_range=%s out_of_scope=%s other_city=%s invalid=%s deactivated=%s",

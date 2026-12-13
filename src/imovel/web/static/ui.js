@@ -87,6 +87,42 @@
     return 'retry'; // 5xx: keep this and the following decisions for the next flush
   }
 
+  function removeQueuedCard(item) {
+    var card = document.getElementById('card-' + item.id);
+    if (card) card.remove();
+  }
+
+  function applyQueuedResult(result, queue, stats) {
+    if (result === 'sent') {
+      stats.sent += 1;
+      removeQueuedCard(queue[0]);
+    } else {
+      stats.rejected += 1;
+    }
+    queue.shift();
+    writeQueue(queue);
+  }
+
+  async function drainQueue(queue, csrf) {
+    var stats = { sent: 0, rejected: 0, auth: false };
+    while (queue.length) {
+      var result = await sendQueued(queue[0], csrf);
+      if (result === 'auth' || result === 'retry') {
+        stats.auth = result === 'auth';
+        break;
+      }
+      applyQueuedResult(result, queue, stats);
+    }
+    return stats;
+  }
+
+  function showFlushResult(stats) {
+    var parts = [];
+    if (stats.sent > 0) parts.push(stats.sent + ' decisão(ões) enviada(s)');
+    if (stats.rejected > 0) parts.push(stats.rejected + ' decisão(ões) não puderam ser salvas');
+    if (parts.length) toast(parts.join(' · '));
+  }
+
   async function flushQueue() {
     if (flushing) return;
     var queue = readQueue();
@@ -94,34 +130,15 @@
 
     flushing = true;
     setOnlineState(true);
-    var sent = 0;
-    var rejected = 0;
     var csrfMeta = document.querySelector('meta[name="csrf-token"]');
     var csrf = csrfMeta ? csrfMeta.getAttribute('content') : '';
-
-    while (queue.length) {
-      var result = await sendQueued(queue[0], csrf);
-      if (result === 'auth' || result === 'retry') break;
-      if (result === 'sent') {
-        sent += 1;
-        var card = document.getElementById('card-' + queue[0].id);
-        if (card) card.remove();
-      } else {
-        rejected += 1;
-      }
-      queue.shift();
-      writeQueue(queue);
-    }
-
+    var stats = await drainQueue(queue, csrf);
     flushing = false;
-    if (result === 'auth') {
+    if (stats.auth) {
       window.location.assign('/login');
       return;
     }
-    var parts = [];
-    if (sent > 0) parts.push(sent + ' decisão(ões) enviada(s)');
-    if (rejected > 0) parts.push(rejected + ' decisão(ões) não puderam ser salvas');
-    if (parts.length) toast(parts.join(' · '));
+    showFlushResult(stats);
   }
 
   function retryTriage(event) {
