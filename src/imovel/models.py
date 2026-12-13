@@ -155,17 +155,17 @@ class Listing(Base):
         return truncate(value, STRING_LIMITS[key])
 
     @validates("price", "condo_fee", "iptu")
-    def _bound_money(self, key: str, value: object) -> Decimal | None:
+    def _bound_money(self, _key: str, value: object) -> Decimal | None:
         """Reject non-positive values and cap them at ``NUMERIC(12, 2)``."""
         return clamp_money(value)
 
     @validates("area_usable", "area_land", "area_total")
-    def _bound_area(self, key: str, value: object) -> Decimal | None:
+    def _bound_area(self, _key: str, value: object) -> Decimal | None:
         """Reject non-positive areas and cap them at ``NUMERIC(8, 2)``."""
         return clamp_area(value)
 
     @validates("bedrooms", "bathrooms", "parking")
-    def _bound_count(self, key: str, value: object) -> int | None:
+    def _bound_count(self, _key: str, value: object) -> int | None:
         """Keep malformed room/vaga counts inside the integer domain."""
         return clamp_count(value)
 
@@ -268,7 +268,7 @@ class Criteria(Base):
     )
 
     @validates("min_price", "max_price")
-    def _bound_price(self, key: str, value: object) -> Decimal:
+    def _bound_price(self, _key: str, value: object) -> Decimal:
         """Keep admin/CLI overrides inside ``NUMERIC(12, 2)``; zero is a valid minimum."""
         return clamp_price(value)
 
@@ -295,12 +295,12 @@ class ListingDetail(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
     @validates("condo_fee", "iptu")
-    def _bound_money(self, key: str, value: object) -> Decimal | None:
+    def _bound_money(self, _key: str, value: object) -> Decimal | None:
         """Keep detail-page fees inside ``NUMERIC(12, 2)``."""
         return clamp_money(value)
 
     @validates("area_land")
-    def _bound_area(self, key: str, value: object) -> Decimal | None:
+    def _bound_area(self, _key: str, value: object) -> Decimal | None:
         """Keep detail-page land areas inside ``NUMERIC(8, 2)``."""
         return clamp_area(value)
 
