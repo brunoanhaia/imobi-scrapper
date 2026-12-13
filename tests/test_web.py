@@ -1694,3 +1694,11 @@ def test_restore_reports_backup_busy_as_conflict(client, monkeypatch):
     )
 
     assert response.status_code == 409
+
+
+def test_deck_ignores_a_non_numeric_decided_id(client):
+    _login(client)
+
+    body = client.get("/deck?flash=yes&decided=abc").text
+
+    assert "/triagem/abc/undo" not in body

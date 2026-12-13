@@ -413,6 +413,10 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
     flash = request.query_params.get("flash")
     failed_id = request.query_params.get("card")
     decided_id = request.query_params.get("decided")
+    if failed_id is not None and not (failed_id.isdigit() and len(failed_id) <= 18):
+        failed_id = None
+    if decided_id is not None and not (decided_id.isdigit() and len(decided_id) <= 18):
+        decided_id = None
 
     with session_scope(settings) as session:
         cards, total = fetch_deck(session, filters, settings=settings)
