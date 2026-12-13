@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 import httpx2
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
@@ -29,12 +30,15 @@ from ..config import Settings
 from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
 from ..export import SCOPES, iter_csv, iter_json
+from ..health import banner_message, source_health
 from ..imaging import ImageError, ImageProxy, ImageURLRejected
+from ..insights import for_listing as insights_for_listing
 from ..links import apply_probe, link_is_fresh, probe_status
+from ..market import for_listing as market_for_listing
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from ..netguard import PinnedTransport, guarded_event_hooks
 from ..passwords import MIN_PASSWORD_LENGTH
-from ..querying import _apply_filters, _unseen
+from ..querying import _apply_filters, _unseen, effective_group_key
 from ..secrets import SETUP_TOKEN_FILENAME, remove_secret
 from ..sessions import EPOCH_FILENAME, SessionEpoch
 from .backup_routes import router as backup_router
@@ -47,7 +51,12 @@ from .common import (
     templates,
     verify_csrf,
 )
+from .groups import merge_targets
+from .groups import router as groups_router
+from .notes import router as notes_router
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
+from .saved_filters import default_query, list_saved
+from .saved_filters import router as saved_filters_router
 from .security import (
     ADMIN_BODY_LIMIT,
     UNSAFE_METHODS,
@@ -56,6 +65,8 @@ from .security import (
     SessionIdleMiddleware,
     SetupGuardMiddleware,
 )
+from .status import router as status_router
+from .telegram_settings import router as telegram_router
 
 logger = logging.getLogger(__name__)
 
@@ -309,12 +320,20 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     partial = bool(request.headers.get("HX-Request"))
     with session_scope(settings) as session:
         cards, has_next, total = fetch_cards(
-            session, filters, mode=mode, page=page, sort=sort, with_total=not partial
+            session,
+            filters,
+            mode=mode,
+            page=page,
+            sort=sort,
+            with_total=not partial,
+            settings=settings,
         )
         # The infinite-scroll partial re-renders cards only: skip the two filter GROUP BYs.
         options = (
             {"neighborhoods": [], "sources": []} if partial else filter_options(session)
         )
+        saved_filters = list_saved(session)
+        health_banner = banner_message(source_health(session, settings))
 
     query = filters.as_query()
     next_url = f"{request.url.path}?{query}&page={page + 1}" if query else (
@@ -324,6 +343,9 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     bulk = bulk if bulk in BULK_DECISIONS else None
     bulk_count_raw = request.query_params.get("count")
     bulk_count = int(bulk_count_raw) if bulk_count_raw and bulk_count_raw.isdigit() else 0
+    bulk_batch = request.query_params.get("batch") if bulk else None
+    bulk_undo_raw = request.query_params.get("bulk_undo")
+    bulk_undo = int(bulk_undo_raw) if bulk_undo_raw and bulk_undo_raw.isdigit() else None
     context = {
         "request": request,
         "cards": cards,
@@ -335,10 +357,14 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         "filters": filters,
         "query": query,
         "options": options,
+        "saved_filters": saved_filters,
+        "health_banner": health_banner,
         "title": title,
         "current_url": f"{request.url.path}?{query}" if query else request.url.path,
         "bulk": bulk,
         "bulk_count": bulk_count,
+        "bulk_batch": bulk_batch,
+        "bulk_undo": bulk_undo,
         "bulk_action": BULK_ACTIONS.get(bulk) if bulk else None,
         "export_scope": {"novos": "novos", "yes": "yes", "maybe": "maybe", "no": "no"}.get(
             mode, "todos"
@@ -350,6 +376,14 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
 
 @router.get("/novos", response_class=HTMLResponse)
 def novos(request: Request) -> Response:
+    ensure_auth(request)
+    # An explicit query (including ?limpar=1) suppresses the saved default.
+    if not request.query_params:
+        settings = _settings(request)
+        with session_scope(settings) as session:
+            query = default_query(session)
+        if query:
+            return RedirectResponse(f"/novos?{query}", status_code=303)
     sort = request.query_params.get("sort") or "recent"
     return _list_page(request, "novos", "Novos", sort)
 
@@ -381,9 +415,10 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
     decided_id = request.query_params.get("decided")
 
     with session_scope(settings) as session:
-        cards, total = fetch_deck(session, filters)
-        cards = _with_failed(session, cards, flash, failed_id)
+        cards, total = fetch_deck(session, filters, settings=settings)
+        cards = _with_failed(session, cards, flash, failed_id, settings)
         options = filter_options(session)
+        health_banner = banner_message(source_health(session, settings))
 
     # The link check runs after the response, so a slow portal never blocks the deck.
     if cards:
@@ -404,6 +439,7 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
             "query": query,
             "next_url": f"/deck?{query}" if query else "/deck",
             "options": options,
+            "health_banner": health_banner,
             "flash": flash,
             "failed_card_id": failed_id,
             "decided_id": decided_id,
@@ -443,14 +479,22 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
         logger.warning("link revalidation failed for listing %s", listing_id, exc_info=True)
 
 
-def _with_failed(session, cards: list[dict], flash: str | None, failed_id: str | None) -> list[dict]:
+def _with_failed(
+    session, cards: list[dict], flash: str | None, failed_id: str | None, settings: Settings
+) -> list[dict]:
     """Bring the card that rejected a decision back to the top, so the user can retry."""
     if not (flash == "error" and failed_id and failed_id.isdigit()):
         return cards
     failed = session.get(Listing, int(failed_id))
     if failed is None:
         return cards
-    payload = card_payload(failed, session.get(Triage, failed.id), 1)
+    payload = card_payload(
+        failed,
+        session.get(Triage, failed.id),
+        1,
+        insight=insights_for_listing(session, failed, settings),
+        median=market_for_listing(session, failed, settings),
+    )
     return ([payload] + [card for card in cards if card["id"] != payload["id"]])[:3]
 
 
@@ -548,7 +592,13 @@ def undo(
             row.classified_at = None
             row.updated_at = utcnow()
 
-        card = card_payload(listing, None, 1)
+        card = card_payload(
+            listing,
+            row,
+            1,
+            insight=insights_for_listing(session, listing, settings),
+            median=market_for_listing(session, listing, settings),
+        )
 
     target = _safe_next(next_url)
     if target:
@@ -624,6 +674,7 @@ def bulk_apply(
     settings = _settings(request)
     filters = Filters.from_query_string(q)
     now = utcnow()
+    batch_id = uuid4().hex
     with session_scope(settings) as session:
         listings = list(session.scalars(_bulk_statement(filters).limit(MAX_BULK + 1)))
         if len(listings) > MAX_BULK:
@@ -652,9 +703,60 @@ def bulk_apply(
             row.interested = decision
             row.classified_at = now
             row.updated_at = now
-            session.add(TriageEvent(listing_id=listing.id, decision=decision))
+            session.add(TriageEvent(listing_id=listing.id, decision=decision, batch_id=batch_id))
     target = _safe_next(next_url) or HOME_PATH
-    return RedirectResponse(_with_params(target, bulk=decision, count=len(listings)), 303)
+    return RedirectResponse(
+        _with_params(target, bulk=decision, count=len(listings), batch=batch_id), 303
+    )
+
+
+@router.post("/triagem/lote/desfazer/{batch_id}")
+def bulk_undo(
+    batch_id: str,
+    request: Request,
+    next_url: str = Form("", alias="next"),
+    _csrf: None = Depends(require_csrf),
+) -> Response:
+    """Undo a bulk decision only where no later classification event exists."""
+    ensure_auth(request)
+    settings = _settings(request)
+    reverted = 0
+    with session_scope(settings) as session:
+        events = list(
+            session.scalars(
+                select(TriageEvent)
+                .where(TriageEvent.batch_id == batch_id, TriageEvent.decision.in_(BULK_DECISIONS))
+                .order_by(TriageEvent.id)
+            )
+        )
+        for event in events:
+            row = session.get(Triage, event.listing_id, with_for_update=True)
+            latest = session.scalar(
+                select(TriageEvent)
+                .where(
+                    TriageEvent.listing_id == event.listing_id,
+                    TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}),
+                )
+                .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
+                .limit(1)
+            )
+            if latest is None or latest.id != event.id:
+                continue
+            if row is not None:
+                row.seen = False
+                row.interested = None
+                row.classified_at = None
+                row.updated_at = utcnow()
+            session.add(
+                TriageEvent(
+                    listing_id=event.listing_id,
+                    decision="bulk_undo",
+                    batch_id=batch_id,
+                )
+            )
+            reverted += 1
+    target = _safe_next(next_url) or HOME_PATH
+    return RedirectResponse(_with_params(target, bulk_undo=reverted), 303)
 
 
 # --------------------------------------------------------------------------- detail
@@ -804,16 +906,17 @@ def detail_extra(listing_id: int, request: Request) -> Response:
             listing.photos or []
         )
         group = []
-        if listing.group_key:
+        key = listing.group_key_override or listing.group_key
+        if key:
             group = list(
                 session.scalars(
                     select(Listing)
                     .where(
-                        Listing.group_key == listing.group_key,
+                        effective_group_key() == key,
                         Listing.is_active.is_(True),
                         Listing.id != listing.id,
                     )
-                    .order_by(Listing.price)
+                    .order_by(Listing.price.asc().nulls_last())
                 )
             )
         history = list(
@@ -824,6 +927,7 @@ def detail_extra(listing_id: int, request: Request) -> Response:
             )
         )
 
+        merge_search = request.query_params.get("mesclar_busca", "").strip()[:120]
         context = {
             "request": request,
             "listing": listing,
@@ -831,6 +935,8 @@ def detail_extra(listing_id: int, request: Request) -> Response:
             "triage": triage_row,
             "photos": photos,
             "group": group,
+            "merge_search": merge_search,
+            "merge_targets": merge_targets(session, listing_id, merge_search),
             "history": history,
             "description": (detail_row.description if detail_row else None)
             or listing.description
@@ -1072,6 +1178,11 @@ def build_web(
         event_hooks=guarded_event_hooks(),
     )
     app.include_router(backup_router)
+    app.include_router(status_router)
+    app.include_router(telegram_router)
+    app.include_router(notes_router)
+    app.include_router(saved_filters_router)
+    app.include_router(groups_router)
     app.middleware("http")(_maintenance_guard(manager))
     app.middleware("http")(_csrf_origin_guard(settings))
     app.middleware("http")(_security_headers(settings))

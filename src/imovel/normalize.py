@@ -11,6 +11,8 @@ from urllib.parse import urljoin
 
 _SPACES = re.compile(r"\s+")
 _NUMBER = re.compile(r"\d[\d.,]*")
+_HTTP_PREFIX = "http://"
+_HTTPS_PREFIX = "https://"
 
 PROPERTY_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("apartment", ("apartamento", "apto", "apt", "cobertura", "flat", "studio", "loft", "garden")),
@@ -197,7 +199,15 @@ def absolute_url(base: str | None, value: str | None) -> str | None:
         resolved = urljoin(base_url, candidate)
     except ValueError:
         return None
-    return resolved if resolved.startswith(("http://", "https://")) else None
+    return resolved if resolved.startswith((_HTTP_PREFIX, _HTTPS_PREFIX)) else None
+
+
+def absolute_image_url(base: str | None, value: str | None) -> str | None:
+    """Resolve a photo URL and upgrade plain HTTP to HTTPS for the image proxy."""
+    resolved = absolute_url(base, value)
+    if resolved and resolved.startswith(_HTTP_PREFIX):
+        return _HTTPS_PREFIX + resolved[len(_HTTP_PREFIX) :]
+    return resolved
 
 
 def content_hash(**fields: object) -> str:

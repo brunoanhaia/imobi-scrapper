@@ -63,6 +63,8 @@ def test_rejects_non_https_url(tmp_path: Path) -> None:
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageURLRejected):
             proxy.fetch("http://cdn.example.com/photo.jpg")
+        assert proxy.stats()["rejected"] == 1
+        assert proxy.stats()["misses"] == 0
 
 
 def test_rejects_url_with_userinfo(tmp_path: Path) -> None:
@@ -79,6 +81,8 @@ def test_rejects_host_not_allowlisted(tmp_path: Path) -> None:
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageURLRejected):
             proxy.fetch("https://evil.example.net/photo.jpg")
+        assert proxy.stats()["rejected"] == 1
+        assert proxy.stats()["misses"] == 0
 
 
 def test_rejects_redirect_to_non_allowlisted_host(tmp_path: Path) -> None:

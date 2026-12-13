@@ -16,6 +16,8 @@
   <header class="topbar">
     <a class="brand" href="/novos">Imóveis Rio Claro <small class="brand-version">v{{ app_version }}</small></a>
     {% if request.session.get('authenticated') %}
+      <a class="link" href="/status">status</a>
+      <a class="link" href="/configuracoes/telegram">telegram</a>
       <a class="link" href="/backup">backup</a>
       <form method="post" action="/logout" class="logout-form">
         <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
@@ -27,6 +29,10 @@
   <p id="offline-banner" class="offline-banner" hidden>
     Sem conexão — as decisões ficam guardadas e são enviadas quando a rede voltar.
   </p>
+
+  {% if health_banner %}
+    <p class="warn health-banner" role="alert">{{ health_banner }} <a href="/status">ver status</a></p>
+  {% endif %}
 
   <main class="page">
     {% block content %}{% endblock %}

@@ -139,6 +139,9 @@ class Listing(Base):
     photo_large: Mapped[str | None] = mapped_column(Text)
     content_hash: Mapped[str | None] = mapped_column(String(40))
     group_key: Mapped[str | None] = mapped_column(String(16), index=True)
+    # Manual dedupe correction. ``None`` means "use the heuristic group_key".
+    group_key_override: Mapped[str | None] = mapped_column(String(64), index=True)
+    group_key_override_reason: Mapped[str | None] = mapped_column(String(200))
 
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(
@@ -275,7 +278,6 @@ class Criteria(Base):
     neighborhoods: Mapped[list] = mapped_column(JSON, default=list)
     max_pages_per_source: Mapped[int] = mapped_column(Integer, default=15)
     max_items_per_run: Mapped[int] = mapped_column(Integer, default=1500)
-    stop_when_price_exceeds: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
@@ -344,6 +346,63 @@ class TriageEvent(Base):
         ForeignKey(LISTING_ID, ondelete="CASCADE"), index=True
     )
     decision: Mapped[str] = mapped_column(String(10))
+    # Groups the events written by one bulk action so the whole batch can be undone.
+    batch_id: Mapped[str | None] = mapped_column(String(32), index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
+
+
+class SavedFilter(Base):
+    """A named filter string the user can reapply from the triage UI."""
+
+    __tablename__ = "saved_filter"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120))
+    query: Mapped[str] = mapped_column(Text, default="")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    def __repr__(self) -> str:
+        """Return a debug representation."""
+        return f"<SavedFilter {self.id} {self.name!r}>"
+
+
+class DigestRun(Base):
+    """Audit row for one digest build/send, used for idempotency."""
+
+    __tablename__ = "digest_run"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    # Coverage cutoff for the next digest; older rows stored delivery time.
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    channel: Mapped[str] = mapped_column(String(20), default="telegram")
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    payload_hash: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class NotificationSettings(Base):
+    """Singleton row with the Telegram bot configuration (token encrypted at rest)."""
+
+    __tablename__ = "notification_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    telegram_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
+    telegram_token_ciphertext: Mapped[str | None] = mapped_column(Text)
+    telegram_token_hint: Mapped[str | None] = mapped_column(String(8))
+    digest_hour: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_test_ok: Mapped[bool | None] = mapped_column(Boolean)
+    last_test_error: Mapped[str | None] = mapped_column(String(200))

@@ -95,6 +95,48 @@ class ImageProxy:
         self._meta_cache: OrderedDict[str, str] = OrderedDict()
         self._meta_lock = threading.Lock()
         self._meta_cache_size = 2048
+        self._stats_lock = threading.Lock()
+        self._stats = {"success": 0, "failure": 0, "rejected": 0, "last_error": None}
+        if getattr(settings, "images_clear_misses_on_start", False):
+            self._clear_misses()
+
+    def _clear_misses(self) -> int:
+        """Remove negative-cache markers so a fixed egress retries immediately."""
+        return self.clear_misses()
+
+    def clear_misses(self) -> int:
+        """Remove every ``*.miss`` marker and return how many were deleted."""
+        removed = 0
+        try:
+            for path in self.cache_dir.glob("*.miss"):
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    continue
+        except OSError:
+            return removed
+        if removed:
+            logger.info("cleared %s stale image negative-cache markers", removed)
+        return removed
+
+    def _record(self, outcome: str, error: str | None = None) -> None:
+        with self._stats_lock:
+            self._stats[outcome] += 1
+            if error is not None:
+                self._stats["last_error"] = error
+
+    def stats(self) -> dict[str, object]:
+        """Return counters for the status page without exposing image URLs."""
+        with self._stats_lock:
+            data = dict(self._stats)
+        try:
+            misses = sum(1 for _ in self.cache_dir.glob("*.miss"))
+        except OSError:
+            misses = 0
+        data["misses"] = misses
+        data["cache_mb"] = round(self._cache_bytes / (1024 * 1024), 1)
+        return data
 
     def close(self) -> None:
         self._client.close()
@@ -109,12 +151,17 @@ class ImageProxy:
 
     def fetch(self, url: str, width: int | None = None) -> tuple[bytes, str]:
         """Return ``(content, media_type)`` for ``url``, using the disk cache when possible."""
-        self._validate_url(url)
+        try:
+            self._validate_url(url)
+        except ImageURLRejected:
+            self._record("rejected", "url rejected")
+            raise
         effective_url = self._rewrite(url, width)
         key = self._cache_key(effective_url, width)
 
         cached = self._read_cache(key)
         if cached is not None:
+            self._record("success")
             return cached
 
         miss_age = self._miss_age(key)
@@ -122,6 +169,7 @@ class ImageProxy:
             ttl = getattr(self.settings, "images_negative_ttl_seconds", DEFAULT_NEGATIVE_TTL_SECONDS)
             if miss_age < ttl:
                 logger.debug("image negative cache hit for %s", key)
+                self._record("failure", "negative cache")
                 raise ImageUnavailable(f"recent upstream failure for {effective_url}")
             self._unlink(self._miss_path(key))
 
@@ -130,13 +178,16 @@ class ImageProxy:
             content, media_type = self._download(effective_url, referer)
         except ImageURLRejected:
             # A rejected URL is a client error and must never poison the cache.
+            self._record("rejected", "url rejected")
             raise
-        except ImageUnavailable:
+        except ImageUnavailable as exc:
+            self._record("failure", type(exc).__name__)
             self._write_miss(key)
             raise
 
         self._write_cache(key, effective_url, content, media_type)
         self._note_write(len(content))
+        self._record("success")
         logger.debug("cached image %s (%s bytes)", key, len(content))
         return content, media_type
 
@@ -155,7 +206,10 @@ class ImageProxy:
 
     def _validate_url(self, url: str) -> str:
         """Validate scheme, userinfo and host; return the normalised host."""
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+        except ValueError as error:
+            raise ImageURLRejected("invalid image URL") from error
         if parts.scheme.lower() != "https":
             raise ImageURLRejected(f"only https image URLs are allowed: {url!r}")
         if parts.username is not None or parts.password is not None:

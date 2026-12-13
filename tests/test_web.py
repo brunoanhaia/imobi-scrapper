@@ -1574,7 +1574,7 @@ def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
     # Simulate the query reporting more matches on every page.
     monkeypatch.setattr(web, "MAX_PAGE", 2)
 
-    def fetch_cards(_session, _filters, *, mode, page, sort, with_total):
+    def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None):
         requested_pages.append(page)
         return [], True, None
 

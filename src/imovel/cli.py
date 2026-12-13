@@ -17,8 +17,12 @@ from . import __version__
 from .admin_account import mark_setup_complete, update_admin_credentials
 from .config import get_settings
 from .db import ensure_schema, session_scope
+from .digest import run as run_digest
+from .health import source_health
 from .http import HttpError
+from .imaging import ImageError, ImageProxy
 from .models import Listing, Run, Source, Triage
+from .normalize import absolute_image_url
 from .pipeline import run_all
 from .probe import probe as run_probe
 from .secrets import SETUP_TOKEN_FILENAME, remove_secret
@@ -249,6 +253,69 @@ def prune(
         get_settings(), keep_runs=runs, history_days=history_days, keep_events=events
     )
     typer.echo(" ".join(f"{key}={value}" for key, value in stats.items()))
+
+
+@app.command()
+def digest(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only print the digest."),
+    force: bool = typer.Option(False, "--force", help="Send even outside the configured hour."),
+) -> None:
+    """Build and send the daily Telegram digest."""
+    _setup_logging()
+    result = run_digest(get_settings(), dry_run=dry_run, force=force)
+    if dry_run:
+        typer.echo(str(result.get("text") or result))
+    else:
+        typer.echo(" ".join(f"{key}={value}" for key, value in result.items() if key != "text"))
+
+
+@app.command()
+def doctor() -> None:
+    """Check database, sources and image-cache readiness."""
+    _setup_logging()
+    settings = get_settings()
+    with session_scope(settings) as session:
+        rows = source_health(session, settings)
+    for row in rows:
+        typer.echo(
+            f"{row['id']:<16} {row['verdict']:<9} kept={row['kept']} "
+            f"failed={row['failed_requests']} last={row['last_run_at'] or '-'}"
+        )
+
+
+@app.command()
+def check_images(
+    limit: int = typer.Option(10, "--limit", help="How many stored photos to probe."),
+) -> None:
+    """Probe a sample of stored photos through the same proxy used by the web UI."""
+    _setup_logging()
+    settings = get_settings()
+    with session_scope(settings) as session:
+        hosts = {
+            source.id: str(source.config.get("host") or "")
+            for source in session.scalars(select(Source))
+            if isinstance(source.config, dict)
+        }
+        photos = [
+            (listing.source_id, photo)
+            for listing in session.scalars(
+                select(Listing).where(Listing.is_active.is_(True)).limit(limit)
+            )
+            for photo in (listing.photos or [])[:1]
+        ]
+    ok = failed = 0
+    with ImageProxy(settings, cache_dir=Path(settings.images_cache_dir)) as proxy:
+        for source_id, photo in photos:
+            try:
+                url = absolute_image_url(hosts.get(source_id), photo)
+                if url is None:
+                    raise ImageError("invalid stored photo URL")
+                proxy.fetch(url, width=640)
+                ok += 1
+            except ImageError as exc:
+                failed += 1
+                typer.echo(f"falhou: {type(exc).__name__}")
+    typer.echo(f"ok={ok} failed={failed}")
 
 
 @app.command()

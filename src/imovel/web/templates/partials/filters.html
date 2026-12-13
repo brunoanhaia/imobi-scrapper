@@ -7,6 +7,9 @@
     </summary>
 
     <div class="filter-grid">
+      <label class="field-wide">Buscar
+        <input name="q" value="{{ filters.q or '' }}" placeholder="título, endereço, bairro…">
+      </label>
       <label>Preço mín.
         <input name="preco_min" inputmode="numeric" placeholder="100000"
                value="{{ filters.min_price or '' }}">
@@ -50,11 +53,48 @@
           {% endfor %}
         </select>
       </label>
+      <label><input type="checkbox" name="novo" value="1" {% if filters.new_only %}checked{% endif %}> Novos (48 h)</label>
+      <label><input type="checkbox" name="desconto" value="1" {% if filters.has_drop %}checked{% endif %}> Com queda de preço</label>
+      <label><input type="checkbox" name="completo" value="1" {% if filters.complete_only %}checked{% endif %}> Dados completos</label>
     </div>
 
     <div class="filter-actions">
       <button type="submit" class="btn yes">Aplicar</button>
-      <a class="btn ghost" href="{{ request.url.path }}">Limpar</a>
+      <a class="btn ghost" href="{{ request.url.path }}{% if mode == 'novos' %}?limpar=1{% endif %}">Limpar</a>
     </div>
   </details>
 </form>
+
+{% if saved_filters %}
+<details class="saved-filters">
+  <summary>Buscas salvas</summary>
+  <ul>
+    {% for saved in saved_filters %}
+      <li>
+        <a href="?{{ saved.query }}">{{ saved.name }}</a>
+        {% if saved.is_default %}<span class="badge">padrão</span>{% endif %}
+        <form method="post" action="/buscas/{{ saved.id }}/padrao" class="inline-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+          <button class="link" type="submit">padrão</button>
+        </form>
+        <form method="post" action="/buscas/{{ saved.id }}/excluir" class="inline-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+          <button class="link" type="submit">excluir</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+<details class="saved-filters">
+  <summary>Salvar busca atual</summary>
+  <form method="post" action="/buscas" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="query" value="{{ query }}">
+    <label for="saved-filter-name">Nome</label>
+    <input id="saved-filter-name" name="name" placeholder="Ex.: casas 3q Centro" maxlength="120" required>
+    <label><input type="checkbox" name="is_default" value="true"> padrão</label>
+    <button class="btn ghost" type="submit">Salvar</button>
+  </form>
+</details>

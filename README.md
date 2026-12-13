@@ -6,7 +6,8 @@ collection.
 
 Sprint 1 ships:
 
-- two working sources — **Chaves na Mão** (portal) and **Xavier Camargo** (local agency, Imoview);
+- three working sources — **Chaves na Mão** (portal), **Xavier Camargo** (local agency, Imoview)
+  and **Pecini** (local agency, Kenlo);
 - a **price window** (default BRL 100,000 – 600,000) applied server-side where possible and
   always re-checked locally;
 - a **strategy registry** so new agencies are configuration and new platforms are one file;
@@ -61,6 +62,8 @@ and the session cookie (`__Host-session` under HTTPS), so one login covers both.
 | `/deck` | One card at a time; each decision is a plain form POST and the server renders the next card |
 | `/interessados` · `/talvez` · `/descartados` | Shortlists by decision |
 | `/imovel/{id}` | Gallery, facts, price history, "also listed on", description |
+| `/status` | Source health, image cache and digest status |
+| `/configuracoes/telegram` | Configure, test and disable the Telegram bot |
 | `/img?u=...&w=640` | On-demand image proxy (allowlisted hosts, disk cache) |
 
 Filters (price range, neighborhood, bedrooms, R$/m² ceiling, type, source) are query-string
@@ -102,8 +105,11 @@ Browser-only portals are skipped by the sweep (they answer 403 to plain HTTP).
 | `imovel stats` | Quick counters over the database. |
 | `imovel version` / `imovel --version` | Prints the application version. |
 | `imovel repair-urls [--dry-run]` | Makes stored listing/photo URLs absolute using each source host. |
+| `imovel digest [--dry-run]` | Builds/sends the Telegram digest (daily by the notifier). |
+| `imovel doctor` | Prints the health verdict for every configured source. |
+| `imovel check-images [--limit N]` | Probes a sample of stored photos through the image proxy. |
 | `imovel prune [--runs N] [--history-days N] [--events N]` | Drops old runs, price history and triage events so the database stays bounded. |
-| `imovel serve` | Starts the web UI (`/admin`) + `/healthz` + `/readyz` + `/version`. |
+| `imovel serve` | Starts the web UI (`/admin`) + `/healthz` + `/readyz` + `/version` + `/status`. |
 
 ## Search criteria
 
@@ -114,9 +120,9 @@ CLI flags (--min-price/--max-price)  >  criteria row  >  env defaults  >  100000
 ```
 
 Price filtering happens in three layers: server-side parameters when the source supports them,
-price-ascending early stop when available, and a mandatory local re-check before persisting.
-Items dropped by the local check are counted as `skipped_out_of_range` in the `run` table — a
-high number there means the source ignored the filter.
+a mandatory local re-check before persisting, and a conservative page/item budget. Items dropped
+by the local check are counted as `skipped_out_of_range` in the `run` table — a high number there
+means the source ignored the filter.
 
 ## Data model
 
@@ -128,6 +134,11 @@ high number there means the source ignored the filter.
 | `triage` | **Your** flags: `seen`, `interested`, `notes` — the scraper never writes here |
 | `run` | Audit row per source execution with counters and status |
 | `criteria` | Editable search criteria (price window, types, neighborhoods, limits) |
+| `saved_filter` | Named filter strings and the optional default for `/novos` |
+| `digest_run` | Audit/idempotency row for each Telegram digest |
+| `notification_settings` | Telegram bot config (token encrypted at rest) |
+
+Manual dedupe corrections live in `listing.group_key_override`; the scraper never touches it.
 
 Listings that disappear from a successful run become `is_active = false`; nothing is deleted.
 
@@ -188,7 +199,9 @@ Production deployment on Dockhand/Traefik/TinyAuth: [docs/deploy-dockhand.md](do
 
 ## Schema migrations
 
-Alembic owns the schema. The app calls `ensure_schema()` on startup, which:
+Alembic owns the schema. The deploy stack runs a one-shot `migrate` container
+(`alembic upgrade head`) before `app`, `scraper` and `notifier`; the app also calls
+`ensure_schema()` on startup, which:
 
 - upgrades a versioned database (`alembic_version` present) to `head`;
 - creates the current schema and stamps it for a fresh or legacy database.

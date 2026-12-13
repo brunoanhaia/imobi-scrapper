@@ -83,6 +83,27 @@ class Settings(BaseSettings):
     images_extra_hosts: str = ""
     # Images sit in the page path, so they get a much shorter budget than a scrape request.
     images_timeout: float = 10.0
+    # Remove negative-cache markers on startup so a fixed egress starts serving images again.
+    images_clear_misses_on_start: bool = True
+
+    # Deal insights shown on cards.
+    new_listing_hours: int = 48
+    price_drop_min_pct: float = 1.0
+    price_drop_min_abs: int = 1000
+    stale_listing_days: int = 14
+    market_window_days: int = 90
+    market_min_sample: int = 5
+
+    # Telegram digest. ``DIGEST_ENABLED=false`` is a hard kill switch for the whole channel.
+    digest_enabled: bool = True
+    digest_hour: int = 8
+    digest_timezone: str = "America/Sao_Paulo"
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    # 32-byte urlsafe base64 key used by Fernet for the token stored in the database.
+    settings_encryption_key: str = ""
+    notifier_interval_seconds: int = 300
+    source_stale_hours: int = 24
 
     user_agent: str = (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "

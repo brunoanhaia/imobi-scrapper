@@ -6,11 +6,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import inspect
 
 from imovel.config import Settings
 from imovel.db import SchemaError, create_all, ensure_schema, find_migrations_dir, init_engine
 from imovel.models import Criteria, Source
+from imovel.seed import seed
 
 
 def _settings(tmp_path) -> Settings:
@@ -76,6 +79,21 @@ def test_legacy_schema_with_missing_columns_is_rejected(tmp_path):
 
     with pytest.raises(SchemaError, match="schema antigo"):
         ensure_schema(settings)
+
+
+def test_alembic_first_seed_works_on_an_empty_database(tmp_path):
+    """The deploy migrate container runs Alembic before seed inserts the criteria row."""
+    settings = _settings(tmp_path)
+    repo = Path(__file__).resolve().parents[1]
+    config = Config(str(repo / "alembic.ini"))
+    config.set_main_option("script_location", str(repo / "migrations"))
+    config.set_main_option("sqlalchemy.url", settings.database_url)
+
+    command.upgrade(config, "head")
+    stats = seed(settings)
+
+    assert stats["criteria_created"] == 1
+    assert inspect(init_engine(settings)).has_table("notification_settings")
 
 
 def test_criteria_prices_stay_inside_the_column_domain():

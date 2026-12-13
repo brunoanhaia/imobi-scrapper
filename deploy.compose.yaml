@@ -11,6 +11,58 @@ x-app: &app
   security_opt:
     - no-new-privileges:true
 
+x-app-env: &app-env
+  DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB:-imovel}"
+  DB_POOL_SIZE: "${DB_POOL_SIZE:-5}"
+  DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-10}"
+  # Optional: the app generates one in the state volume when it is empty.
+  ADMIN_SECRET_KEY: "${ADMIN_SECRET_KEY:-}"
+  APP_DB_USER: imovel_app
+  APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+  POSTGRES_DB: "${POSTGRES_DB:-imovel}"
+  DB_HOST: "${DB_HOST:-db}"
+  DB_PORT: "${DB_PORT:-5432}"
+  CRITERIA_MIN_PRICE: "${CRITERIA_MIN_PRICE:-100000}"
+  CRITERIA_MAX_PRICE: "${CRITERIA_MAX_PRICE:-600000}"
+  RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-3.0}"
+  MAX_PAGES_PER_SOURCE: "${MAX_PAGES_PER_SOURCE:-90}"
+  MAX_RESPONSE_BYTES: "${MAX_RESPONSE_BYTES:-10485760}"
+  TZ: "${TZ:-America/Sao_Paulo}"
+  LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+  STATE_DIR: /app/data
+  BACKUP_DIR: /app/data/backups
+  BACKUP_ENABLED: "${BACKUP_ENABLED:-true}"
+  BACKUP_MAX_UPLOAD_MB: "${BACKUP_MAX_UPLOAD_MB:-512}"
+  BACKUP_TIMEOUT_SECONDS: "${BACKUP_TIMEOUT_SECONDS:-300}"
+  IMAGES_CACHE_DIR: /app/data/img-cache
+  IMAGES_EXTRA_HOSTS: "${IMAGES_EXTRA_HOSTS:-}"
+  IMAGES_CACHE_MAX_MB: "${IMAGES_CACHE_MAX_MB:-2048}"
+  IMAGES_MAX_BYTES: "${IMAGES_MAX_BYTES:-8388608}"
+  IMAGES_NEGATIVE_TTL_SECONDS: "${IMAGES_NEGATIVE_TTL_SECONDS:-86400}"
+  IMAGES_TIMEOUT: "${IMAGES_TIMEOUT:-10.0}"
+  IMAGES_CLEAR_MISSES_ON_START: "${IMAGES_CLEAR_MISSES_ON_START:-true}"
+  NEW_LISTING_HOURS: "${NEW_LISTING_HOURS:-48}"
+  PRICE_DROP_MIN_PCT: "${PRICE_DROP_MIN_PCT:-1.0}"
+  PRICE_DROP_MIN_ABS: "${PRICE_DROP_MIN_ABS:-1000}"
+  STALE_LISTING_DAYS: "${STALE_LISTING_DAYS:-14}"
+  MARKET_WINDOW_DAYS: "${MARKET_WINDOW_DAYS:-90}"
+  MARKET_MIN_SAMPLE: "${MARKET_MIN_SAMPLE:-5}"
+  SOURCE_STALE_HOURS: "${SOURCE_STALE_HOURS:-24}"
+  DIGEST_ENABLED: "${DIGEST_ENABLED:-true}"
+  DIGEST_HOUR: "${DIGEST_HOUR:-8}"
+  DIGEST_TIMEZONE: "${DIGEST_TIMEZONE:-America/Sao_Paulo}"
+  TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+  TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+  SETTINGS_ENCRYPTION_KEY: "${SETTINGS_ENCRYPTION_KEY:-}"
+  NOTIFIER_INTERVAL_SECONDS: "${NOTIFIER_INTERVAL_SECONDS:-300}"
+  SESSION_HTTPS_ONLY: "${SESSION_HTTPS_ONLY:-true}"
+  SESSION_MAX_AGE_SECONDS: "${SESSION_MAX_AGE_SECONDS:-604800}"
+  SESSION_IDLE_SECONDS: "${SESSION_IDLE_SECONDS:-43200}"
+  ALLOWED_HOSTS: "${APP_DOMAIN:?Set APP_DOMAIN}"
+  # * trusts any peer's X-Forwarded-For. The app is not published outside the Docker
+  # network, but prefer the Traefik network CIDR here when it is known.
+  FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
+
 services:
   db:
     image: docker.io/library/postgres:16-alpine
@@ -45,51 +97,42 @@ services:
     networks:
       - imovel_db
 
+  migrate:
+    <<: *app
+    container_name: imovel-migrate
+    restart: "no"
+    # Run migrations as the application role. It owns the database and the public schema
+    # (scripts/db-rotate.sql), so new tables, sequences and alembic_version stay usable by
+    # the runtime containers instead of being owned by the bootstrap superuser.
+    environment: *app-env
+    volumes:
+      - imovel_secrets:/run/secrets:ro
+    pids_limit: 64
+    mem_limit: 256m
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - imovel_db
+    labels: []
+    command: ["alembic", "upgrade", "head"]
+
   app:
     <<: *app
     container_name: imovel-app
     pids_limit: 128
     mem_limit: 512m
-    environment:
-      DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB:-imovel}"
-      DB_POOL_SIZE: "${DB_POOL_SIZE:-5}"
-      DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-10}"
-      APP_DB_USER: imovel_app
-      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
-      POSTGRES_DB: "${POSTGRES_DB:-imovel}"
-      DB_HOST: "${DB_HOST:-db}"
-      DB_PORT: "${DB_PORT:-5432}"
-      CRITERIA_MIN_PRICE: "${CRITERIA_MIN_PRICE:-100000}"
-      CRITERIA_MAX_PRICE: "${CRITERIA_MAX_PRICE:-600000}"
-      RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-3.0}"
-      MAX_PAGES_PER_SOURCE: "${MAX_PAGES_PER_SOURCE:-90}"
-      MAX_RESPONSE_BYTES: "${MAX_RESPONSE_BYTES:-10485760}"
-      TZ: "${TZ:-America/Sao_Paulo}"
-      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
-      STATE_DIR: /app/data
-      BACKUP_DIR: /app/data/backups
-      BACKUP_ENABLED: "${BACKUP_ENABLED:-true}"
-      BACKUP_MAX_UPLOAD_MB: "${BACKUP_MAX_UPLOAD_MB:-512}"
-      BACKUP_TIMEOUT_SECONDS: "${BACKUP_TIMEOUT_SECONDS:-300}"
-      IMAGES_CACHE_DIR: /app/data/img-cache
-      IMAGES_EXTRA_HOSTS: "${IMAGES_EXTRA_HOSTS:-}"
-      IMAGES_CACHE_MAX_MB: "${IMAGES_CACHE_MAX_MB:-2048}"
-      IMAGES_MAX_BYTES: "${IMAGES_MAX_BYTES:-8388608}"
-      IMAGES_NEGATIVE_TTL_SECONDS: "${IMAGES_NEGATIVE_TTL_SECONDS:-86400}"
-      IMAGES_TIMEOUT: "${IMAGES_TIMEOUT:-10.0}"
-      SESSION_HTTPS_ONLY: "${SESSION_HTTPS_ONLY:-true}"
-      SESSION_MAX_AGE_SECONDS: "${SESSION_MAX_AGE_SECONDS:-604800}"
-      SESSION_IDLE_SECONDS: "${SESSION_IDLE_SECONDS:-43200}"
-      ALLOWED_HOSTS: "${APP_DOMAIN:?Set APP_DOMAIN}"
-      # * trusts any peer's X-Forwarded-For. The app is not published outside the Docker
-      # network, but prefer the Traefik network CIDR here when it is known.
-      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
+    environment: *app-env
     volumes:
       - imovel_state:/app/data:U
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       imovel_db: {}
       # The on-demand image proxy and the deck link validation fetch upstream pages, so the
@@ -143,6 +186,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - imovel_db
       - imovel_egress
@@ -163,6 +208,34 @@ services:
           imovel scrape || true
           imovel check-links --limit 30 || true
           sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}"
+        done
+
+  notifier:
+    <<: *app
+    container_name: imovel-notifier
+    pids_limit: 64
+    mem_limit: 256m
+    environment: *app-env
+    healthcheck:
+      disable: true
+    volumes:
+      - imovel_state:/app/data:U
+      - imovel_secrets:/run/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - imovel_db
+      - imovel_egress
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          imovel digest || true
+          sleep "$${NOTIFIER_INTERVAL_SECONDS:-300}"
         done
 
 volumes:

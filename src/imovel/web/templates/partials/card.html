@@ -5,11 +5,20 @@
     {% if c.sources_count and c.sources_count > 1 %}
       <span class="badge multi">{{ c.sources_count }} sites</span>
     {% endif %}
-    {% if c.interested %}
-      <span class="badge picked picked-{{ c.interested }}">
-        {% if c.interested == 'yes' %}interessa{% elif c.interested == 'maybe' %}talvez{% else %}não{% endif %}
-      </span>
-    {% endif %}
+    <span class="card-badges">
+      {% if c.interested %}
+        <span class="badge picked picked-{{ c.interested }}">
+          {% if c.interested == 'yes' %}interessa{% elif c.interested == 'maybe' %}talvez{% else %}não{% endif %}
+        </span>
+      {% endif %}
+      {% if c.is_new %}<span class="badge new">novo</span>{% endif %}
+      {% if c.price_drop %}<span class="badge drop">↓ R$ {{ c.price_drop|brl }}</span>{% endif %}
+      {% if c.ppm2_delta_pct is not none and c.ppm2_delta_pct < -5 %}
+        <span class="badge deal">{{ c.ppm2_delta_pct|abs }}% abaixo</span>
+      {% endif %}
+      {% if c.has_notes %}<span class="badge note" title="{{ c.notes_preview }}">nota</span>{% endif %}
+      {% if c.is_stale %}<span class="badge stale">antigo</span>{% endif %}
+    </span>
   </a>
 
   <div class="body">
@@ -22,6 +31,7 @@
       {{ c.bedrooms|dash }} q · {{ c.bathrooms|dash }} ban · {{ c.parking|dash }} vaga
       · {{ c.area_usable|dash }} m²{% if c.area_land %} · terreno {{ c.area_land|dash }} m²{% endif %}
     </p>
+    {% if c.missing %}<p class="meta">Falta: {{ c.missing|join(', ') }}</p>{% endif %}
   </div>
 
   <div class="actions">

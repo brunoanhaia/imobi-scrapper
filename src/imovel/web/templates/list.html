@@ -27,7 +27,19 @@
 </div>
 
 {% if bulk %}
-  <p class="notice">Ação em lote ({{ bulk_action }}) aplicada a {{ bulk_count }} {% if bulk_count == 1 %}imóvel{% else %}imóveis{% endif %}.</p>
+  <p class="notice">
+    Ação em lote ({{ bulk_action }}) aplicada a {{ bulk_count }} {% if bulk_count == 1 %}imóvel{% else %}imóveis{% endif %}.
+    {% if bulk_batch %}
+      <form method="post" action="/triagem/lote/desfazer/{{ bulk_batch }}" class="inline-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="next" value="{{ current_url }}">
+        <button class="link" type="submit">Desfazer lote</button>
+      </form>
+    {% endif %}
+  </p>
+{% endif %}
+{% if bulk_undo is not none %}
+  <p class="notice">Lote desfeito em {{ bulk_undo }} {% if bulk_undo == 1 %}imóvel{% else %}imóveis{% endif %}.</p>
 {% endif %}
 
 {% if mode == 'novos' and total %}

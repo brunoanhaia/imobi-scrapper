@@ -1,8 +1,9 @@
 # Deploy on Dockhand behind Traefik and TinyAuth
 
-The production stack is `deploy.compose.yaml`. Dockhand builds the image and runs three
-containers: `db` (Postgres 16), `app` (web UI + backup page) and `scraper` (scheduled collector).
-The database is never published on the host; only Traefik reaches the app.
+The production stack is `deploy.compose.yaml`. Dockhand builds the image and runs five
+containers: `db` (Postgres 16), `migrate` (one-shot Alembic upgrade), `app` (web UI + backup
+page), `scraper` (scheduled collector) and `notifier` (Telegram digest). The database is never
+published on the host; only Traefik reaches the app.
 
 ## Prerequisites
 
@@ -78,8 +79,9 @@ http:
 
 ## First deploy
 
-1. Deploy the stack. `db` generates the database secrets and rotates the roles, `app` runs the
-   Alembic migrations (including `admin_account`), and `scraper` seeds the criteria/sources.
+1. Deploy the stack. `db` generates the database secrets and rotates the roles, `migrate`
+   runs `alembic upgrade head` and exits, then `app` starts in setup mode; `scraper` seeds the
+   criteria/sources.
 2. Read the one-time setup token from the state volume:
 
    ```bash
@@ -111,9 +113,28 @@ http:
 | `imovel_pgdata` | Postgres data | use `/backup` (dump download) |
 | `imovel_state` | image cache, maintenance flag, safety dumps | not required |
 
+## Telegram digest
+
+- Open `/configuracoes/telegram`, paste the `@BotFather` token, the chat id and save.
+- Put `SETTINGS_ENCRYPTION_KEY` (32-byte urlsafe base64 Fernet key) in Dockhand Secrets before
+  saving a token in the UI. Without it, use `TELEGRAM_BOT_TOKEN` in the environment instead.
+  Generate one with:
+  `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+- `DIGEST_ENABLED=false` is a hard kill switch. The screen can also disable delivery while
+  keeping the saved token.
+- The `notifier` service runs `imovel digest` every `NOTIFIER_INTERVAL_SECONDS` (default 300 s)
+  and records each attempt in `digest_run`.
+
 ## Network and security notes
 
 - `app` and `db` publish **no** host ports. The only entry point is Traefik, gated by TinyAuth.
+- `notifier` joins `imovel_db` and `imovel_egress`; it only talks to the database and Telegram.
+- `migrate` joins only `imovel_db`, runs once and exits. It connects as the application role,
+  which owns the database and the `public` schema (`scripts/db-rotate.sql`), so the tables it
+  creates remain usable by the runtime containers. If it fails, `app`, `scraper` and `notifier`
+  do not start, so a broken migration cannot leave a half-deployed stack serving traffic.
+- `notifier` receives the same environment mapping as `app` (database, encryption key, Telegram
+  and digest settings).
 - `app` joins three networks: `imovel_db` (internal, database only), `imovel_egress` (outbound,
   for the on-demand image proxy and the deck link validation) and `traefik` (ingress). Without
   `imovel_egress` the app cannot download photos that are not already cached, so those cards

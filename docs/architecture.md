@@ -60,9 +60,8 @@ declared once per type, not per site.
 1. **Server-side** — ZAP/VivaReal (`precoMinimo`/`precoMaximo`), Imoview
    (`valorde`/`valorate`). Portals cap pagination at ~50 pages, so a price band is often the
    only way to cover the whole catalog.
-2. **Ordering + early stop** — when the source sorts by ascending price, stop at the first
-   listing above the ceiling. Reserved for phase 2: the current sources return relevance or
-   date order, and the criteria flag `stop_when_price_exceeds` is stored but not yet acted on.
+2. **Ordering + early stop** — reserved for phase 2: the current sources return relevance or
+   date order; there is no per-source early-stop flag yet.
 3. **Local re-check** — always applied. Chaves na Mão silently ignores `precoMinimo`/
    `precoMaximo` (verified: five different URLs returned byte-identical pages), which is exactly
    why layer 3 cannot be optional.
@@ -128,8 +127,9 @@ keeps the newest 500 runs, 730 days of price history and 5,000 triage events by 
 
 ## Schema evolution
 
-Alembic owns the schema (`alembic.ini` + `migrations/`). `db.ensure_schema()` runs on every CLI
-and app start:
+Alembic owns the schema (`alembic.ini` + `migrations/`). The deploy stack runs a one-shot
+`migrate` container (`alembic upgrade head`) before `app`, `scraper` and `notifier`. The app also
+calls `db.ensure_schema()` on every start:
 
 - database with `alembic_version` -> `alembic upgrade head`;
 - fresh or legacy database -> `create_all` + `alembic stamp head`.
@@ -138,7 +138,21 @@ That combination means a brand-new install works without running Alembic by hand
 installations pick up new revisions automatically. Tests still use `create_all` directly against
 throwaway SQLite files.
 
+- `/status` shows the latest run per source, image-cache counters and the last digest. A
+  degraded source (failed, suspect, stale or never run) also renders a banner on `/novos` and
+  `/deck`.
+- `/configuracoes/telegram` stores the bot token encrypted with `SETTINGS_ENCRYPTION_KEY`,
+  sends a test message and can disable delivery without deleting the token.
+- Notes are edited on the detail page and stored in `triage.notes`; the card shows a small
+  indicator. Bulk actions record a `batch_id` in `triage_event`, so one batch can be undone
+  without touching listings decided later.
+- `saved_filter` stores named query strings; `/novos` can apply one default filter.
+- Manual dedupe corrections live in `listing.group_key_override`; all group queries use
+  `coalesce(group_key_override, group_key)`.
+- Card insights (new, price drop, stale, missing fields, below-neighborhood-median) are derived
+  on read from `first_seen_at`, `last_seen_at`, `price_history` and active market data.
+
 ## Non-goals (phase 2)
 
-Browser driver for WAF-protected portals, cross-site dedupe ("also listed on"), Leaflet map,
-saved searches, Telegram digest, HTMX front-end, Alembic migrations.
+Contact/visit/proposal CRM, multiuser auth, Web Push, on-demand scrape button, Leaflet map,
+public lead-capture site, and a native app.
