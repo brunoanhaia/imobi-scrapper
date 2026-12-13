@@ -8,6 +8,7 @@ import os
 import sys
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import typer
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from .config import get_settings
 from .db import session_scope
 from .digest import run as run_digest
 from .health import source_health
+from .http import HttpError
 from .imaging import ImageError, ImageProxy
 from .models import Listing, Run, Source, Triage
 from .normalize import absolute_image_url
@@ -76,6 +78,11 @@ def scrape(
     max_price: int | None = typer.Option(None, "--max-price", help="Override criteria max price."),
 ) -> None:
     """Collect every enabled source (or the selected ones)."""
+    limit = 9_999_999_999  # NUMERIC(12, 2)
+    for name, value in (("--min-price", min_price), ("--max-price", max_price)):
+        if value is not None and not 0 <= value <= limit:
+            typer.echo(f"{name} must be between 0 and {limit}", err=True)
+            raise typer.Exit(2)
     _setup_logging()
     settings = get_settings()
     only = set(source) if source else None
@@ -141,7 +148,14 @@ def probe(
 ) -> None:
     """Fingerprint a site and suggest the scraper type + config."""
     _setup_logging()
-    result = run_probe(url, get_settings(), city=city)
+    if urlsplit(url).scheme.lower() not in {"http", "https"}:
+        typer.echo("use an http:// or https:// URL", err=True)
+        raise typer.Exit(2)
+    try:
+        result = run_probe(url, get_settings(), city=city)
+    except (HttpError, ValueError) as error:
+        typer.echo(f"não foi possível inspecionar {url}: {error}", err=True)
+        raise typer.Exit(1) from error
     typer.echo(f"url ............ {result.url}")
     typer.echo(f"status ......... {result.status}")
     typer.echo(f"size ........... {result.size} bytes")
@@ -187,6 +201,11 @@ def check_links(
     from .links import check_links as run_check
 
     settings = get_settings()
+    if source is not None:
+        with session_scope(settings) as session:
+            if session.get(Source, source) is None:
+                typer.echo(f"unknown source: {source}", err=True)
+                raise typer.Exit(2)
     result = run_check(settings, limit=limit, source_id=source)
     typer.echo(result.summary())
 

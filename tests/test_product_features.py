@@ -470,7 +470,12 @@ def test_digest_fails_when_second_telegram_chunk_is_rejected(settings):
     with session_scope(settings) as db:
         _source(db)
         for i in range(15):
-            _listing(db, external_id=str(i), property_type="🏡" * 300)
+            _listing(
+                db,
+                external_id=str(i),
+                title="Casa " + "x" * 300,
+                neighborhood="Bairro " + "y" * 300,
+            )
         telegram.get_row(db).telegram_enabled = True
         expected, _ = build_digest(db, settings)
     chunks = []

@@ -7,19 +7,38 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, quote
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import aliased
 
+from .limits import COUNT_MAX
 from .models import Listing, PriceHistory, Triage, utcnow
+
+MAX_FILTER_DECIMAL = Decimal("10000000000")
 
 
 def _decimal(value: str | None) -> Decimal | None:
     if not value:
         return None
     try:
-        return Decimal(value.replace(".", "").replace(",", "."))
-    except (InvalidOperation, ValueError):
+        number = Decimal(value.replace(".", "").replace(",", "."))
+    except (InvalidOperation, ValueError, OverflowError):
         return None
+    if not number.is_finite():
+        return None
+    # Keep the value inside the Numeric(12, 2) domain: hostile/huge filters must not reach
+    # the database driver (Postgres rejects them and SQLite can overflow).
+    return max(-MAX_FILTER_DECIMAL, min(number, MAX_FILTER_DECIMAL))
+
+
+def _bedrooms(value: str | None) -> int | None:
+    if not value:
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    # One bounded value represents every minimum that no valid listing can meet.
+    return min(number, COUNT_MAX + 1) if number >= 0 else None
 
 
 @dataclass
@@ -39,12 +58,11 @@ class Filters:
     @classmethod
     def from_params(cls, params) -> Filters:
         neighborhoods = [value for value in params.getlist("bairro") if value]
-        bedrooms = params.get("quartos") or None
         return cls(
             min_price=_decimal(params.get("preco_min")),
             max_price=_decimal(params.get("preco_max")),
             neighborhoods=neighborhoods,
-            bedrooms=int(bedrooms) if bedrooms and bedrooms.isdigit() else None,
+            bedrooms=_bedrooms(params.get("quartos")),
             max_ppm2=_decimal(params.get("ppm2_max")),
             property_type=params.get("tipo") or None,
             source_id=params.get("fonte") or None,
@@ -151,7 +169,8 @@ def _apply_filters(statement, filters: Filters):
     if filters.neighborhoods:
         statement = statement.where(Listing.neighborhood.in_(filters.neighborhoods))
     if filters.bedrooms:
-        statement = statement.where(Listing.bedrooms >= filters.bedrooms)
+        condition = Listing.bedrooms >= filters.bedrooms if filters.bedrooms <= COUNT_MAX else false()
+        statement = statement.where(condition)
     if filters.property_type:
         statement = statement.where(Listing.property_type == filters.property_type)
     if filters.source_id:

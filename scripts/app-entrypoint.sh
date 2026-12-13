@@ -25,6 +25,26 @@ if [ -n "${APP_DB_USER:-}" ] && [ -n "${APP_DB_PASSWORD:-}" ]; then
     )
     DATABASE_URL="postgresql+psycopg://${APP_DB_USER}:${encoded_password}@${DB_HOST:-db}:${DB_PORT:-5432}/${db_name}"
     export DATABASE_URL
+elif [ -n "${DATABASE_PASSWORD:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
+    # Compose builds DATABASE_URL without a password and passes the raw bootstrap password
+    # separately. Inject it percent-encoded so ``@``, ``:``, ``/`` and ``%`` work without
+    # manual escaping (the database and host stay exactly as Compose configured them).
+    DATABASE_URL=$(
+        python3 - "$DATABASE_URL" "$DATABASE_PASSWORD" <<'PY'
+import sys
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+url, password = sys.argv[1], sys.argv[2]
+try:
+    parts = make_url(url, keep_blank_values=True)
+except ArgumentError:
+    print(url)
+else:
+    print(parts.set(password=password).render_as_string(hide_password=False) if parts.username else url)
+PY
+    )
+    export DATABASE_URL
 fi
 
 exec "$@"

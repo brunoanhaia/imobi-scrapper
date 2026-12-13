@@ -64,6 +64,7 @@ INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
 MAX_BULK = 5000
+MAX_PAGE = 10000
 BULK_TOO_MANY = "muitos imóveis ({limit}+); refine os filtros antes de aplicar em lote"
 LOGIN_TEMPLATE = "login.html"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
@@ -169,8 +170,8 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     settings = _settings(request)
     filters = Filters.from_params(request.query_params)
     try:
-        page = max(1, int(request.query_params.get("page") or 1))
-    except ValueError:
+        page = min(max(1, int(request.query_params.get("page") or 1)), MAX_PAGE)
+    except (ValueError, OverflowError):
         page = 1
 
     partial = bool(request.headers.get("HX-Request"))
@@ -205,7 +206,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     context = {
         "request": request,
         "cards": cards,
-        "has_next": has_next,
+        "has_next": has_next and page < MAX_PAGE,
         "next_url": next_url,
         "total": total,
         "mode": mode,

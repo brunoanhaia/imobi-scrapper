@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from sqlalchemy import inspect
 
 from imovel.config import Settings
 from imovel.db import SchemaError, create_all, ensure_schema, find_migrations_dir, init_engine
+from imovel.models import Criteria, Source
 from imovel.seed import seed
 
 
@@ -92,3 +94,22 @@ def test_alembic_first_seed_works_on_an_empty_database(tmp_path):
 
     assert stats["criteria_created"] == 1
     assert inspect(init_engine(settings)).has_table("notification_settings")
+
+
+def test_criteria_prices_stay_inside_the_column_domain():
+    """Admin and CLI writers cannot overflow the NUMERIC(12, 2) criteria columns."""
+    row = Criteria(min_price=Decimal("-10"), max_price=Decimal("1000000000000000000000"))
+    assert row.min_price == Decimal("0")
+    assert row.max_price == Decimal("9999999999.99")
+
+
+def test_alembic_keeps_existing_loggers_alive():
+    """fileConfig's default disables uvicorn loggers after every migration."""
+    text = (Path(__file__).resolve().parents[1] / "migrations" / "env.py").read_text(encoding="utf-8")
+    assert "disable_existing_loggers=False" in text
+
+
+def test_source_id_length_is_rejected():
+    """The admin cannot create a source id that overflows VARCHAR(64)."""
+    with pytest.raises(ValueError, match="64"):
+        Source(id="x" * 65, name="Too long", type="json_ld")

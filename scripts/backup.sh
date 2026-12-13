@@ -8,6 +8,16 @@
 #   backup.sh loop     -> backup, then sleep $BACKUP_INTERVAL_SECONDS, forever
 set -eu
 
+# Prefer the least-privilege application role for dumps and restores: with ``--no-owner`` the
+# objects created by pg_restore belong to the role that runs it, so restoring as the bootstrap
+# superuser would leave the app role without access. Both variables are required, exactly like
+# the app entrypoint; deployments without the app role keep using the current PGUSER.
+if [ -n "${APP_DB_USER:-}" ] && [ -n "${APP_DB_PASSWORD:-}" ]; then
+    PGUSER="$APP_DB_USER"
+    PGPASSWORD="$APP_DB_PASSWORD"
+    export PGUSER PGPASSWORD
+fi
+
 DIR="${BACKUP_DIR:-/backups}"
 KEEP="${BACKUP_KEEP:-7}"
 INTERVAL="${BACKUP_INTERVAL_SECONDS:-86400}"

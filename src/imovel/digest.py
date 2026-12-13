@@ -31,8 +31,13 @@ def _listing_link(listing: Listing, settings: Settings) -> str:
 def _line(listing: Listing, settings: Settings) -> str:
     price = f"R$ {Decimal(listing.price):,.0f}".replace(",", ".") if listing.price else "sem preço"
     where = listing.neighborhood or "Rio Claro"
+    title = (listing.title or "").strip()[:120]
     link = _listing_link(listing, settings)
-    return f"- {price} · {where} · {listing.property_type or 'imóvel'} · {link}"
+    parts = ["- " + price]
+    if title:
+        parts.append(title)
+    parts.extend([where, listing.property_type or "imóvel", link])
+    return " · ".join(parts)
 
 
 def _new_listings(session: Session, since: datetime) -> list[Listing]:
