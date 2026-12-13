@@ -1525,6 +1525,7 @@ def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
     ],
 )
 def test_hostile_query_parameters_do_not_500(client, query):
+    """Huge/non-finite filters are clamped instead of reaching the database driver."""
     _login(client)
     for path in ("/novos", "/deck", "/export.csv", "/export.json"):
         assert client.get(f"{path}?{query}").status_code == 200

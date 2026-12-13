@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from imovel import __version__
 from imovel.cli import app
+from imovel.http import HttpError
 
 
 def test_version_command():
@@ -31,8 +32,6 @@ def test_probe_rejects_non_http_urls():
 
 def test_probe_reports_fetch_errors(monkeypatch):
     """Network failures get a short message instead of a traceback."""
-    from imovel.http import HttpError
-
     def boom(*_args, **_kwargs):
         raise HttpError("boom")
 

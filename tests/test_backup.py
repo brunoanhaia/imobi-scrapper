@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy.engine import make_url
 
 from imovel.backup import BackupBusy, BackupManager
@@ -53,8 +54,6 @@ def test_sqlite_restore_removes_wal_sidecars(tmp_path):
 
 def test_terminate_connections_quotes_special_passwords(tmp_path, monkeypatch):
     """libpq must receive the decoded password, not a percent-encoded URL fragment."""
-    from psycopg.conninfo import conninfo_to_dict
-
     settings = Settings(
         _env_file=None,
         database_url="postgresql+psycopg://app:p%2540ss%20w0rd%27x@db:5432/imovel",
