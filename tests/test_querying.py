@@ -52,3 +52,27 @@ def test_ppm2_filter_uses_real_division_and_area_total_fallback():
     assert "CAST" in sql
     assert "area_total" in sql
     assert "area_usable" in sql
+
+
+def test_area_parking_and_land_filters_round_trip():
+    filters = Filters(bedrooms=2, parking=2, area_min=Decimal("80"), land_min=Decimal("150"))
+
+    restored = Filters.from_query_string(filters.as_query())
+
+    assert restored.bedrooms == 2
+    assert restored.parking == 2
+    assert restored.area_min == Decimal("80")
+    assert restored.land_min == Decimal("150")
+
+
+def test_area_and_parking_filters_reach_the_statement():
+    sql = str(
+        _apply_filters(
+            select(Listing),
+            Filters(parking=2, area_min=Decimal("80"), land_min=Decimal("150")),
+        ).compile(dialect=sqlite.dialect())
+    )
+
+    assert "area_usable" in sql
+    assert "area_land" in sql
+    assert "parking" in sql

@@ -30,7 +30,7 @@
 <div id="deck" class="deck" data-total="{{ total }}">
   {# Overlay: does not take space, so the card never shifts between decisions. #}
   {% if flash in ['yes', 'maybe', 'no'] %}
-    <div class="flash flash-{{ flash }}">
+    <div class="flash flash-{{ flash }}" role="status">
       <span>✓ {{ {'yes': 'Interessa', 'maybe': 'Talvez', 'no': 'Não'}[flash] }} salvo</span>
       {% if decided_id %}
         <form method="post" action="/triagem/{{ decided_id }}/undo">
@@ -41,7 +41,7 @@
       {% endif %}
     </div>
   {% elif flash == 'error' %}
-    <div class="flash flash-error">
+    <div class="flash flash-error" role="alert">
       <span>Não deu para salvar. Tente de novo.</span>
     </div>
   {% endif %}

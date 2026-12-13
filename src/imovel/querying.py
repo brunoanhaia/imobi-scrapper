@@ -74,6 +74,9 @@ class Filters:
     max_price: Decimal | None = None
     neighborhoods: list[str] = field(default_factory=list)
     bedrooms: int | None = None
+    parking: int | None = None
+    area_min: Decimal | None = None
+    land_min: Decimal | None = None
     max_ppm2: Decimal | None = None
     property_type: str | None = None
     source_id: str | None = None
@@ -90,6 +93,9 @@ class Filters:
             max_price=_decimal(params.get("preco_max")),
             neighborhoods=neighborhoods,
             bedrooms=_bedrooms(params.get("quartos")),
+            parking=_bedrooms(params.get("vagas")),
+            area_min=_decimal(params.get("area_min")),
+            land_min=_decimal(params.get("terreno_min")),
             max_ppm2=_decimal(params.get("ppm2_max")),
             property_type=params.get("tipo") or None,
             source_id=params.get("fonte") or None,
@@ -114,6 +120,12 @@ class Filters:
             parts.append(f"preco_max={self.max_price}")
         if self.bedrooms:
             parts.append(f"quartos={self.bedrooms}")
+        if self.parking:
+            parts.append(f"vagas={self.parking}")
+        if self.area_min is not None:
+            parts.append(f"area_min={self.area_min}")
+        if self.land_min is not None:
+            parts.append(f"terreno_min={self.land_min}")
         if self.max_ppm2 is not None:
             parts.append(f"ppm2_max={self.max_ppm2}")
         if self.property_type:
@@ -140,6 +152,9 @@ class Filters:
             or self.max_price is not None
             or self.neighborhoods
             or self.bedrooms
+            or self.parking
+            or self.area_min is not None
+            or self.land_min is not None
             or self.max_ppm2 is not None
             or self.property_type
             or self.source_id
@@ -199,6 +214,14 @@ def _apply_filters(statement, filters: Filters):
     if filters.bedrooms:
         condition = Listing.bedrooms >= filters.bedrooms if filters.bedrooms <= COUNT_MAX else false()
         statement = statement.where(condition)
+    if filters.area_min is not None:
+        statement = statement.where(
+            func.coalesce(Listing.area_usable, Listing.area_total) >= filters.area_min
+        )
+    if filters.land_min is not None:
+        statement = statement.where(Listing.area_land >= filters.land_min)
+    if filters.parking is not None:
+        statement = statement.where(Listing.parking >= filters.parking)
     if filters.property_type:
         statement = statement.where(Listing.property_type == filters.property_type)
     if filters.source_id:

@@ -27,6 +27,22 @@
           {% endfor %}
         </select>
       </label>
+      <label>Vagas (mín.)
+        <select name="vagas">
+          <option value="">qualquer</option>
+          {% for n in [1, 2, 3, 4] %}
+            <option value="{{ n }}" {% if filters.parking == n %}selected{% endif %}>{{ n }}+</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Área útil (mín.)
+        <input name="area_min" inputmode="numeric" placeholder="80"
+               value="{{ filters.area_min or '' }}">
+      </label>
+      <label>Terreno (mín.)
+        <input name="terreno_min" inputmode="numeric" placeholder="150"
+               value="{{ filters.land_min or '' }}">
+      </label>
       <label>R$/m² máx.
         <input name="ppm2_max" inputmode="numeric" placeholder="6000"
                value="{{ filters.max_ppm2 or '' }}">
@@ -36,6 +52,9 @@
           <option value="">qualquer</option>
           <option value="house" {% if filters.property_type == 'house' %}selected{% endif %}>casa</option>
           <option value="apartment" {% if filters.property_type == 'apartment' %}selected{% endif %}>apartamento</option>
+          <option value="land" {% if filters.property_type == 'land' %}selected{% endif %}>terreno</option>
+          <option value="farm" {% if filters.property_type == 'farm' %}selected{% endif %}>chácara</option>
+          <option value="commercial" {% if filters.property_type == 'commercial' %}selected{% endif %}>comercial</option>
         </select>
       </label>
       <label>Fonte
