@@ -14,7 +14,8 @@ from sqladmin.filters import BooleanFilter
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
-from .auth import LoginLimiter, login_keys, secret_matches
+from .admin_account import verify_admin
+from .auth import LoginLimiter, login_keys
 from .config import Settings, get_settings
 from .export import csv_from_rows, json_from_rows, listing_row
 from .models import Criteria, Listing, Run, Source, Triage
@@ -58,7 +59,7 @@ def _fmt_int(model: object, attr: object) -> str:
 
 
 class AdminAuth(AuthenticationBackend):
-    """Session cookie auth driven by ADMIN_USER / ADMIN_PASSWORD."""
+    """Session cookie auth driven by the administrator account in the database."""
 
     def __init__(
         self, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
@@ -87,9 +88,7 @@ class AdminAuth(AuthenticationBackend):
                 status_code=429,
                 media_type="text/plain",
             )
-        user_ok = secret_matches(username, self.settings.admin_user)
-        password_ok = secret_matches(password, self.settings.admin_password)
-        if user_ok and password_ok:
+        if verify_admin(self.settings, username, password):
             for key in keys:
                 self.limiter.reset(key)
             now = time.time()

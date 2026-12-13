@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
@@ -27,9 +28,10 @@ from imovel.notifications import telegram
 from imovel.querying import Filters, _apply_filters, effective_group_key
 from imovel.server import create_app
 
+ADMIN_PASSWORD = secrets.token_urlsafe(18)
+
 
 def _settings(settings: Settings) -> Settings:
-    settings.admin_password = "secret"  # nosec B105 - test only
     settings.admin_secret_key = "x" * 32
     settings.settings_encryption_key = Fernet.generate_key().decode()
     settings.digest_enabled = True
@@ -73,13 +75,13 @@ def _source(session, source_id="agency") -> None:
 
 
 def _client(settings: Settings) -> TestClient:
-    return TestClient(create_app(settings))
+    return TestClient(create_app(settings, bootstrap_admin=("admin", ADMIN_PASSWORD)))
 
 
 def _login(client: TestClient) -> None:
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         follow_redirects=False,
     )
     assert response.status_code == 303

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Configuração inicial · imovel-scrapper</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #f4f5f7;
+        color: #1d2433;
+      }
+      main {
+        width: min(92vw, 32rem);
+        background: #fff;
+        border-radius: 0.9rem;
+        padding: 2rem;
+        box-shadow: 0 1rem 3rem rgb(0 0 0 / 12%);
+      }
+      h1 { margin-top: 0; font-size: 1.45rem; }
+      p { line-height: 1.5; }
+      label { display: block; margin: 1rem 0 0.35rem; font-weight: 600; }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.7rem 0.75rem;
+        font: inherit;
+        border: 1px solid #c7ccd6;
+        border-radius: 0.45rem;
+      }
+      button {
+        margin-top: 1.4rem;
+        width: 100%;
+        padding: 0.8rem;
+        font: inherit;
+        font-weight: 700;
+        color: #fff;
+        background: #2457d6;
+        border: 0;
+        border-radius: 0.45rem;
+        cursor: pointer;
+      }
+      .error {
+        margin-top: 1rem;
+        padding: 0.75rem;
+        border-radius: 0.45rem;
+        background: #fde8e8;
+        color: #9b1c1c;
+      }
+      .hint { color: #5b6474; font-size: 0.92rem; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #11151c; color: #e8ecf4; }
+        main { background: #1b2230; }
+        input { background: #11151c; color: #e8ecf4; border-color: #3a455a; }
+        .hint { color: #aab4c6; }
+        .error { background: #4a1d1d; color: #ffd7d7; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Configuração inicial</h1>
+      <p>
+        Crie a conta de administrador. Este formulário fica disponível apenas até a
+        primeira conta ser criada.
+      </p>
+      {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+      <form method="post" action="/setup" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="username">Usuário</label>
+        <input id="username" name="username" value="{{ username }}" required
+               minlength="3" maxlength="64" pattern="[A-Za-z0-9_.-]+">
+        <label for="password">Senha</label>
+        <input id="password" name="password" type="password" required
+               minlength="{{ min_password }}" autocomplete="new-password">
+        <label for="confirmation">Confirme a senha</label>
+        <input id="confirmation" name="confirmation" type="password" required
+               minlength="{{ min_password }}" autocomplete="new-password">
+        <label for="token">Token de configuração</label>
+        <input id="token" name="token" type="password" required
+               autocomplete="off" spellcheck="false">
+        <p class="hint">
+          O token fica em <code>/app/data/setup_token</code> no volume de estado.
+          No container: <code>docker compose exec app cat /app/data/setup_token</code>.
+        </p>
+        <button type="submit">Criar administrador</button>
+      </form>
+    </main>
+  </body>
+</html>

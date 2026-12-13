@@ -5,6 +5,7 @@ exclude_paths:
   - "src/imovel/web/static/htmx.min.js"
   - "src/imovel/web/static/icons.svg"
   - "src/imovel/web/static/placeholder.svg"
+  - "scripts/db-rotate.sql"
   - "backups/**"
   - "data/**"
 engines:
