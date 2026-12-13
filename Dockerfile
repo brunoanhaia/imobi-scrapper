@@ -8,6 +8,7 @@ ENV PYTHONUNBUFFERED=1 \
     TZ=America/Sao_Paulo \
     DEBIAN_FRONTEND=noninteractive \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    IMOVEL_MIGRATIONS_DIR=/app/migrations \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
@@ -63,7 +64,7 @@ COPY migrations ./migrations
 COPY src ./src
 COPY scripts/app-entrypoint.sh /app/app-entrypoint.sh
 RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
-    && pip install --only-binary :all: /tmp/wheels/imovel_scrapper-*.whl \
+    && pip install --only-binary :all: --no-deps /tmp/wheels/imovel_scrapper-*.whl \
     && rm -rf /tmp/wheels /app/src /app/build /app/*.egg-info \
     && rm -rf /app/.venv/lib/python*/site-packages/pip \
               /app/.venv/lib/python*/site-packages/pip-*.dist-info \
@@ -71,7 +72,8 @@ RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && chmod 555 /app/app-entrypoint.sh \
     && useradd --create-home --uid 10001 imovel \
     && mkdir -p /app/data /app/.cache/img \
-    && chown -R imovel:imovel /app
+    && chown -R imovel:imovel /app/data /app/.cache \
+    && chmod -R a-w /app/migrations
 USER 10001
 
 EXPOSE 8000

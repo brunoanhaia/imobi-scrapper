@@ -126,7 +126,7 @@ services:
     mem_limit: 512m
     environment: *app-env
     volumes:
-      - imovel_state:/app/data:U
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -160,6 +160,9 @@ services:
   scraper:
     <<: *app
     container_name: imovel-scraper
+    stop_grace_period: 30s
+    healthcheck:
+      disable: true
     pids_limit: 256
     mem_limit: 1536m
     environment:
@@ -181,7 +184,7 @@ services:
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       STATE_DIR: /app/data
     volumes:
-      - imovel_state:/app/data:U
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -196,6 +199,7 @@ services:
       - -c
       - |
         set -eu
+        trap 'exit 0' TERM INT
         while [ -f "$${STATE_DIR:-/app/data}/maintenance" ]; do
           sleep 30
         done
@@ -207,19 +211,20 @@ services:
           fi
           imovel scrape || true
           imovel check-links --limit 30 || true
-          sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}"
+          sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}" & wait $$! || true
         done
 
   notifier:
     <<: *app
     container_name: imovel-notifier
+    stop_grace_period: 30s
     pids_limit: 64
     mem_limit: 256m
     environment: *app-env
     healthcheck:
       disable: true
     volumes:
-      - imovel_state:/app/data:U
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -233,9 +238,10 @@ services:
       - sh
       - -c
       - |
+        trap 'exit 0' TERM INT
         while true; do
           imovel digest || true
-          sleep "$${NOTIFIER_INTERVAL_SECONDS:-300}"
+          sleep "$${NOTIFIER_INTERVAL_SECONDS:-300}" & wait $$! || true
         done
 
 volumes:

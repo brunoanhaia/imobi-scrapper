@@ -53,6 +53,7 @@ services:
       TZ: ${TZ}
       LOG_LEVEL: ${LOG_LEVEL}
       IMAGES_CACHE_DIR: /app/.cache/img
+      STATE_DIR: /app/data
       IMAGES_TIMEOUT: ${IMAGES_TIMEOUT:-10.0}
       IMAGES_EXTRA_HOSTS: ${IMAGES_EXTRA_HOSTS:-}
       IMAGES_CLEAR_MISSES_ON_START: ${IMAGES_CLEAR_MISSES_ON_START:-true}
@@ -73,6 +74,7 @@ services:
     ports:
       - "${APP_PORT}:8000"
     volumes:
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -111,6 +113,9 @@ services:
   scraper:
     image: imovel-scrapper:latest
     build: .
+    stop_grace_period: 30s
+    healthcheck:
+      disable: true
     environment:
       DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB}"
       APP_DB_USER: imovel_app
@@ -128,17 +133,31 @@ services:
       BROWSER_NO_SANDBOX: ${BROWSER_NO_SANDBOX:-false}
       TZ: ${TZ}
       LOG_LEVEL: ${LOG_LEVEL}
+      STATE_DIR: /app/data
     volumes:
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     command:
       - sh
       - -c
-      - imovel seed && while true; do imovel scrape || true; imovel check-links --limit 30 || true; sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}"; done
+      - |
+        set -eu
+        trap 'exit 0' TERM INT
+        while [ -f "$${STATE_DIR:-/app/data}/maintenance" ]; do sleep 30; done
+        imovel seed
+        while true; do
+          if [ -f "$${STATE_DIR:-/app/data}/maintenance" ]; then sleep 30; continue; fi
+          imovel scrape || true
+          imovel check-links --limit 30 || true
+          sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}" & wait $$! || true
+        done
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
 
 volumes:
+  imovel_state:
+    name: imovel_state
   imovel_secrets:
     name: imovel_secrets

@@ -12,6 +12,7 @@ lint: ## ruff check
 	.venv/bin/ruff check .
 
 build: ## rebuild the image
+	mkdir -p .tmp
 	TMPDIR=$$PWD/.tmp podman build -q -t imovel-scrapper:latest .
 
 up: ## start db + app + scraper
