@@ -121,6 +121,20 @@ class HttpClient:
         self.failed += 1
         raise HttpError(f"{method} {url} failed after {self.settings.max_retries} attempts") from last_error
 
+    def status(self, url: str) -> int:
+        """Return the final status without downloading the body (link checks)."""
+        self._throttle(url)
+        self.requests += 1
+        try:
+            with self._client.stream("GET", url) as response:
+                status = response.status_code
+        except httpx.HTTPError as exc:
+            self.failed += 1
+            raise HttpError(f"GET {url} failed: {exc}") from exc
+        if status >= 400:
+            self.failed += 1
+        return status
+
     def get(self, url: str, **kwargs: object) -> httpx.Response:
         return self._request("GET", url, **kwargs)
 

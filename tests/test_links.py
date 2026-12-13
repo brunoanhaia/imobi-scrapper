@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from imovel.db import create_all, session_scope
 from imovel.http import HttpError
-from imovel.links import check_links
+from imovel.links import check_links, probe_status
 from imovel.models import Listing, Source
 
 
@@ -117,3 +117,23 @@ def test_private_listing_url_is_never_fetched(db):
     with session_scope(db) as session:
         private = session.scalar(select(Listing).where(Listing.external_id == "9"))
     assert private.is_active is True
+
+
+def test_probe_status_prefers_the_bodyless_status_method(settings):
+    class StatusClient:
+        def __init__(self) -> None:
+            self.status_calls: list[str] = []
+            self.get_calls: list[str] = []
+
+        def status(self, url: str) -> int:
+            self.status_calls.append(url)
+            return 404
+
+        def get(self, url: str):
+            self.get_calls.append(url)
+            return SimpleNamespace(status_code=200)
+
+    client = StatusClient()
+    assert probe_status("https://agency.example.com/imovel/1", settings, client=client) == 404
+    assert client.status_calls == ["https://agency.example.com/imovel/1"]
+    assert client.get_calls == []

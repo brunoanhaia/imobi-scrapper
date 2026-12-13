@@ -39,3 +39,15 @@ def test_guarded_client_rejects_a_redirect_to_a_private_address(settings):
 
     # The redirect target was never requested.
     assert calls == ["https://public.example/listing"]
+
+
+def test_status_returns_the_final_code(settings):
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(404, content=b"missing")
+
+    with HttpClient(settings, transport=httpx.MockTransport(handler)) as client:
+        assert client.status("https://public.example/listing") == 404
+    assert calls == ["https://public.example/listing"]

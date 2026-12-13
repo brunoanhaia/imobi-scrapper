@@ -1214,3 +1214,24 @@ def test_null_origin_without_fetch_metadata_is_rejected(client):
         headers={"origin": "null"},
     )
     assert response.status_code == 403
+
+
+def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
+    import imovel.web as web
+
+    monkeypatch.setattr(web, "MAX_BULK", 1)
+    _login(client)
+    response = client.post(
+        "/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"}
+    )
+    assert response.status_code == 400
+    assert "refine os filtros" in response.text
+
+
+def test_oversized_form_is_rejected(client):
+    response = client.post(
+        "/login",
+        content=b"x" * (128 * 1024 + 1),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413

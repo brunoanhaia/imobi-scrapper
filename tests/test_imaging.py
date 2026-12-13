@@ -345,3 +345,11 @@ def test_rejects_an_allowlisted_host_that_resolves_private(tmp_path: Path, monke
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageURLRejected):
             proxy.fetch("https://cdn.example.com/photo.jpg")
+
+
+def test_rejects_a_non_default_https_port(tmp_path: Path) -> None:
+    proxy_settings = make_settings()
+    transport = make_rejecting_transport()
+    with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
+        with pytest.raises(ImageURLRejected):
+            proxy.fetch("https://cdn.example.com:8443/photo.jpg")

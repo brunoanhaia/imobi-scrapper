@@ -155,7 +155,10 @@ class ListingAdmin(ModelView, model=Listing):
         return StreamingResponse(
             io.BytesIO(body.encode("utf-8")),
             media_type=media,
-            headers={"Content-Disposition": f'attachment; filename="imoveis.{extension}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="imoveis.{extension}"',
+                "Cache-Control": "no-store",
+            },
         )
 
     column_export_list = [

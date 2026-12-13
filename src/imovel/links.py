@@ -62,6 +62,9 @@ def probe_status(url: str, settings: Settings, client=None) -> int | None:
         client = HttpClient(settings, validate_outbound=True)
 
     try:
+        status_fn = getattr(client, "status", None)
+        if status_fn is not None:
+            return status_fn(url)
         return client.get(url).status_code
     except HttpError as exc:
         return exc.status

@@ -164,6 +164,12 @@ class ImageProxy:
             raise ImageURLRejected("image URL has no host")
         if not self._host_allowed(host):
             raise ImageURLRejected(f"image host is not allowlisted: {host}")
+        try:
+            port = parts.port
+        except ValueError as error:
+            raise ImageURLRejected("image URL has an invalid port") from error
+        if port not in (None, 443):
+            raise ImageURLRejected("image URLs must use the default https port")
         return host
 
     def _host_allowed(self, host: str) -> bool:
