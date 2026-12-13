@@ -1843,3 +1843,60 @@ def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
 
     assert sentinel is not None
     assert sentinel.attributes["hx-get"] == "/novos?sort=recent&before=1"
+
+
+def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
+    from imovel import web
+    from imovel.web.queries import card_payload
+
+    _login(client)
+    with session_scope(settings) as session:
+        card = card_payload(session.get(Listing, 1), None, 1)
+
+    def fetch_cards(
+        _session,
+        _filters,
+        *,
+        mode,
+        page,
+        sort,
+        with_total,
+        settings=None,
+        before_id=None,
+        cursor=None,
+    ):
+        return [card], True, 1
+
+    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    response = client.get("/novos?sort=price", headers={"HX-Request": "true"})
+    sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
+
+    assert sentinel is not None
+    assert f"cursor={card['price']}:1" in sentinel.attributes["hx-get"]
+
+
+def test_price_keyset_does_not_repeat_equal_prices(client, settings):
+    from imovel.web.queries import fetch_cards
+
+    with session_scope(settings) as session:
+        for index in range(25):
+            session.add(
+                Listing(
+                    source_id="agency",
+                    external_id=f"price-{index}",
+                    url=f"https://example.com/imovel/price-{index}",
+                    title="Mesmo preço",
+                    price=Decimal("400000"),
+                    is_active=True,
+                )
+            )
+    with session_scope(settings) as session:
+        first, has_next, _ = fetch_cards(session, Filters(), sort="price")
+        last = first[-1]
+        cursor = f"{last['price']}:{last['id']}"
+        second, _, _ = fetch_cards(session, Filters(), sort="price", cursor=cursor)
+
+    assert has_next is True
+    assert len(first) == 20
+    assert len(second) >= 5
+    assert {card["id"] for card in first}.isdisjoint({card["id"] for card in second})

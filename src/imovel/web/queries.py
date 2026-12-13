@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import threading
 import time
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
-from sqlalchemy import Float, case, func, select
+from sqlalchemy import Float, and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import Settings
@@ -55,18 +55,57 @@ def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, 
     return dict(rows)
 
 
+def _ppm2_expression():
+    area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
+    return Listing.price / func.nullif(func.cast(area, Float), 0.0)
+
+
 def _order(statement, sort: str):
     # The id tie-breaker keeps equal prices/ratios stable across pages; without it Postgres
     # may return the same row twice (or skip one) when the page boundary falls on a tie.
     if sort == "price":
         return statement.order_by(Listing.price.asc().nulls_last(), Listing.id.desc())
     if sort == "ppm2":
-        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
-        return statement.order_by(
-            (Listing.price / func.nullif(func.cast(area, Float), 0.0)).asc().nulls_last(),
-            Listing.id.desc(),
-        )
+        return statement.order_by(_ppm2_expression().asc().nulls_last(), Listing.id.desc())
     return statement.order_by(Listing.first_seen_at.desc(), Listing.id.desc())
+
+
+def _split_cursor(cursor: str) -> tuple[Decimal | None, int] | None:
+    try:
+        raw_value, raw_id = cursor.rsplit(":", 1)
+        value = None if raw_value == "null" else Decimal(raw_value)
+        return value, int(raw_id)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _apply_cursor(statement, sort: str, cursor: str):
+    parsed = _split_cursor(cursor)
+    if parsed is None:
+        return statement
+    value, listing_id = parsed
+    if sort == "price":
+        if value is None:
+            return statement.where(Listing.price.is_(None), Listing.id < listing_id)
+        return statement.where(
+            or_(
+                Listing.price > value,
+                and_(Listing.price == value, Listing.id < listing_id),
+                Listing.price.is_(None),
+            )
+        )
+    if sort == "ppm2":
+        ratio = _ppm2_expression()
+        if value is None:
+            return statement.where(ratio.is_(None), Listing.id < listing_id)
+        return statement.where(
+            or_(
+                ratio > value,
+                and_(ratio == value, Listing.id < listing_id),
+                ratio.is_(None),
+            )
+        )
+    return statement
 
 
 def _apply_mode(statement, mode: str):
@@ -127,6 +166,7 @@ def fetch_cards(
     with_total: bool = True,
     settings: Settings | None = None,
     before_id: int | None = None,
+    cursor: str | None = None,
 ) -> tuple[list[dict], bool, int]:
     """Return (cards, has_next, total) for a triage mode; total counts distinct listings."""
     statement = _apply_mode(
@@ -135,9 +175,13 @@ def fetch_cards(
     total = _count_rows(session, filters, mode) if with_total else 0
     statement = _order(statement, sort)
 
-    rows = session.execute(
-        _paginate(statement, page, before_id if sort == "recent" else None)
-    ).all()
+    if cursor and sort in {"price", "ppm2"}:
+        statement = _apply_cursor(statement, sort, cursor)
+        rows = session.execute(statement.limit(PAGE_SIZE + 1)).all()
+    else:
+        rows = session.execute(
+            _paginate(statement, page, before_id if sort == "recent" else None)
+        ).all()
     has_next = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
     listings = [listing for listing, _triage in rows]

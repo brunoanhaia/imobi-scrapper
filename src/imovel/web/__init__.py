@@ -320,6 +320,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         before_id = int(request.query_params.get("before") or 0) or None
     except (ValueError, OverflowError):
         before_id = None
+    cursor = request.query_params.get("cursor")
 
     partial = bool(request.headers.get("HX-Request"))
     with session_scope(settings) as session:
@@ -332,6 +333,8 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         }
         if before_id is not None:
             fetch_kwargs["before_id"] = before_id
+        if cursor:
+            fetch_kwargs["cursor"] = cursor
         cards, has_next, total = fetch_cards(session, filters, **fetch_kwargs)
         # The infinite-scroll partial re-renders cards only: skip the two filter GROUP BYs.
         options = (
@@ -343,6 +346,10 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     query = filters.as_query()
     if sort == "recent" and cards:
         next_params = [part for part in (query, f"sort={sort}", f"before={cards[-1]['id']}") if part]
+    elif sort in {"price", "ppm2"} and cards:
+        value = cards[-1].get("price" if sort == "price" else "price_per_sqm")
+        token = "null" if value is None else str(value)
+        next_params = [part for part in (query, f"sort={sort}", f"cursor={token}:{cards[-1]['id']}") if part]
     else:
         next_params = [part for part in (query, f"sort={sort}", f"page={page + 1}") if part]
     next_url = f"{request.url.path}?{'&'.join(next_params)}"
