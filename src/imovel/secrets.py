@@ -7,7 +7,7 @@ import secrets
 from pathlib import Path
 
 SETUP_TOKEN_FILENAME = "setup_token"  # nosec - filename, not a secret
-ADMIN_SECRET_FILENAME = "admin_secret_key"  # nosec - filename, not a secret
+SIGNING_FILENAME = "session_signing"
 
 
 def load_or_create_secret(path: Path, nbytes: int = 32) -> str:

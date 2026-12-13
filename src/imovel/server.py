@@ -16,7 +16,7 @@ from .admin_account import initialize_setup
 from .auth import SharedLoginLimiter
 from .config import Settings, get_settings
 from .db import ensure_schema, init_engine, session_scope
-from .secrets import ADMIN_SECRET_FILENAME, SETUP_TOKEN_FILENAME, load_or_create_secret
+from .secrets import SETUP_TOKEN_FILENAME, SIGNING_FILENAME, load_or_create_secret
 from .sessions import EPOCH_FILENAME, SessionEpoch
 from .web import build_web
 
@@ -64,7 +64,7 @@ def create_app(
         settings = settings.model_copy(
             update={
                 "admin_secret_key": load_or_create_secret(
-                    Path(settings.state_dir) / ADMIN_SECRET_FILENAME
+                    Path(settings.state_dir) / SIGNING_FILENAME
                 )
             }
         )
