@@ -6,6 +6,9 @@ from typer.testing import CliRunner
 
 from imovel import __version__
 from imovel.cli import app
+from imovel.config import Settings
+from imovel.db import ensure_schema
+from imovel.http import HttpError
 
 
 def test_version_command():
@@ -20,3 +23,42 @@ def test_version_option():
     result = CliRunner().invoke(app, ["--version"])
     assert result.exit_code == 0
     assert result.stdout.strip() == __version__
+
+
+def test_probe_rejects_non_http_urls():
+    """A diagnostic command must not try to read local files or other schemes."""
+    result = CliRunner().invoke(app, ["probe", "file:///etc/passwd"])
+    assert result.exit_code == 2
+    assert "http" in result.output.lower()
+
+
+def test_probe_reports_fetch_errors(monkeypatch):
+    """Network failures get a short message instead of a traceback."""
+    def boom(*_args, **_kwargs):
+        raise HttpError("boom")
+
+    monkeypatch.setattr("imovel.cli.run_probe", boom)
+    result = CliRunner().invoke(app, ["probe", "https://example.com"])
+    assert result.exit_code == 1
+    assert "boom" in result.output
+
+
+def test_scrape_rejects_out_of_range_price_overrides():
+    """The CLI must not persist a value outside NUMERIC(12, 2) in the criteria row."""
+    result = CliRunner().invoke(app, ["scrape", "--max-price", "1000000000000"])
+    assert result.exit_code == 2
+    assert "between 0 and" in result.output
+
+
+def test_check_links_rejects_an_unknown_source(tmp_path, monkeypatch):
+    """A typo in --source must fail instead of silently checking nothing."""
+    settings = Settings(
+        _env_file=None, database_url=f"sqlite:///{tmp_path / 'cli.db'}"
+    )
+    ensure_schema(settings)
+    monkeypatch.setattr("imovel.cli.get_settings", lambda: settings)
+
+    result = CliRunner().invoke(app, ["check-links", "--source", "nope"])
+
+    assert result.exit_code == 2
+    assert "unknown source" in result.output

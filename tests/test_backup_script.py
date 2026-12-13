@@ -21,3 +21,11 @@ def test_restore_does_not_prune_before_pg_restore():
     assert "do_backup --no-prune" in restore
     assert restore.index("do_backup --no-prune") < restore.index("pg_restore")
     assert "\n        prune" in restore[restore.index("pg_restore") :]
+
+
+def test_dump_and_restore_prefer_the_application_role():
+    """With --no-owner the restoring role owns the tables, so use the app role when set."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert 'PGUSER="$APP_DB_USER"' in text
+    assert 'PGPASSWORD="$APP_DB_PASSWORD"' in text
+    assert text.index('PGUSER="$APP_DB_USER"') < text.index("do_backup()")

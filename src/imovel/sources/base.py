@@ -12,6 +12,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..config import Settings
 from ..http import HttpClient
+from ..limits import (
+    STRING_LIMITS,
+    clamp_area,
+    clamp_count,
+    clamp_money,
+    truncate,
+    validate_external_id,
+)
 from ..models import Criteria
 
 logger = logging.getLogger(__name__)
@@ -64,13 +72,34 @@ class RawListing(BaseModel):
     photos: list[str] = Field(default_factory=list)
     photo_large: str | None = None
 
-    @field_validator("price", "condo_fee", "iptu", "area_usable", "area_land", "area_total", mode="after")
+    @field_validator("external_id", mode="before")
     @classmethod
-    def _drop_non_positive(cls, value: Decimal | None) -> Decimal | None:
-        """Sites frequently publish ``0`` for "not informed"; treat it as missing."""
-        if value is None:
-            return None
-        return value if value > 0 else None
+    def _validate_external_id(cls, value: object) -> str | None:
+        return validate_external_id(value)
+
+    @field_validator("property_type", "city", "neighborhood", "advertiser", mode="before")
+    @classmethod
+    def _truncate_columns(cls, value: object, info) -> object:
+        """Keep scraped text inside the Postgres column widths."""
+        return truncate(value, STRING_LIMITS[info.field_name])
+
+    @field_validator("price", "condo_fee", "iptu", mode="after")
+    @classmethod
+    def _bound_money(cls, value: Decimal | None) -> Decimal | None:
+        """Sites publish ``0`` for "not informed"; cap absurd fees/prices."""
+        return clamp_money(value)
+
+    @field_validator("area_usable", "area_land", "area_total", mode="after")
+    @classmethod
+    def _bound_area(cls, value: Decimal | None) -> Decimal | None:
+        """Drop non-positive areas and keep them inside ``NUMERIC(8, 2)``."""
+        return clamp_area(value)
+
+    @field_validator("bedrooms", "bathrooms", "parking", mode="after")
+    @classmethod
+    def _bound_count(cls, value: int | None) -> int | None:
+        """Keep malformed room/vaga counts inside the integer domain."""
+        return clamp_count(value)
 
 
 @dataclass(frozen=True)

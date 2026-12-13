@@ -9,6 +9,8 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from selectolax.lexbor import LexborHTMLParser
 from sqlalchemy import select
 
 from imovel import __version__
@@ -18,6 +20,7 @@ from imovel.detail import ListingDetail
 from imovel.models import Listing, Source, Triage, TriageEvent
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.server import create_app
+from imovel.sources.base import RawListing
 
 
 class _BodyEndRecorder:
@@ -429,6 +432,37 @@ def test_undo_restores_listing_to_novos(client):
     response = client.post("/triagem/1/undo", data={"mode": "novos"})
     assert response.status_code == 200
     assert 'id="card-1"' in client.get("/novos").text
+
+
+def test_undo_oob_swap_keeps_the_card_wrapper(client):
+    """htmx inserts the children of an OOB element, so the article needs a wrapper."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    response = client.post("/triagem/1/undo", data={"mode": "novos"})
+
+    assert response.status_code == 200
+    swap = LexborHTMLParser(response.text).css_first('[hx-swap-oob="afterbegin:#cards"]')
+    assert swap is not None
+    assert swap.tag != "article"
+    assert swap.css_first("article#card-1") is not None
+
+
+def test_undo_in_detail_mode_skips_the_list_swap(client):
+    """The detail page has no #cards target, so the undo response must not swap a card."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "detail"})
+
+    response = client.post("/triagem/1/undo", data={"mode": "detail"})
+
+    assert response.status_code == 200
+    assert "afterbegin:#cards" not in response.text
+
+
+def test_login_page_hides_the_logout_form(client):
+    """Unauthenticated visitors see no logout action in the header."""
+    body = client.get("/login").text
+    assert 'action="/logout"' not in body
 
 
 def test_triage_rejects_unknown_decision(client):
@@ -1476,3 +1510,79 @@ def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
     assert response.status_code == 200
     assert "refine os filtros" in response.text
     assert 'action="/triagem/lote/aplicar"' not in response.text
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "page=999999999999999999999999",
+        "page=9223372036854775808",
+        "page=%C2%B2",
+        "quartos=%C2%B2",
+        "quartos=9223372036854775808",
+        "quartos=999999999999999999999999",
+        "preco_min=sNaN",
+        "preco_min=NaN",
+        "preco_min=Infinity",
+        "preco_min=1e1000000000",
+        "ppm2_max=sNaN",
+        "ppm2_max=1e1000000000",
+    ],
+)
+def test_hostile_query_parameters_do_not_500(client, query):
+    """Huge/non-finite filters are clamped instead of reaching the database driver."""
+    _login(client)
+    for path in ("/novos", "/deck", "/export.csv", "/export.json"):
+        assert client.get(f"{path}?{query}").status_code == 200
+
+
+
+def test_external_id_must_fit_without_truncation():
+    prefix = "a" * 120
+    for model, error in ((RawListing, ValidationError), (Listing, ValueError)):
+        assert model(external_id=prefix, url="https://example.com/1").external_id == prefix
+        for suffix in ("-1", "-2"):
+            with pytest.raises(error, match="external_id must be at most 120 characters"):
+                model(external_id=prefix + suffix, url="https://example.com/1")
+
+
+def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):
+    _login(client)
+    with session_scope(settings) as session:
+        session.get(Listing, 1).bedrooms = 100
+
+    for threshold in (4, 21, 100, 101, 9223372036854775808):
+        response = client.get(f"/novos?quartos={threshold}")
+        assert response.status_code == 200
+        assert ('id="card-1"' in response.text) == (threshold <= 100)
+        expected = min(threshold, 101)
+        assert f"quartos={expected}" in response.text
+        export = client.get(f"/export.json?quartos={threshold}")
+        assert export.status_code == 200
+        assert ("Casa no Centro" in export.text) == (threshold <= 100)
+        assert "Apartamento no Claret" not in export.text
+
+
+def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
+    from imovel import web
+
+    _login(client)
+    # Simulate the query reporting more matches on every page.
+    monkeypatch.setattr(web, "MAX_PAGE", 2)
+
+    def fetch_cards(_session, _filters, *, mode, page, sort, with_total):
+        requested_pages.append(page)
+        return [], True, None
+
+    requested_pages = []
+    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    for page, expected in ((1, 2), (2, None), (3, None)):
+        response = client.get(f"/novos?page={page}", headers={"HX-Request": "true"})
+        assert response.status_code == 200
+        sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
+        if expected is None:
+            assert sentinel is None
+        else:
+            assert sentinel is not None
+            assert sentinel.attributes["hx-get"] == f"/novos?page={expected}"
+    assert requested_pages == [1, 2, 2]

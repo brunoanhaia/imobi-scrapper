@@ -27,7 +27,10 @@ services:
     build: .
     image: imovel-scrapper:latest
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}@db:5432/${POSTGRES_DB}"
+      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
+      # deliberately carries no password so special characters cannot break it.
+      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
       APP_DB_USER: ${APP_DB_USER:-}
@@ -66,6 +69,10 @@ services:
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
+      # Dump/restore as the least-privilege role when it exists: --no-owner keeps the
+      # ownership of the role that runs pg_restore.
+      APP_DB_USER: ${APP_DB_USER:-}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
       BACKUP_DIR: /backups
       BACKUP_KEEP: 7
       BACKUP_INTERVAL_SECONDS: 86400
@@ -85,7 +92,10 @@ services:
     image: imovel-scrapper:latest
     build: .
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}@db:5432/${POSTGRES_DB}"
+      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
+      # deliberately carries no password so special characters cannot break it.
+      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       APP_DB_USER: ${APP_DB_USER:-}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
       POSTGRES_DB: ${POSTGRES_DB}

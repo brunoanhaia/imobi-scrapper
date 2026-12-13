@@ -31,7 +31,7 @@ The database is never published on the host; only Traefik reaches the app.
 | Variable | Notes |
 |---|---|
 | `POSTGRES_PASSWORD` | strong random value |
-| `DATABASE_URL` | `postgresql+psycopg://imovel:<mesma senha>@db:5432/imovel` (percent-encode `@`, `:` and `/` in the password, or use an alphanumeric password) |
+| `DATABASE_URL` | built by `deploy.compose.yaml`; the entrypoint injects `POSTGRES_PASSWORD` percent-encoded, so special characters are safe |
 | `ADMIN_PASSWORD` | strong random value |
 | `ADMIN_SECRET_KEY` | strong random value (rotating it logs everyone out) |
 
@@ -148,7 +148,9 @@ ALTER DATABASE imovel OWNER TO imovel_app;
 ALTER SCHEMA public OWNER TO imovel_app;
 
 -- Transfer existing objects explicitly. PostgreSQL 16 rejects REASSIGN OWNED for the
--- bootstrap role that initdb created, so change the owner per relation instead.
+-- bootstrap role that initdb created, so change the owner per relation instead. Tables go
+-- first: an owned sequence (SERIAL/IDENTITY) follows its table automatically, and trying to
+-- ALTER it before the table fails with "sequence is linked to table".
 DO $$
 DECLARE obj record;
 BEGIN
@@ -159,16 +161,28 @@ BEGIN
         WHERE c.relowner = 'imovel'::regrole
           AND n.nspname NOT IN ('pg_catalog', 'information_schema')
           AND n.nspname NOT LIKE 'pg\_%'
+          AND c.relkind IN ('r', 'p', 'f', 'v', 'm')
     LOOP
-        IF obj.relkind = 'S' THEN
-            EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
-        ELSIF obj.relkind = 'm' THEN
+        IF obj.relkind = 'm' THEN
             EXECUTE format('ALTER MATERIALIZED VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
         ELSIF obj.relkind = 'v' THEN
             EXECUTE format('ALTER VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
-        ELSIF obj.relkind IN ('r', 'p', 'f') THEN
+        ELSE
             EXECUTE format('ALTER TABLE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
         END IF;
+    END LOOP;
+
+    -- Only standalone sequences are still owned by the bootstrap role here.
+    FOR obj IN
+        SELECT n.nspname AS schema_name, c.relname AS relation_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relowner = 'imovel'::regrole
+          AND c.relkind = 'S'
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg\_%'
+    LOOP
+        EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
     END LOOP;
 END
 $$;
@@ -183,6 +197,8 @@ WHERE c.relowner = 'imovel'::regrole
 Then set `APP_DB_USER=imovel_app` and `APP_DB_PASSWORD=<the same value>` and recreate the app
 and scraper containers. Keep the password raw in `APP_DB_PASSWORD`: the entrypoint percent-encodes
 it only when building `DATABASE_URL`, so a value such as `p%40ss` stays literal in both places.
+`scripts/backup.sh` uses the same pair for `pg_dump`/`pg_restore` when both are set, so
+`make restore` keeps restored tables owned by the application role.
 Run the migration on a maintenance window: a restore or a schema change
 performed while the old role still owns objects will need the superuser. Dumps stay compatible
 because both roles use `--no-owner --no-privileges`, and the app role can still dump and restore

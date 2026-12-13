@@ -20,6 +20,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
+from psycopg.conninfo import make_conninfo
+from sqlalchemy.dialects.postgresql import psycopg as pg_dialect
 from sqlalchemy.engine import make_url
 
 from .config import Settings
@@ -263,9 +265,13 @@ class BackupManager:
             origin.close()
 
     def _terminate_connections(self) -> None:
-        dsn = self.url.set(drivername="postgresql").render_as_string(hide_password=False)
+        # Use the same URL interpretation as the application, including decoded
+        # credentials, query options, and repeated host parameters.
         try:
-            with psycopg.connect(dsn, connect_timeout=10, autocommit=True) as connection:
+            args, options = pg_dialect.dialect().create_connect_args(self.url)
+            defaults = {"host": "localhost", "port": 5432, "connect_timeout": 10}
+            conninfo = make_conninfo(*args, **(defaults | options))
+            with psycopg.connect(conninfo, autocommit=True) as connection:
                 connection.execute(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                     "WHERE datname = current_database() AND pid <> pg_backend_pid()"

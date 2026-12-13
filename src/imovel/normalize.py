@@ -103,7 +103,7 @@ def _clean_number(raw: str) -> str:
 def parse_int(value: object) -> int | None:
     if value is None or value == "":
         return None
-    match = re.search(r"\d+", str(value))
+    match = re.search(r"-?\d+", str(value))
     return int(match.group(0)) if match else None
 
 
