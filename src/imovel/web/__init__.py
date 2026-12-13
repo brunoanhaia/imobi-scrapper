@@ -586,6 +586,7 @@ def bulk_undo(
             )
         )
         for event in events:
+            row = session.get(Triage, event.listing_id, with_for_update=True)
             latest = session.scalar(
                 select(TriageEvent)
                 .where(
@@ -597,7 +598,6 @@ def bulk_undo(
             )
             if latest is None or latest.id != event.id:
                 continue
-            row = session.get(Triage, event.listing_id)
             if row is not None:
                 row.seen = False
                 row.interested = None

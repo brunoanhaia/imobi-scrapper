@@ -181,29 +181,55 @@ def _send(
     return {"status": "sent", "text": text}
 
 
+def _lock_digest(session: Session) -> None:
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(select(func.pg_advisory_xact_lock(_DIGEST_LOCK_KEY)))
+
+
+def _skip_result(session: Session, reason: dict[str, object] | None):
+    if reason is not None and reason["status"] == "disabled":
+        session.add(DigestRun(channel="telegram", status="disabled", created_at=utcnow()))
+    return reason
+
+
+def _delivery_block(
+    last: DigestRun | None, now: datetime, force: bool, dry_run: bool
+) -> dict[str, object] | None:
+    if dry_run or not _sent_today(last, now, force):
+        return None
+    return {"status": "skipped", "reason": "já enviado hoje"}
+
+
+def _duplicate_block(
+    session: Session, payload_hash: str, dry_run: bool
+) -> dict[str, object] | None:
+    if dry_run or not _duplicate(session, payload_hash):
+        return None
+    return {"status": "skipped", "reason": "payload já enviado"}
+
+
 def run(
     settings: Settings, dry_run: bool = False, transport=None, force: bool = False
 ) -> dict[str, object]:
     """Build and optionally send the digest; records a ``digest_run`` row."""
     with session_scope(settings) as session:
-        if session.get_bind().dialect.name == "postgresql":
-            session.execute(select(func.pg_advisory_xact_lock(_DIGEST_LOCK_KEY)))
+        _lock_digest(session)
         current = telegram.effective(session, settings)
         now = datetime.now(ZoneInfo(settings.digest_timezone))
-        reason = _skip_reason(current, dry_run, force, now)
+        reason = _skip_result(session, _skip_reason(current, dry_run, force, now))
         if reason is not None:
-            if reason["status"] == "disabled":
-                session.add(DigestRun(channel="telegram", status="disabled", created_at=utcnow()))
             return reason
         last = _last_sent(session)
-        if not dry_run and _sent_today(last, now, force):
-            return {"status": "skipped", "reason": "já enviado hoje"}
+        block = _delivery_block(last, now, force, dry_run)
+        if block is not None:
+            return block
         # Include writes that arrive during this build or delivery in the next run.
         coverage_at = utcnow()
         since = last.sent_at if last and last.sent_at else coverage_at - timedelta(hours=24)
         text, payload_hash = build(session, settings, since)
-        if not dry_run and _duplicate(session, payload_hash):
-            return {"status": "skipped", "reason": "payload já enviado"}
+        block = _duplicate_block(session, payload_hash, dry_run)
+        if block is not None:
+            return block
         row = DigestRun(
             channel="telegram",
             status="dry-run" if dry_run else "pending",

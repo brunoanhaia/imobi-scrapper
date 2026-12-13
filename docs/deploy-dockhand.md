@@ -114,9 +114,12 @@ http:
 
 - `app` and `db` publish **no** host ports. The only entry point is Traefik, gated by TinyAuth.
 - `notifier` joins `imovel_db` and `imovel_egress`; it only talks to the database and Telegram.
-- `migrate` joins only `imovel_db`, runs once and exits. If it fails, `app`, `scraper` and
-  `notifier` do not start, so a broken migration cannot leave a half-deployed stack serving
-  traffic.
+- `migrate` joins only `imovel_db`, runs once and exits. It uses the bootstrap-superuser
+  `DATABASE_URL` (not `APP_DB_*`), because schema changes need DDL rights. If it fails, `app`,
+  `scraper` and `notifier` do not start, so a broken migration cannot leave a half-deployed
+  stack serving traffic.
+- `notifier` receives the same environment mapping as `app` (database, encryption key, Telegram
+  and digest settings).
 - `app` joins three networks: `imovel_db` (internal, database only), `imovel_egress` (outbound,
   for the on-demand image proxy and the deck link validation) and `traefik` (ingress). Without
   `imovel_egress` the app cannot download photos that are not already cached, so those cards
