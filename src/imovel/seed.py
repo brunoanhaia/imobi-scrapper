@@ -22,7 +22,6 @@ DEFAULT_CRITERIA = {
     "neighborhoods": [],
     "max_pages_per_source": 90,
     "max_items_per_run": 1500,
-    "stop_when_price_exceeds": True,
 }
 
 DEFAULT_SOURCES: tuple[dict, ...] = (

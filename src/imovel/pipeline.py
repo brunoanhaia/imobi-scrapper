@@ -23,7 +23,7 @@ from .models import (
     Triage,
     utcnow,
 )
-from .normalize import absolute_url, build_group_key, content_hash, normal_key
+from .normalize import absolute_image_url, absolute_url, build_group_key, content_hash, normal_key
 from .sources import RawListing, Scraper, SourceSpec, get_scraper, load_all
 
 logger = logging.getLogger(__name__)
@@ -255,8 +255,8 @@ class _Scope:
 
 def _normalize_urls(raw: RawListing, host: str) -> RawListing:
     """Make the listing URL and photos absolute so links and the image proxy work."""
-    photos = [url for photo in raw.photos if (url := absolute_url(host, photo))]
-    photo_large = absolute_url(host, raw.photo_large) or (photos[0] if photos else None)
+    photos = [url for photo in raw.photos if (url := absolute_image_url(host, photo))]
+    photo_large = absolute_image_url(host, raw.photo_large) or (photos[0] if photos else None)
     return raw.model_copy(
         update={
             "url": absolute_url(host, raw.url) or "",

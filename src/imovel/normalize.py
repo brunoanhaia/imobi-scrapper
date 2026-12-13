@@ -200,6 +200,14 @@ def absolute_url(base: str | None, value: str | None) -> str | None:
     return resolved if resolved.startswith(("http://", "https://")) else None
 
 
+def absolute_image_url(base: str | None, value: str | None) -> str | None:
+    """Resolve a photo URL and upgrade plain HTTP to HTTPS for the image proxy."""
+    resolved = absolute_url(base, value)
+    if resolved and resolved.startswith("http://"):
+        return "https://" + resolved[len("http://") :]
+    return resolved
+
+
 def content_hash(**fields: object) -> str:
     payload = "|".join(f"{key}={fields[key]}" for key in sorted(fields))
     # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1

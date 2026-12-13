@@ -17,19 +17,25 @@
     <button class="btn no" data-decision="no" data-listing-id="{{ listing.id }}"
             hx-post="/triagem/{{ listing.id }}"
             hx-vals='{"decision": "no", "mode": "detail"}' hx-swap="none" hx-disabled-elt="this"
-            hx-disabled-elt="this"
             aria-label="Não" title="Não"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#no"></use></svg></button>
     <button class="btn maybe" data-decision="maybe" data-listing-id="{{ listing.id }}"
             hx-post="/triagem/{{ listing.id }}"
             hx-vals='{"decision": "maybe", "mode": "detail"}' hx-swap="none" hx-disabled-elt="this"
-            hx-disabled-elt="this"
             aria-label="Talvez" title="Talvez"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#maybe"></use></svg></button>
     <button class="btn yes" data-decision="yes" data-listing-id="{{ listing.id }}"
             hx-post="/triagem/{{ listing.id }}"
             hx-vals='{"decision": "yes", "mode": "detail"}' hx-swap="none" hx-disabled-elt="this"
-            hx-disabled-elt="this"
             aria-label="Interessa" title="Interessa"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#yes"></use></svg></button>
   </div>
+
+  <form method="post" action="/triagem/{{ listing.id }}/nota" class="block note-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="next" value="/imovel/{{ listing.id }}">
+    <label for="notes">Nota</label>
+    <textarea id="notes" name="notes" rows="3" maxlength="2000"
+              placeholder="Ex.: pedir desconto, condomínio alto, ligar amanhã…">{{ triage.notes if triage and triage.notes else '' }}</textarea>
+    <button class="btn ghost" type="submit">Salvar nota</button>
+  </form>
 
   {# Slow part: fetched after the page is already usable. Falls back to what we have locally. #}
   {% set enriched = False %}

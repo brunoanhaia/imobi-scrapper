@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .config import Settings
 from .db import session_scope
 from .models import Listing, Source
-from .normalize import absolute_url
+from .normalize import absolute_image_url, absolute_url
 
 
 def _source_hosts(session: Session) -> dict[str, str]:
@@ -22,9 +22,9 @@ def _source_hosts(session: Session) -> dict[str, str]:
 def _resolved_urls(host: str, listing: Listing) -> tuple[str | None, list[str], str | None]:
     """Resolve the listing URL, its photos and the cover photo against ``host``."""
     photos = [
-        fixed for photo in (listing.photos or []) if (fixed := absolute_url(host, photo))
+        fixed for photo in (listing.photos or []) if (fixed := absolute_image_url(host, photo))
     ]
-    cover = absolute_url(host, listing.photo_large) or (photos[0] if photos else None)
+    cover = absolute_image_url(host, listing.photo_large) or (photos[0] if photos else None)
     return absolute_url(host, listing.url), photos, cover
 
 

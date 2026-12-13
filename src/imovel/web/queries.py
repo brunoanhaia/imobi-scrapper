@@ -8,10 +8,15 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
+from ..config import Settings
+from ..insights import CardInsights, price_drops
+from ..insights import build as build_insights
+from ..market import delta_percent, medians
 from ..models import Listing, Triage
-from ..querying import Filters, _apply_filters, _deck_scope, _unseen
+from ..normalize import absolute_image_url
+from ..querying import Filters, _apply_filters, _deck_scope, _unseen, effective_group_key
 
 PAGE_SIZE = 20
 DECK_SIZE = 3
@@ -23,6 +28,7 @@ _options_lock = threading.Lock()
 def _card_statement(filters: Filters):
     statement = (
         select(Listing, Triage)
+        .options(selectinload(Listing.source))
         .outerjoin(Triage, Triage.listing_id == Listing.id)
         .where(Listing.is_active.is_(True))
     )
@@ -35,9 +41,9 @@ def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, 
     if not keys:
         return {}
     rows = session.execute(
-        select(Listing.group_key, func.count(func.distinct(Listing.source_id)))
-        .where(Listing.group_key.in_(keys), Listing.is_active.is_(True))
-        .group_by(Listing.group_key)
+        select(effective_group_key(), func.count(func.distinct(Listing.source_id)))
+        .where(effective_group_key().in_(keys), Listing.is_active.is_(True))
+        .group_by(effective_group_key())
     ).all()
     return dict(rows)
 
@@ -65,8 +71,8 @@ def _paginate(statement, page: int):
 
 def _count_groups(session: Session, filters: Filters, mode: str = "novos") -> int:
     """Count distinct listing groups for a mode; the deck and the list share this metric."""
-    grouped = func.count(func.distinct(Listing.group_key))
-    ungrouped = func.count(func.distinct(case((Listing.group_key.is_(None), Listing.id))))
+    grouped = func.count(func.distinct(effective_group_key()))
+    ungrouped = func.count(func.distinct(case((effective_group_key().is_(None), Listing.id))))
     statement = (
         select(grouped + ungrouped)
         .select_from(Listing)
@@ -87,6 +93,7 @@ def fetch_cards(
     page: int = 1,
     sort: str = "recent",
     with_total: bool = True,
+    settings: Settings | None = None,
 ) -> tuple[list[dict], bool, int]:
     """Return (cards, has_next, total) for a triage mode; total counts distinct listings."""
     statement = _apply_mode(_card_statement(filters), mode)
@@ -96,25 +103,69 @@ def fetch_cards(
     rows = session.execute(_paginate(statement, page)).all()
     has_next = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
-    counts = _sources_counts(session, {listing.group_key for listing, _triage in rows})
+    listings = [listing for listing, _triage in rows]
+    counts = _sources_counts(session, {_effective_key(listing) for listing in listings})
+    insight_map = _insight_map(session, listings, settings)
+    median_map = _median_map(session, listings, settings)
     cards = [
-        card_payload(listing, triage, counts.get(listing.group_key, 1))
+        card_payload(
+            listing,
+            triage,
+            counts.get(_effective_key(listing), 1),
+            settings=settings,
+            insight=insight_map.get(listing.id),
+            median=median_map.get(listing.neighborhood or ""),
+        )
         for listing, triage in rows
     ]
     return cards, has_next, total
 
 
-def _unique_cards(rows, limit: int) -> tuple[list[dict], dict[int, str | None]]:
+def _effective_key(listing: Listing) -> str | None:
+    return listing.group_key_override or listing.group_key
+
+
+def _insight_map(session: Session, listings: list[Listing], settings: Settings | None):
+    if settings is None or not listings:
+        return {}
+    drops = price_drops(session, [listing.id for listing in listings])
+    return build_insights(listings, settings, drops)
+
+
+def _median_map(session: Session, listings: list[Listing], settings: Settings | None):
+    if settings is None or not listings:
+        return {}
+    return medians(session, {listing.neighborhood or "" for listing in listings}, settings)
+
+
+def _unique_cards(
+    rows,
+    limit: int,
+    settings: Settings | None = None,
+    insight_map: dict | None = None,
+    median_map: dict | None = None,
+):
     cards: list[dict] = []
     groups: dict[int, str | None] = {}
     seen_groups: set[str] = set()
+    insight_map = insight_map or {}
+    median_map = median_map or {}
     for listing, triage in rows:
-        key = listing.group_key or f"id:{listing.id}"
+        key = _effective_key(listing) or f"id:{listing.id}"
         if key in seen_groups:
             continue
         seen_groups.add(key)
-        cards.append(card_payload(listing, triage, 1))
-        groups[listing.id] = listing.group_key
+        cards.append(
+            card_payload(
+                listing,
+                triage,
+                1,
+                settings=settings,
+                insight=insight_map.get(listing.id),
+                median=median_map.get(listing.neighborhood or ""),
+            )
+        )
+        groups[listing.id] = _effective_key(listing)
         if len(cards) >= limit:
             break
     return cards, groups
@@ -124,8 +175,9 @@ def fetch_deck(
     session: Session,
     filters: Filters,
     limit: int = DECK_SIZE,
+    settings: Settings | None = None,
 ) -> tuple[list[dict], int]:
-    """Return (cards, remaining_groups) with one card per ``group_key``."""
+    """Return (cards, remaining_groups) with one card per effective group key."""
     statement = (
         _card_statement(filters)
         .where(_unseen(), _deck_scope())
@@ -133,7 +185,10 @@ def fetch_deck(
         .limit(limit * 6)
     )
     rows = session.execute(statement).all()
-    cards, groups = _unique_cards(rows, limit)
+    listings = [listing for listing, _triage in rows]
+    insight_map = _insight_map(session, listings, settings)
+    median_map = _median_map(session, listings, settings)
+    cards, groups = _unique_cards(rows, limit, settings, insight_map, median_map)
     counts = _sources_counts(session, set(groups.values()))
     for card in cards:
         group_key = groups.get(card["id"])
@@ -141,9 +196,17 @@ def fetch_deck(
     return cards, _count_groups(session, filters)
 
 
+def _source_host(listing: Listing) -> str:
+    source = listing.source
+    if source is None or not isinstance(source.config, dict):
+        return ""
+    return str(source.config.get("host") or "")
+
+
 def _image_urls(listing: Listing) -> tuple[str, str]:
-    photos = listing.photos or []
-    large = listing.photo_large or (photos[0] if photos else None)
+    host = _source_host(listing)
+    photos = [fixed for photo in (listing.photos or []) if (fixed := absolute_image_url(host, photo))]
+    large = absolute_image_url(host, listing.photo_large) or (photos[0] if photos else None)
     photo = photos[0] if photos else None
     thumb_url = f"/img?u={quote(photo, safe='')}&w=640" if photo else PLACEHOLDER
     large_url = f"/img?u={quote(large, safe='')}&w=1200" if large else PLACEHOLDER
@@ -157,15 +220,26 @@ def _price_metrics(listing: Listing) -> tuple[Decimal | None, Decimal | None]:
     return price, ppm2
 
 
-def card_payload(listing: Listing, triage: Triage | None, sources_count: int | None) -> dict:
+def card_payload(
+    listing: Listing,
+    triage: Triage | None,
+    sources_count: int | None,
+    settings: Settings | None = None,
+    insight: CardInsights | None = None,
+    median: Decimal | None = None,
+) -> dict:
     thumb_url, large_url = _image_urls(listing)
     price, ppm2 = _price_metrics(listing)
+    insight = insight or CardInsights()
+    notes = (triage.notes or "") if triage else ""
 
     return {
         "id": listing.id,
         "title": (listing.title or "")[:120],
         "price": price,
         "price_per_sqm": ppm2,
+        "median_ppm2": median,
+        "ppm2_delta_pct": delta_percent(listing, median),
         "neighborhood": listing.neighborhood or "—",
         "property_type": listing.property_type or "—",
         "area_usable": listing.area_usable,
@@ -180,6 +254,13 @@ def card_payload(listing: Listing, triage: Triage | None, sources_count: int | N
         "sources_count": sources_count or 1,
         "seen": bool(triage.seen) if triage else False,
         "interested": triage.interested if triage else None,
+        "notes": notes,
+        "has_notes": bool(notes),
+        "notes_preview": notes[:80],
+        "is_new": insight.is_new,
+        "price_drop": insight.price_drop,
+        "is_stale": insight.is_stale,
+        "missing": insight.missing,
         "first_seen_at": listing.first_seen_at,
     }
 

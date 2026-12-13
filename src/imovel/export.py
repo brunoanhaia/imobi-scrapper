@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import Listing, PriceHistory, Triage
-from .querying import Filters, _apply_filters, _unseen
+from .querying import Filters, _apply_filters, _unseen, effective_group_key
 
 SCOPES = {"todos", "novos", "yes", "no", "maybe"}
 EXPORT_CHUNK = 500
@@ -91,9 +91,9 @@ def _source_counts(session: Session, group_keys: set[str | None]) -> dict[str, i
     if not keys:
         return {}
     rows = session.execute(
-        select(Listing.group_key, func.count(func.distinct(Listing.source_id)))
-        .where(Listing.group_key.in_(keys), Listing.is_active.is_(True))
-        .group_by(Listing.group_key)
+        select(effective_group_key(), func.count(func.distinct(Listing.source_id)))
+        .where(effective_group_key().in_(keys), Listing.is_active.is_(True))
+        .group_by(effective_group_key())
     ).all()
     return dict(rows)
 
@@ -124,13 +124,17 @@ def iter_rows(
         if not chunk:
             return
         ids = [listing.id for listing, _triage in chunk]
-        counts = _source_counts(session, {listing.group_key for listing, _ in chunk})
+        counts = _source_counts(
+            session,
+            {listing.group_key_override or listing.group_key for listing, _ in chunk},
+        )
         history = _history(session, ids)
         for listing, triage in chunk:
+            key = listing.group_key_override or listing.group_key
             yield listing_row(
                 listing,
                 triage,
-                counts.get(listing.group_key, 1),
+                counts.get(key, 1),
                 history.get(listing.id, []),
             )
         last_id = ids[-1]
@@ -175,7 +179,7 @@ def listing_row(
                 "photos": " | ".join(listing.photos or []),
                 "photo_large": listing.photo_large,
                 "sources_count": sources_count or 1,
-                "group_key": listing.group_key,
+                "group_key": listing.group_key_override or listing.group_key,
                 "is_active": listing.is_active,
                 "first_seen_at": _iso(listing.first_seen_at),
                 "last_seen_at": _iso(listing.last_seen_at),

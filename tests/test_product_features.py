@@ -1,0 +1,396 @@
+"""Contract tests for the product-improvement features."""
+
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from decimal import Decimal
+from urllib.parse import parse_qs, urlsplit
+
+import httpx2
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from imovel.config import Settings
+from imovel.db import create_all, session_scope
+from imovel.digest import build as build_digest
+from imovel.digest import run as run_digest
+from imovel.health import source_health
+from imovel.imaging import ImageProxy
+from imovel.insights import build as build_insights
+from imovel.insights import price_drops
+from imovel.market import medians
+from imovel.models import Listing, PriceHistory, Run, Source, Triage, utcnow
+from imovel.notifications import telegram
+from imovel.querying import Filters, _apply_filters, effective_group_key
+from imovel.server import create_app
+
+
+def _settings(settings: Settings) -> Settings:
+    settings.admin_password = "secret"
+    settings.admin_secret_key = "x" * 32
+    settings.settings_encryption_key = Fernet.generate_key().decode()
+    settings.digest_enabled = True
+    return settings
+
+
+def _listing(session, *, external_id="1", **overrides) -> Listing:
+    data = {
+        "source_id": "agency",
+        "external_id": external_id,
+        "url": f"https://example.com/imovel/{external_id}",
+        "title": "Casa no Centro",
+        "property_type": "house",
+        "neighborhood": "Centro",
+        "price": Decimal("400000"),
+        "area_usable": Decimal("100"),
+        "bedrooms": 3,
+        "photos": ["https://cdn.example.com/a.jpg"],
+        "photo_large": "https://cdn.example.com/a.jpg",
+        "is_active": True,
+    }
+    data.update(overrides)
+    listing = Listing(**data)
+    session.add(listing)
+    session.flush()
+    return listing
+
+
+def _source(session, source_id="agency") -> None:
+    if session.get(Source, source_id) is None:
+        session.add(
+            Source(
+                id=source_id,
+                name="Agência",
+                type="json_ld",
+                config={"host": "https://example.com"},
+                enabled=True,
+            )
+        )
+        session.flush()
+
+
+def _client(settings: Settings) -> TestClient:
+    return TestClient(create_app(settings))
+
+
+def _login(client: TestClient) -> None:
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+
+def _csrf(client: TestClient) -> str:
+    text = client.get("/novos").text
+    match = re.search(r'<meta name="csrf-token" content="([^"]+)"', text)
+    assert match, "csrf meta missing"
+    return match.group(1)
+
+
+def test_new_drop_and_complete_filters(session, settings):
+    _source(session)
+    fresh = _listing(session, external_id="1", first_seen_at=utcnow())
+    _listing(
+        session,
+        external_id="2",
+        first_seen_at=utcnow() - timedelta(days=10),
+        photo_large=None,
+        photos=[],
+    )
+    session.add(
+        PriceHistory(
+            listing_id=fresh.id,
+            price=Decimal("500000"),
+            seen_at=utcnow() - timedelta(days=2),
+        )
+    )
+    session.add(
+        PriceHistory(
+            listing_id=fresh.id,
+            price=Decimal("450000"),
+            seen_at=utcnow(),
+        )
+    )
+    session.flush()
+
+    statement = _apply_filters(
+        select(Listing),
+        Filters(q="Centro", new_only=True, has_drop=True, complete_only=True),
+    )
+    assert [row.id for row in session.scalars(statement)] == [fresh.id]
+
+
+def test_status_page_requires_auth(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with _client(settings) as client:
+        assert client.get("/status", follow_redirects=False).status_code == 307
+        _login(client)
+        body = client.get("/status").text
+        assert "Fontes" in body
+        assert "Imagens" in body
+
+
+def test_insights_detect_new_drop_and_missing(session, settings):
+    _source(session)
+    listing = _listing(session, first_seen_at=utcnow(), last_seen_at=utcnow())
+    session.add(
+        PriceHistory(
+            listing_id=listing.id,
+            price=Decimal("500000"),
+            seen_at=utcnow() - timedelta(days=2),
+        )
+    )
+    session.add(PriceHistory(listing_id=listing.id, price=Decimal("450000"), seen_at=utcnow()))
+    session.flush()
+
+    drops = price_drops(session, [listing.id])
+    insights = build_insights([listing], settings, drops)[listing.id]
+
+    assert drops[listing.id] == (Decimal("500000"), Decimal("450000"))
+    assert insights.is_new is True
+    assert insights.price_drop == Decimal("50000")
+    assert insights.is_stale is False
+
+
+def test_market_median_requires_minimum_sample(session, settings):
+    settings.market_min_sample = 5
+    _source(session)
+    for index in range(4):
+        _listing(
+            session,
+            external_id=str(index),
+            price=Decimal("400000"),
+            area_usable=Decimal("100"),
+        )
+    assert medians(session, {"Centro"}, settings) == {}
+
+    _listing(session, external_id="4", price=Decimal("600000"), area_usable=Decimal("100"))
+    values = medians(session, {"Centro"}, settings)
+    assert values["Centro"] == Decimal("4000")
+
+
+def test_source_health_marks_failed_and_missing(session, settings):
+    _source(session, "agency")
+    session.add(
+        Run(
+            source_id="agency",
+            status="failed",
+            started_at=utcnow(),
+            finished_at=utcnow(),
+            error="boom",
+        )
+    )
+    session.flush()
+    rows = {row["id"]: row for row in source_health(session, settings)}
+    assert rows["agency"]["verdict"] == "degraded"
+
+    session.add(Run(source_id="other", status="ok", started_at=utcnow(), finished_at=utcnow()))
+    _source(session, "other")
+    session.flush()
+    rows = {row["id"]: row for row in source_health(session, settings)}
+    assert rows["other"]["verdict"] == "ok"
+
+
+def test_telegram_save_encrypts_and_tests(session, settings):
+    settings = _settings(settings)
+    token = "123456789:" + "a" * 35
+    telegram.save(session, settings, enabled=True, chat_id="-100123", token=token, hour=8)
+    row = telegram.get_row(session)
+    assert row.telegram_token_ciphertext != token
+    assert row.telegram_token_hint.endswith(token[-4:])
+    assert telegram.effective(session, settings).token == token
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.host == "api.telegram.org"
+        return httpx2.Response(200, json={"ok": True})
+
+    telegram.test(session, settings, transport=httpx2.MockTransport(handler))
+    assert telegram.get_row(session).last_test_ok is True
+
+
+def test_telegram_screen_never_renders_token(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with session_scope(settings) as db:
+        _source(db)
+        _listing(db)
+        token = "123456789:" + "b" * 35
+        telegram.save(db, settings, enabled=True, chat_id="-100123", token=token, hour=8)
+
+    with _client(settings) as client:
+        _login(client)
+        body = client.get("/configuracoes/telegram").text
+        assert token not in body
+        assert "••••" in body or "…" in body
+        csrf = _csrf(client)
+        response = client.post(
+            "/configuracoes/telegram/desativar",
+            data={"csrf": csrf},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+    with session_scope(settings) as db:
+        assert telegram.get_row(db).telegram_enabled is False
+
+
+def test_telegram_screen_saves_encrypts_and_tests(settings, monkeypatch):
+    settings = _settings(settings)
+    create_all(settings)
+    token = "123456789:" + "c" * 35
+    sent: list[str] = []
+    monkeypatch.setattr(
+        telegram, "send_message", lambda _token, _chat, text, _transport=None: sent.append(text)
+    )
+    with _client(settings) as client:
+        _login(client)
+        csrf = _csrf(client)
+        saved = client.post(
+            "/configuracoes/telegram",
+            data={
+                "csrf": csrf,
+                "enabled": "true",
+                "chat_id": "-100123",
+                "token": token,
+                "hour": "9",
+            },
+        )
+        assert "Configuração salva" in saved.text
+        tested = client.post("/configuracoes/telegram/testar", data={"csrf": csrf})
+        assert "Teste enviado" in tested.text
+    assert sent
+    with session_scope(settings) as db:
+        row = telegram.get_row(db)
+        assert row.telegram_token_ciphertext != token
+        assert row.telegram_enabled is True
+        assert row.digest_hour == 9
+
+
+def test_saved_filter_crud_and_default(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with session_scope(settings) as db:
+        _source(db)
+        _listing(db)
+    with _client(settings) as client:
+        _login(client)
+        csrf = _csrf(client)
+        response = client.post(
+            "/buscas",
+            data={"csrf": csrf, "name": "Centro", "query": "bairro=Centro", "is_default": "true"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        body = client.get("/novos").text
+        assert "Centro" in body
+        # The default redirects /novos to the saved query.
+        assert "bairro=Centro" in client.get("/novos", follow_redirects=False).headers["location"]
+
+
+def test_note_route_persists_and_renders(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with session_scope(settings) as db:
+        _source(db)
+        listing = _listing(db)
+        listing_id = listing.id
+    with _client(settings) as client:
+        _login(client)
+        csrf = _csrf(client)
+        response = client.post(
+            f"/triagem/{listing.id}/nota",
+            data={"csrf": csrf, "notes": "pedir desconto", "next": f"/imovel/{listing_id}"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        assert "pedir desconto" in client.get(f"/imovel/{listing_id}").text
+    with session_scope(settings) as db:
+        assert db.get(Triage, listing_id).notes == "pedir desconto"
+
+
+def test_bulk_apply_and_undo(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with session_scope(settings) as db:
+        _source(db)
+        listing = _listing(db)
+        listing_id = listing.id
+    with _client(settings) as client:
+        _login(client)
+        csrf = _csrf(client)
+        response = client.post(
+            "/triagem/lote/aplicar",
+            data={"csrf": csrf, "decision": "yes", "q": "", "next": "/novos"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        batch = parse_qs(urlsplit(response.headers["location"]).query)["batch"][0]
+        assert client.get("/novos").text
+        undo = client.post(
+            f"/triagem/lote/desfazer/{batch}",
+            data={"csrf": csrf, "next": "/novos"},
+            follow_redirects=False,
+        )
+        assert undo.status_code == 303
+    with session_scope(settings) as db:
+        row = db.get(Triage, listing_id)
+        assert row is not None and row.seen is False and row.interested is None
+
+
+def test_group_override_changes_effective_key(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with session_scope(settings) as db:
+        _source(db)
+        first = _listing(db, external_id="1", group_key="grupo-1")
+        second = _listing(db, external_id="2", group_key="grupo-1")
+        first_id, second_id = first.id, second.id
+    with _client(settings) as client:
+        _login(client)
+        csrf = _csrf(client)
+        response = client.post(
+            f"/grupo/{first_id}/separar",
+            data={"csrf": csrf},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+    with session_scope(settings) as db:
+        refreshed = db.get(Listing, first_id)
+        assert refreshed.group_key_override == f"manual:{first_id}"
+        keys = db.scalars(select(effective_group_key()).where(Listing.id.in_([first_id, second_id]))).all()
+        assert len(set(keys)) == 2
+
+
+def test_digest_build_and_disabled_run(settings):
+    settings = _settings(settings)
+    create_all(settings)
+    with session_scope(settings) as db:
+        _source(db)
+        _listing(db, first_seen_at=utcnow())
+        text, payload_hash = build_digest(db, settings)
+    assert "Novos imóveis" in text
+    assert len(payload_hash) == 64
+
+    settings.telegram_bot_token = ""
+    settings.telegram_chat_id = ""
+    with session_scope(settings) as db:
+        telegram.get_row(db).telegram_enabled = False
+    result = run_digest(settings)
+    assert result["status"] == "disabled"
+
+
+def test_image_proxy_clears_misses_and_reports_stats(tmp_path, settings):
+    settings.images_clear_misses_on_start = False
+    proxy = ImageProxy(settings, cache_dir=tmp_path / "cache")
+    try:
+        (tmp_path / "cache" / "abc.miss").write_text("{}", encoding="utf-8")
+        assert proxy.clear_misses() == 1
+        stats = proxy.stats()
+        assert stats["misses"] == 0
+        assert "success" in stats
+    finally:
+        proxy.close()

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, quote
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
-from .models import Listing, Triage
+from .models import Listing, PriceHistory, Triage, utcnow
 
 
 def _decimal(value: str | None) -> Decimal | None:
@@ -30,6 +31,10 @@ class Filters:
     max_ppm2: Decimal | None = None
     property_type: str | None = None
     source_id: str | None = None
+    q: str | None = None
+    new_only: bool = False
+    has_drop: bool = False
+    complete_only: bool = False
 
     @classmethod
     def from_params(cls, params) -> Filters:
@@ -43,6 +48,10 @@ class Filters:
             max_ppm2=_decimal(params.get("ppm2_max")),
             property_type=params.get("tipo") or None,
             source_id=params.get("fonte") or None,
+            q=(params.get("q") or "").strip() or None,
+            new_only=params.get("novo") == "1",
+            has_drop=params.get("desconto") == "1",
+            complete_only=params.get("completo") == "1",
         )
 
     @classmethod
@@ -68,6 +77,14 @@ class Filters:
             parts.append(f"fonte={quote(self.source_id)}")
         for neighborhood in self.neighborhoods:
             parts.append(f"bairro={quote(neighborhood)}")
+        if self.q:
+            parts.append(f"q={quote(self.q)}")
+        if self.new_only:
+            parts.append("novo=1")
+        if self.has_drop:
+            parts.append("desconto=1")
+        if self.complete_only:
+            parts.append("completo=1")
         return "&".join(parts)
 
     @property
@@ -80,6 +97,10 @@ class Filters:
             or self.max_ppm2
             or self.property_type
             or self.source_id
+            or self.q
+            or self.new_only
+            or self.has_drop
+            or self.complete_only
         )
 
 
@@ -102,17 +123,24 @@ def _unseen() -> object:
     return or_(Triage.listing_id.is_(None), Triage.seen.is_(False))
 
 
+def effective_group_key(column=Listing):
+    """SQL expression for the group key after manual merge/split overrides."""
+    return func.coalesce(column.group_key_override, column.group_key)
+
+
 def _deck_scope():
     """Deck rules: unseen listing whose whole group was not already triaged."""
     # Deciding on one flat must remove its duplicates from the deck, or the same property comes
     # back from another portal a few swipes later.
     triaged = aliased(Listing)
+    triaged_group_key = func.coalesce(triaged.group_key_override, triaged.group_key)
     triaged_groups = (
-        select(triaged.group_key)
+        select(triaged_group_key)
         .join(Triage, Triage.listing_id == triaged.id)
-        .where(Triage.seen.is_(True), triaged.group_key.is_not(None))
+        .where(Triage.seen.is_(True), triaged_group_key.is_not(None))
     )
-    return or_(Listing.group_key.is_(None), Listing.group_key.notin_(triaged_groups))
+    current_group_key = effective_group_key()
+    return or_(current_group_key.is_(None), current_group_key.notin_(triaged_groups))
 
 
 def _apply_filters(statement, filters: Filters):
@@ -131,6 +159,42 @@ def _apply_filters(statement, filters: Filters):
     if filters.max_ppm2 is not None:
         area = func.coalesce(Listing.area_usable, Listing.area_land)
         statement = statement.where(Listing.price / func.nullif(area, 0) <= filters.max_ppm2)
+    if filters.q:
+        needle = f"%{filters.q}%"
+        statement = statement.where(
+            or_(
+                Listing.title.ilike(needle),
+                Listing.address.ilike(needle),
+                Listing.neighborhood.ilike(needle),
+                Listing.description.ilike(needle),
+            )
+        )
+    if filters.new_only:
+        statement = statement.where(Listing.first_seen_at >= utcnow() - timedelta(hours=48))
+    if filters.complete_only:
+        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
+        statement = statement.where(
+            Listing.price.is_not(None),
+            area.is_not(None),
+            Listing.photo_large.is_not(None),
+        )
+    if filters.has_drop:
+        latest = (
+            select(PriceHistory.price)
+            .where(PriceHistory.listing_id == Listing.id)
+            .order_by(PriceHistory.seen_at.desc(), PriceHistory.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        previous = (
+            select(PriceHistory.price)
+            .where(PriceHistory.listing_id == Listing.id)
+            .order_by(PriceHistory.seen_at.desc(), PriceHistory.id.desc())
+            .offset(1)
+            .limit(1)
+            .scalar_subquery()
+        )
+        statement = statement.where(latest < previous)
     return statement
 
 

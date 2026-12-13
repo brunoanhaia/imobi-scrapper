@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import Listing, Source
+from .querying import effective_group_key
 
 
 @dataclass
@@ -36,9 +37,9 @@ def find_cross_source_groups(
 ) -> list[DuplicateGroup]:
     """Listings sharing a ``group_key`` across at least ``min_sources`` distinct sources."""
     keys = session.execute(
-        select(Listing.group_key)
-        .where(Listing.group_key.is_not(None), Listing.is_active.is_(True))
-        .group_by(Listing.group_key)
+        select(effective_group_key())
+        .where(effective_group_key().is_not(None), Listing.is_active.is_(True))
+        .group_by(effective_group_key())
         .having(func.count(func.distinct(Listing.source_id)) >= min_sources)
         .order_by(func.count(func.distinct(Listing.source_id)).desc())
         .limit(limit)
@@ -49,7 +50,7 @@ def find_cross_source_groups(
         listings = list(
             session.scalars(
                 select(Listing)
-                .where(Listing.group_key == key, Listing.is_active.is_(True))
+                .where(effective_group_key() == key, Listing.is_active.is_(True))
                 .order_by(Listing.price)
             )
         )
@@ -63,7 +64,7 @@ def source_summary(session: Session) -> list[dict]:
             Listing.source_id,
             func.count(Listing.id),
             func.count(Listing.area_land),
-            func.count(Listing.group_key),
+            func.count(effective_group_key()),
         )
         .group_by(Listing.source_id)
         .order_by(Listing.source_id)

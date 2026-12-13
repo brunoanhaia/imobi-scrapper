@@ -215,6 +215,69 @@ def prune(
 
 
 @app.command()
+def digest(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Only print the digest."),
+    force: bool = typer.Option(False, "--force", help="Send even outside the configured hour."),
+) -> None:
+    """Build and send the daily Telegram digest."""
+    _setup_logging()
+    from .digest import run as run_digest
+
+    result = run_digest(get_settings(), dry_run=dry_run, force=force)
+    if dry_run:
+        typer.echo(str(result.get("text") or result))
+    else:
+        typer.echo(" ".join(f"{key}={value}" for key, value in result.items() if key != "text"))
+
+
+@app.command()
+def doctor() -> None:
+    """Check database, sources and image-cache readiness."""
+    _setup_logging()
+    from .health import source_health
+
+    settings = get_settings()
+    with session_scope(settings) as session:
+        rows = source_health(session, settings)
+    for row in rows:
+        typer.echo(
+            f"{row['id']:<16} {row['verdict']:<9} kept={row['kept']} "
+            f"failed={row['failed_requests']} last={row['last_run_at'] or '-'}"
+        )
+
+
+@app.command()
+def check_images(
+    limit: int = typer.Option(10, "--limit", help="How many stored photos to probe."),
+) -> None:
+    """Probe a sample of stored photos through the same proxy used by the web UI."""
+    _setup_logging()
+    from pathlib import Path
+
+    from .imaging import ImageError, ImageProxy
+
+    settings = get_settings()
+    with session_scope(settings) as session:
+        photos = [
+            photo
+            for listing in session.scalars(
+                select(Listing).where(Listing.is_active.is_(True)).limit(limit)
+            )
+            for photo in (listing.photos or [])[:1]
+        ]
+    ok = failed = 0
+    with ImageProxy(settings, cache_dir=Path(settings.images_cache_dir)) as proxy:
+        for photo in photos:
+            try:
+                proxy.fetch(photo, width=640)
+                ok += 1
+            except ImageError as exc:
+                failed += 1
+                typer.echo(f"falhou: {type(exc).__name__}")
+    typer.echo(f"ok={ok} failed={failed}")
+
+
+@app.command()
 def stats() -> None:
     """Quick counters for the database."""
     _setup_logging()

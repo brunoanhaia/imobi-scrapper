@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-head">
+  <div class="head-row">
+    <h1>Bot do Telegram</h1>
+    <a class="link" href="/status">status</a>
+  </div>
+</div>
+
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
+{% if current.env_disabled %}
+  <p class="warn">Envio desabilitado pelo ambiente (<code>DIGEST_ENABLED=false</code>).</p>
+{% endif %}
+
+<section class="block">
+  <p>
+    {% if current.ready %}<span class="badge ok">ativo</span>
+    {% elif row.telegram_enabled %}<span class="badge bad">incompleto</span>
+    {% else %}<span class="badge">inativo</span>{% endif %}
+    · Token: {{ token_source }}{% if hint %} ({{ hint }}){% endif %}
+    · Último teste: {{ last_test }}
+  </p>
+  {% if digest %}
+    <p>Último digest: {{ digest.created_at|datetime }} · {{ digest.status }}
+      {% if digest.error %}<br><small>{{ digest.error }}</small>{% endif %}
+    </p>
+  {% endif %}
+</section>
+
+<form method="post" action="/configuracoes/telegram" class="block form-grid">
+  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+
+  <label class="field-wide">
+    <input type="checkbox" name="enabled" value="true" {% if row.telegram_enabled %}checked{% endif %}>
+    Ativar envio pelo Telegram
+  </label>
+
+  <label class="field-wide">Token do bot
+    <input type="password" name="token" autocomplete="off" spellcheck="false"
+           placeholder="{% if hint %}•••••••• {{ hint }}{% else %}123456789:AA...{% endif %}">
+    <small>Crie um bot com @BotFather. O token é cifrado no banco e nunca é exibido.</small>
+  </label>
+
+  <label class="field-wide">Chat ID
+    <input name="chat_id" value="{{ row.telegram_chat_id or '' }}" placeholder="-1001234567890">
+    <small>Envie <code>/start</code> para o bot e informe o chat id numérico ou @canal.</small>
+  </label>
+
+  <label>Horário do digest
+    <select name="hour">
+      {% for h in range(6, 23) %}
+        <option value="{{ h }}" {% if (row.digest_hour or 8) == h %}selected{% endif %}>{{ '%02d:00'|format(h) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+
+  <div class="filter-actions field-wide">
+    <button class="btn yes" type="submit">Salvar</button>
+    <button class="btn ghost" type="submit" formaction="/configuracoes/telegram/testar" formnovalidate>Enviar teste</button>
+  </div>
+</form>
+
+<section class="block">
+  <form method="post" action="/configuracoes/telegram/desativar" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <button class="btn no" type="submit">Desativar envio</button>
+  </form>
+  <form method="post" action="/configuracoes/telegram/token/remover" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <button class="btn ghost" type="submit">Remover token</button>
+  </form>
+  <p class="bulk-hint">Desativar mantém o token salvo; remover token apaga o segredo do banco.</p>
+</section>
+{% endblock %}
