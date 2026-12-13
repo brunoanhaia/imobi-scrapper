@@ -23,7 +23,7 @@ import psycopg
 from sqlalchemy.engine import make_url
 
 from .config import Settings
-from .db import ensure_schema, init_engine
+from .db import SchemaError, ensure_schema, init_engine
 
 try:  # POSIX only; the deployment is Linux, but keep the local thread lock as a fallback.
     import fcntl
@@ -227,7 +227,10 @@ class BackupManager:
                 raise BackupError(f"pg_restore falhou: {self._error_text(result)}")
         engine.dispose()
         # An older archive may predate a migration; bring the restored schema up to head.
-        ensure_schema(self.settings)
+        try:
+            ensure_schema(self.settings)
+        except SchemaError as error:
+            raise BackupError(f"backup com schema antigo: {error}") from error
 
     def _restore_sqlite(self, uploaded: Path) -> None:
         target = self._sqlite_path()

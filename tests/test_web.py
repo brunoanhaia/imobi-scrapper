@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import sqlite3
+from contextlib import closing
 from decimal import Decimal
 
 import pytest
@@ -917,6 +919,22 @@ def test_restore_rejects_an_invalid_archive(client):
     )
     assert response.status_code == 400
     assert "inválido" in response.text
+
+
+def test_restore_reports_missing_columns_in_an_unversioned_archive(client, tmp_path):
+    archive = tmp_path / "legacy.dump"
+    with closing(sqlite3.connect(archive)) as connection:
+        connection.execute("CREATE TABLE listing (id INTEGER PRIMARY KEY, source_id VARCHAR(64))")
+
+    _login(client)
+    response = client.post(
+        "/backup/restore",
+        data={"csrf": _csrf(client), "password": "secret", "confirmation": "RESTAURAR"},  # nosec B105
+        files={"file": (archive.name, archive.read_bytes(), "application/octet-stream")},
+    )
+    assert response.status_code == 400
+    assert "backup com schema antigo" in response.text
+    assert "faltam colunas: listing.external_id" in response.text
 
 
 def test_restore_requires_the_confirmation_word(client):
