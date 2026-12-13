@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.3.0...v0.4.0) (2026-12-13)
+
+
+### Features
+
+* expose the application version in CLI, web and logs ([#26](https://github.com/brunoanhaia/imobi-scrapper/issues/26)) ([c4de5d2](https://github.com/brunoanhaia/imobi-scrapper/commit/c4de5d26e3723ad995b541526d52232d4bedcc9a))
+
+
+### Bug Fixes
+
+* **db:** refuse to stamp an older legacy schema as head ([#25](https://github.com/brunoanhaia/imobi-scrapper/issues/25)) ([b46f7bb](https://github.com/brunoanhaia/imobi-scrapper/commit/b46f7bbd3d08b2e3481579ea1e880f71b2c8085c))
+* **security:** harden SSRF, auth, CSRF and the runtime image ([#28](https://github.com/brunoanhaia/imobi-scrapper/issues/28)) ([83efafa](https://github.com/brunoanhaia/imobi-scrapper/commit/83efafa4bd0fbaa969e73a6228f66824c1c8a696))
+
 ## [0.3.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.2.5...v0.3.0) (2026-12-12)
 
 
