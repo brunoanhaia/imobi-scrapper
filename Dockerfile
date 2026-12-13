@@ -38,7 +38,7 @@ RUN apt-get update \
         itsdangerous==2.2.0 \
         jinja2==3.1.6 \
         playwright==1.65.2 \
-        psycopg[binary]==3.3.9 \
+        psycopg[binary]==3.3.10 \
         pydantic-settings==2.16.3 \
         pydantic==2.14.4 \
         python-multipart==0.0.34 \
