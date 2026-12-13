@@ -187,8 +187,11 @@ def _absolute(candidate: str, base_url: str) -> str | None:
     candidate = candidate.strip()
     if not candidate or candidate.lower().startswith("data:"):
         return None
-    resolved = urljoin(base_url, candidate)
-    parsed = urlparse(resolved)
+    try:
+        resolved = urljoin(base_url, candidate)
+        parsed = urlparse(resolved)
+    except ValueError:
+        return None
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
     return resolved
@@ -332,18 +335,39 @@ def _one_shot_get(
             return httpx2.Response(status, headers=headers, content=body, request=response.request)
 
 
-def _read_limited(client: httpx2.Client, url: str) -> str:
+def _textual(content_type: str) -> bool:
+    """Only parse HTML/text; a PDF/image response is not a listing page."""
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    return not media_type or media_type.startswith("text/") or media_type in {
+        "application/xhtml+xml",
+        "application/xml",
+    }
+
+
+def _read_limited(client: httpx2.Client, url: str) -> tuple[str, str]:
     """Read a listing page with a hard byte cap, following redirects through the client."""
-    with stream_with_redirects(client, "GET", url) as response:
-        if response.status_code != 200:
-            raise DetailFetchError(
-                f"HTTP {response.status_code} for {url}", status=response.status_code
+    try:
+        with stream_with_redirects(client, "GET", url) as response:
+            if response.status_code != 200:
+                raise DetailFetchError(
+                    f"HTTP {response.status_code} for {url}", status=response.status_code
+                )
+            if not _textual(response.headers.get("content-type", "")):
+                raise DetailFetchError(f"non-html response for {url}")
+            try:
+                body = read_bounded(response, DETAIL_MAX_BYTES)
+            except BodyLimitExceeded:
+                raise DetailFetchError(
+                    f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}"
+                ) from None
+            return (
+                body.decode(response.encoding or "utf-8", errors="replace"),
+                str(response.url),
             )
-        try:
-            body = read_bounded(response, DETAIL_MAX_BYTES)
-        except BodyLimitExceeded:
-            raise DetailFetchError(f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}") from None
-        return body.decode(response.encoding or "utf-8", errors="replace")
+    except DetailFetchError:
+        raise
+    except httpx2.HTTPError as exc:
+        raise DetailFetchError(f"failed to fetch {url}: {exc}") from exc
 
 
 def fetch_detail(
@@ -355,20 +379,26 @@ def fetch_detail(
     validate_outbound_url(url)
     # ``client`` lets the web app reuse one keep-alive pool; tests use the one-shot path.
     if client is not None and hasattr(client, "stream"):
-        text = _read_limited(client, url)
+        text, final_url = _read_limited(client, url)
     else:
-        if client is not None:
-            response = client.get(url)
-        else:
-            response = _one_shot_get(url, settings)
+        try:
+            if client is not None:
+                response = client.get(url)
+            else:
+                response = _one_shot_get(url, settings)
+        except httpx2.HTTPError as exc:
+            raise DetailFetchError(f"failed to fetch {url}: {exc}") from exc
         if response.status_code != 200:
             raise DetailFetchError(
                 f"HTTP {response.status_code} for {url}", status=response.status_code
             )
+        if not _textual(response.headers.get("content-type", "")):
+            raise DetailFetchError(f"non-html response for {url}")
         if len(getattr(response, "content", b"")) > DETAIL_MAX_BYTES:
             raise DetailFetchError(f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}")
         text = response.text
-    return extract_detail(text, url)
+        final_url = str(response.url)
+    return extract_detail(text, final_url)
 
 
 __all__ = [

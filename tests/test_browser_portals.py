@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
-from imovel.browser import _block_heavy_assets
+from imovel.browser import BrowserClient, _block_heavy_assets
 from imovel.sources.navent_html import NaventScraper, _card_of
 from imovel.sources.olx_html import OlxScraper
 from imovel.sources.zap_group_html import ZapGroupScraper
@@ -167,3 +167,33 @@ def test_olx_skips_other_cities(olx_scraper):
     foreign = HTMLParser(html).css_first("section.olx-adcard")
 
     assert olx_scraper._parse_card(foreign, olx_scraper.olx_config) is None
+
+
+class _PrivateRoute:
+    def __init__(self, url: str, resource_type: str = "xhr") -> None:
+        self.request = SimpleNamespace(url=url, resource_type=resource_type)
+        self.action: str | None = None
+
+    def abort(self) -> None:
+        self.action = "abort"
+
+    def continue_(self) -> None:
+        self.action = "continue"
+
+
+def test_browser_blocks_a_private_subresource(settings):
+    client = BrowserClient(settings)
+    route = _PrivateRoute("http://169.254.169.254/latest/meta-data/")
+
+    client._guard_request(route)
+
+    assert route.action == "abort"
+
+
+def test_browser_allows_a_data_uri_subresource(settings):
+    client = BrowserClient(settings)
+    route = _PrivateRoute("data:image/png;base64,AAAA", resource_type="document")
+
+    client._guard_request(route)
+
+    assert route.action == "continue"

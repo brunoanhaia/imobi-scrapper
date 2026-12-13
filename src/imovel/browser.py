@@ -21,6 +21,7 @@ from playwright.sync_api import (
 
 from .config import Settings
 from .http import HttpError, Throttle
+from .netguard import OutboundURLRejected, validate_outbound_url
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +93,25 @@ class BrowserClient:
         self._context.add_init_script(
             "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})"
         )
-        self._context.route("**/*", _block_heavy_assets)
+        self._context.route("**/*", self._guard_request)
         self._page = self._context.new_page()
+
+    def _guard_request(self, route: Route) -> None:
+        """Block heavy assets and any subresource aimed at private/reserved space."""
+        if route.request.resource_type in BLOCKED_RESOURCE_TYPES:
+            route.abort()
+            return
+        url = route.request.url
+        if url.startswith(("data:", "about:", "blob:")):
+            route.continue_()
+            return
+        try:
+            validate_outbound_url(url)
+        except OutboundURLRejected:
+            logger.warning("blocked browser request to a non-public address")
+            route.abort()
+            return
+        route.continue_()
 
     def __exit__(
         self,
@@ -123,6 +141,10 @@ class BrowserClient:
         # session, even though the same URL loads fine from a clean context.
         if self._page is None:
             raise RuntimeError("BrowserClient must be used as a context manager")
+        try:
+            validate_outbound_url(url)
+        except OutboundURLRejected as error:
+            raise HttpError(f"browser navigation blocked for {url}: {error}") from error
 
         if fresh:
             self._new_context()
