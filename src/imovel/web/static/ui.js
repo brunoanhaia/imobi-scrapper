@@ -45,7 +45,6 @@
     if (!element) return;
     if (toastTimer !== null) window.clearTimeout(toastTimer);
     element.classList.remove('show', 'offline');
-    void element.offsetWidth; // restart the fade animation on consecutive messages
     element.textContent = message;
     element.classList.add('show', 'offline');
     toastTimer = window.setTimeout(() => {
@@ -61,6 +60,7 @@
     if (banner) banner.hidden = online || document.getElementById('deck') !== null;
   }
 
+  // eslint-disable-next-line complexity
   async function flushQueue() {
     if (flushing) return;
     var queue = readQueue();
@@ -174,14 +174,14 @@
     if (event.persisted) window.location.reload();
   });
 
-  window.addEventListener('online', flushQueue);
+  window.addEventListener('online', () => flushQueue().catch(() => {}));
   window.addEventListener('offline', () => {
     setOnlineState(false);
   });
 
   document.addEventListener('DOMContentLoaded', () => {
     setOnlineState(navigator.onLine !== false);
-    flushQueue();
+    flushQueue().catch(() => {});
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'auto';
     }

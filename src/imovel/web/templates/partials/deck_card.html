@@ -8,7 +8,7 @@
   <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
   <input type="hidden" name="next" value="{{ next_url }}">
 
-  <a class="media" href="/imovel/{{ c.id }}" aria-label="Ver detalhes do imóvel">
+  <a class="media" href="/imovel/{{ c.id }}">
     <img class="deck-photo" draggable="false" src="{{ c.photo_large_url }}" alt="" fetchpriority="{% if active %}high{% else %}low{% endif %}">
     <span class="badge source">{{ c.source_id }}</span>
     {% if c.sources_count and c.sources_count > 1 %}

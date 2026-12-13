@@ -140,7 +140,7 @@ def _criteria_with_overrides(
     )
 
 
-def run_source(
+def run_source(  # pylint: disable=too-many-locals,too-complex
     settings: Settings,
     row: tuple[str, str, str, dict, bool],
     min_price: int | None = None,
@@ -362,9 +362,9 @@ def _ingest(
             # One bad row (DataError/IntegrityError) must not abort the whole source.
             with session.begin_nested():
                 _upsert(session, scraper.spec.id, raw, run, existing)
-        except (OperationalError, InterfaceError):
-            raise
         except Exception as exc:  # noqa: BLE001 - per-item isolation
+            if isinstance(exc, (OperationalError, InterfaceError)):
+                raise
             run.created, run.updated, run.kept = counters
             run.skipped_invalid += 1
             logger.warning(

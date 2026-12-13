@@ -143,7 +143,7 @@ def test_streamed_response_keeps_text_and_url(settings):
 
 def test_retry_exhaustion_keeps_the_status_and_skips_the_last_sleep(settings, monkeypatch):
     sleeps: list[float] = []
-    monkeypatch.setattr("imovel.http.time.sleep", lambda value: sleeps.append(value))
+    monkeypatch.setattr("imovel.http.time.sleep", sleeps.append)
     capped = settings.model_copy(update={"max_retries": 1, "rate_limit_seconds": 0})
 
     def handler(_request):

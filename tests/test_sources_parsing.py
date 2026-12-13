@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from imovel.sources.imoview_api import ImoviewScraper
-from imovel.sources.json_ld import JsonLdScraper, extract_real_estate_listing
+from imovel.sources.json_ld import JsonLdConfig, JsonLdScraper, extract_real_estate_listing
 from imovel.sources.kenlo_api import KenloScraper
 
 from .conftest import make_spec
@@ -170,8 +170,6 @@ def test_json_ld_tolerates_unexpected_shapes():
     # The parser must not crash on a string address or a list @type.
     import logging
 
-    from imovel.sources.json_ld import JsonLdConfig, JsonLdScraper
-
     scraper = JsonLdScraper.__new__(JsonLdScraper)
     scraper.log = logging.getLogger("test-json-ld")
     config = JsonLdConfig(host="https://example.com", sale_paths=["x"])
@@ -183,8 +181,6 @@ def test_json_ld_tolerates_unexpected_shapes():
 
 def test_json_ld_rejects_a_non_dict_offers_shape():
     from types import SimpleNamespace
-
-    from imovel.sources.json_ld import JsonLdScraper
 
     scraper = JsonLdScraper.__new__(JsonLdScraper)
     html = (

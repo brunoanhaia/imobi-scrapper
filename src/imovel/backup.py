@@ -127,7 +127,7 @@ class BackupManager:
                 self._leave_maintenance()
         logger.info("database restored from an uploaded archive")
         try:  # the filter dropdown is cached in the web process
-            from .web.queries import invalidate_options_cache
+            from .web.queries import invalidate_options_cache  # pylint: disable=import-outside-toplevel
 
             invalidate_options_cache()
         except Exception:  # noqa: BLE001 - backup must not fail because a cache hook did

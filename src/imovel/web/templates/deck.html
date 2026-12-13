@@ -30,7 +30,7 @@
 <div id="deck" class="deck" data-total="{{ total }}">
   {# Overlay: does not take space, so the card never shifts between decisions. #}
   {% if flash in ['yes', 'maybe', 'no'] %}
-    <div class="flash flash-{{ flash }}" role="status">
+    <div class="flash flash-{{ flash }}" aria-live="polite">
       <span>✓ {{ {'yes': 'Interessa', 'maybe': 'Talvez', 'no': 'Não'}[flash] }} salvo</span>
       {% if decided_id %}
         <form method="post" action="/triagem/{{ decided_id }}/undo">

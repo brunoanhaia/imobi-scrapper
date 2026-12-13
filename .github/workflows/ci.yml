@@ -86,7 +86,7 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: imovel
-          POSTGRES_PASSWORD: imovel
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: imovel_test
         ports:
           - 5432:5432
@@ -96,7 +96,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql+psycopg://imovel:imovel@localhost:5432/imovel_test
+      DATABASE_URL: postgresql+psycopg://imovel@localhost:5432/imovel_test
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

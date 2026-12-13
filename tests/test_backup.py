@@ -10,7 +10,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy.engine import make_url
 
-from imovel.backup import BackupBusy, BackupManager
+from imovel.backup import BackupBusy, BackupError, BackupManager
 from imovel.config import Settings
 
 
@@ -96,9 +96,6 @@ def test_terminate_connections_preserves_credentials_and_tls_options(tmp_path, m
 
 def test_failed_restore_keeps_the_safety_dump(tmp_path):
     """A failed _apply must not prune the archive that can still rescue the database."""
-    from imovel.backup import BackupError, BackupManager
-    from imovel.config import Settings
-
     db = tmp_path / "db.sqlite"
     db.touch()
     manager = BackupManager(

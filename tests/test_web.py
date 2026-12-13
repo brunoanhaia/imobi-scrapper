@@ -19,8 +19,10 @@ from imovel.db import session_scope
 from imovel.detail import ListingDetail
 from imovel.models import Listing, Source, Triage, TriageEvent
 from imovel.models import ListingDetail as ListingDetailRow
+from imovel.querying import Filters
 from imovel.server import create_app
 from imovel.sources.base import RawListing
+from imovel.web.queries import fetch_deck
 
 ADMIN_USER = "admin"
 ADMIN_PASSWORD = secrets.token_urlsafe(18)
@@ -1647,10 +1649,8 @@ def test_descartados_honours_the_sort_parameter(client):
 
 
 def test_price_order_has_an_id_tie_breaker():
-    from sqlalchemy import select
     from sqlalchemy.dialects import postgresql
 
-    from imovel.models import Listing
     from imovel.web.queries import _order
 
     sql = str(_order(select(Listing), "price").compile(dialect=postgresql.dialect()))
@@ -1727,9 +1727,6 @@ def test_undo_outside_novos_removes_the_card(client):
 
 
 def test_deck_skips_many_duplicates_of_one_group(client):
-    from imovel.querying import Filters
-    from imovel.web.queries import fetch_deck
-
     with session_scope(client.app.state.settings) as session:
         for index in range(20):
             session.add(

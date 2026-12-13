@@ -1,6 +1,6 @@
 <article class="card" id="card-{{ c.id }}" data-href="/imovel/{{ c.id }}">
-  <a class="media" href="/imovel/{{ c.id }}" aria-label="Ver detalhes do imóvel">
-    <img src="{{ c.photo_url or '/static/placeholder.svg' }}" alt="" loading="lazy" width="640" height="480">
+  <a class="media" href="/imovel/{{ c.id }}">
+    <img src="{{ c.photo_url or '/static/placeholder.svg' }}" alt="{{ c.title or 'Foto do imóvel' }}" loading="lazy" width="640" height="480">
     <span class="badge source">{{ c.source_id }}</span>
     {% if c.sources_count and c.sources_count > 1 %}
       <span class="badge multi">{{ c.sources_count }} sites</span>
