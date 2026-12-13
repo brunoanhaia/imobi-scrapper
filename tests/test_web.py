@@ -1808,3 +1808,22 @@ def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
     assert ready.status_code == 503
     assert ready.json()["reason"].startswith("backup")
     assert client.get("/novos").status_code == 503
+
+
+def test_deck_buttons_have_the_btn_class(client):
+    _login(client)
+
+    body = client.get("/deck").text
+
+    assert 'class="btn no"' in body
+    assert 'class="btn maybe"' in body
+    assert 'class="btn yes"' in body
+
+
+def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
+    from pathlib import Path
+
+    css = (Path(__file__).resolve().parents[1] / "src/imovel/web/static/deck.css").read_text()
+    assert ".deck-card:nth-of-type(2)" in css
+    assert ".deck-card:nth-of-type(3)" in css
+    assert "touch-action: none;" in css

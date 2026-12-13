@@ -28,6 +28,9 @@
 
   function clear(card) {
     card.classList.remove('dragging', 'drag-left', 'drag-right', 'drag-up');
+    delete card.dataset.decision;
+    card.classList.add('snap-back');
+    window.setTimeout(() => card.classList.remove('snap-back'), 220);
     card.style.transform = '';
   }
 
@@ -68,9 +71,15 @@
 
     drag.card.style.transform =
       'translate3d(' + dx + 'px, ' + dy + 'px, 0) rotate(' + dx / 20 + 'deg)';
-    drag.card.classList.toggle('drag-right', dx > width * 0.12);
-    drag.card.classList.toggle('drag-left', dx < -width * 0.12);
-    drag.card.classList.toggle('drag-up', dy < -height * VERTICAL * 0.6);
+    var feedback = '';
+    if (dx > width * 0.12) feedback = 'yes';
+    else if (dx < -width * 0.12) feedback = 'no';
+    else if (dy < -height * VERTICAL * 0.6) feedback = 'maybe';
+    if (feedback) drag.card.dataset.decision = feedback;
+    else delete drag.card.dataset.decision;
+    drag.card.classList.toggle('drag-right', feedback === 'yes');
+    drag.card.classList.toggle('drag-left', feedback === 'no');
+    drag.card.classList.toggle('drag-up', feedback === 'maybe');
   });
 
   deck.addEventListener('pointerup', (event) => {
