@@ -794,28 +794,40 @@ def _maintenance_guard(manager: BackupManager):
     return middleware
 
 
+def _request_too_large(request: Request) -> bool:
+    """Cap write bodies; backup uploads have their own limit."""
+    if request.url.path.startswith("/backup"):
+        return False
+    limit = 2 * 1024 * 1024 if request.url.path.startswith("/admin") else 128 * 1024
+    length = request.headers.get("content-length", "")
+    return length.isdigit() and int(length) > limit
+
+
+def _origin_allowed(request: Request, allowed_origins: set[str]) -> bool:
+    """Apply the Origin and Fetch Metadata checks to a write request."""
+    site = request.headers.get("sec-fetch-site", "").lower()
+    origin = request.headers.get("origin")
+    if site == "cross-site":
+        return False
+    if origin and origin != "null":
+        host = request.headers.get("host", "").lower()
+        return urlsplit(origin).netloc.lower() in {host, *allowed_origins}
+    if origin == "null" and site not in {"same-origin", "none"}:
+        # A sandboxed frame can report a null origin; Fetch Metadata still separates
+        # same-origin submissions.
+        return False
+    return True
+
+
 def _csrf_origin_guard(settings: Settings):
-    """Reject cross-site writes even where no per-form token exists (sqladmin)."""
+    """Reject oversized bodies and cross-site writes (sqladmin has no token)."""
     allowed_origins = {host.lower() for host in settings.allowed_host_list}
 
     async def middleware(request: Request, call_next):
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            if not request.url.path.startswith("/backup"):
-                limit = 2 * 1024 * 1024 if request.url.path.startswith("/admin") else 128 * 1024
-                length = request.headers.get("content-length", "")
-                if length.isdigit() and int(length) > limit:
-                    return HTMLResponse("Requisição muito grande", status_code=413)
-            site = request.headers.get("sec-fetch-site", "").lower()
-            origin = request.headers.get("origin")
-            if site == "cross-site":
-                return HTMLResponse(INVALID_ORIGIN, status_code=403)
-            if origin and origin != "null":
-                host = request.headers.get("host", "").lower()
-                if urlsplit(origin).netloc.lower() not in {host, *allowed_origins}:
-                    return HTMLResponse(INVALID_ORIGIN, status_code=403)
-            elif origin == "null" and site not in {"same-origin", "none"}:
-                # A sandboxed frame can report a null origin; Fetch Metadata still separates
-                # same-origin submissions.
+            if _request_too_large(request):
+                return HTMLResponse("Requisição muito grande", status_code=413)
+            if not _origin_allowed(request, allowed_origins):
                 return HTMLResponse(INVALID_ORIGIN, status_code=403)
         return await call_next(request)
 
