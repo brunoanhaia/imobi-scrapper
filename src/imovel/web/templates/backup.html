@@ -30,7 +30,7 @@
       <input type="password" name="password" autocomplete="current-password" required>
     </label>
     <label>Digite RESTAURAR para confirmar
-      <input type="text" name="confirmation" autocomplete="off" required pattern="RESTAURAR">
+      <input type="text" name="confirmation" autocomplete="off" required pattern="[Rr][Ee][Ss][Tt][Aa][Uu][Rr][Aa][Rr]">
     </label>
     <div class="backup-actions">
       <button class="btn no" type="submit">Restaurar</button>
@@ -47,10 +47,20 @@
       {% for item in safety %}
         <li>
           <a href="/backup/safety/{{ item.name }}">{{ item.name }}</a>
-          — {{ item.when.strftime("%d/%m/%Y %H:%M") }} UTC — {{ item.size|filesize }}
+          — {{ item.when|datetime }} — {{ item.size|filesize }}
         </li>
       {% endfor %}
     </ul>
   {% endif %}
 </section>
+<script>
+  document.querySelectorAll('.backup form').forEach((form) => {
+    form.addEventListener('submit', () => {
+      form.querySelectorAll('button[type="submit"]').forEach((button) => {
+        button.disabled = true;
+        button.textContent = 'Processando…';
+      });
+    });
+  });
+</script>
 {% endblock %}

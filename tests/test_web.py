@@ -1798,3 +1798,13 @@ def test_novos_marks_the_active_tab(client):
 
     assert 'aria-current="page"' in body
     assert 'href="/descartados"' in body
+
+
+def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
+    client.app.state.backup.maintenance.set()
+
+    assert client.get("/login").status_code == 200
+    ready = client.get("/readyz")
+    assert ready.status_code == 503
+    assert ready.json()["reason"].startswith("backup")
+    assert client.get("/novos").status_code == 503

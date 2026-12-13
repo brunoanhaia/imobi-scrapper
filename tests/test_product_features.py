@@ -140,7 +140,7 @@ def test_status_page_requires_auth(settings):
     settings = _settings(settings)
     create_all(settings)
     with _client(settings) as client:
-        assert client.get("/status", follow_redirects=False).status_code == 307
+        assert client.get("/status", follow_redirects=False).status_code == 303
         _login(client)
         body = client.get("/status").text
         assert "Fontes" in body

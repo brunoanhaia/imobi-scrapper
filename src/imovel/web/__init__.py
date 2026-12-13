@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import httpx2
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
@@ -541,8 +541,6 @@ def triage(
     request: Request,
     decision: str = Form(...),
     mode: str = Form("novos"),
-    view: str = Form("list"),
-    q: str = Form(""),
     next_url: str = Form("", alias="next"),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
@@ -601,8 +599,6 @@ def undo(
     listing_id: int,
     request: Request,
     mode: str = Form("novos"),
-    view: str = Form("list"),
-    q: str = Form(""),
     next_url: str = Form("", alias="next"),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
@@ -1154,7 +1150,18 @@ def _maintenance_guard(manager: BackupManager):
 
     async def middleware(request: Request, call_next):
         path = request.url.path
-        allowed = path.startswith("/backup") or path.startswith("/static") or path == "/healthz"
+        if path == "/readyz":
+            if manager.maintenance.is_set() or manager.flag.exists():
+                return JSONResponse(
+                    {"status": "unavailable", "reason": "backup restore in progress"},
+                    status_code=503,
+                )
+            return await call_next(request)
+        allowed = (
+            path.startswith("/backup")
+            or path.startswith("/static")
+            or path in {"/healthz", "/login", "/setup"}
+        )
         if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
             return HTMLResponse(
                 "<h1>Manutenção</h1><p>Restauração de backup em andamento. "
@@ -1252,9 +1259,11 @@ def build_web(
     # Outside the CSRF/session stack: an unconfigured app must redirect before any admin
     # form validation runs. The setup page itself is allowed through to the inner stack.
     app.add_middleware(SetupGuardMiddleware, state=state)
+    manager = BackupManager(settings)
+    # Inner to TrustedHost: the host check still runs before the maintenance response.
+    app.middleware("http")(_maintenance_guard(manager))
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
-    manager = BackupManager(settings)
     app.state.settings = settings
     app.state.backup = manager
     app.state.session_epoch = epoch
@@ -1275,7 +1284,6 @@ def build_web(
     app.include_router(notes_router)
     app.include_router(saved_filters_router)
     app.include_router(groups_router)
-    app.middleware("http")(_maintenance_guard(manager))
     app.middleware("http")(_csrf_origin_guard(settings))
     app.middleware("http")(_security_headers(settings))
     app.state.image_proxy = ImageProxy(settings, cache_dir=Path(settings.images_cache_dir))

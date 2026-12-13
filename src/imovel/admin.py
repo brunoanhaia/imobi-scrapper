@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
-from sqladmin.filters import BooleanFilter
+from sqladmin.filters import AllUniqueStringValuesFilter, BooleanFilter
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
@@ -230,7 +230,11 @@ class TriageAdmin(ModelView, model=Triage):
         Triage.updated_at,
     ]
     column_sortable_list = [Triage.updated_at]
-    column_filters = [BooleanFilter(column=Triage.seen)]
+    column_searchable_list = [Triage.notes]
+    column_filters = [
+        BooleanFilter(column=Triage.seen),
+        AllUniqueStringValuesFilter(column=Triage.interested),
+    ]
     column_formatters = {
         Triage.updated_at: _fmt_datetime,
         Triage.classified_at: _fmt_datetime,
@@ -277,6 +281,8 @@ class RunAdmin(ModelView, model=Run):
         Run.failed_requests,
     ]
     column_default_sort = [(Run.started_at, True)]
+    column_filters = [AllUniqueStringValuesFilter(column=Run.status),
+        AllUniqueStringValuesFilter(column=Run.source_id),]
     column_formatters = {
         Run.started_at: _fmt_datetime,
         Run.finished_at: _fmt_datetime,
