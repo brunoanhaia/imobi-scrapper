@@ -56,3 +56,21 @@ def test_dockerfile_pins_migrations_and_does_not_chown_the_venv():
 def test_makefile_build_creates_the_tmpdir():
     text = (ROOT / "Makefile").read_text(encoding="utf-8")
     assert "mkdir -p .tmp" in text
+
+
+def test_dockerfile_has_web_and_scraper_targets():
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "AS base" in text
+    assert "FROM base AS web" in text
+    assert "FROM base AS scraper" in text
+    assert text.index("FROM base AS scraper") < text.index("playwright install")
+    assert text.index("FROM base AS web") < text.index("playwright install")
+
+
+def test_local_compose_builds_the_right_targets():
+    services = _services("docker-compose.yml")
+    assert services["app"]["build"]["target"] == "web"
+    assert services["scraper"]["build"]["target"] == "scraper"
+    deploy = _services("deploy.compose.yaml")
+    assert "web-" in deploy["app"]["image"]
+    assert "scraper-" in deploy["scraper"]["image"]

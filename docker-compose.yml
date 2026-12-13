@@ -31,8 +31,10 @@ services:
     restart: unless-stopped
 
   app:
-    build: .
-    image: imovel-scrapper:latest
+    build:
+      context: .
+      target: web
+    image: imovel-web:latest
     environment:
       DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB}"
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
@@ -112,7 +114,9 @@ services:
   # Scheduled collector: seeds on start, then scrapes every SCRAPE_INTERVAL_SECONDS.
   scraper:
     image: imovel-scrapper:latest
-    build: .
+    build:
+      context: .
+      target: scraper
     stop_grace_period: 30s
     healthcheck:
       disable: true

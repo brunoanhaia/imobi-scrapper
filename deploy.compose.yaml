@@ -3,7 +3,8 @@
 name: imovel
 
 x-app: &app
-  image: "ghcr.io/brunoanhaia/imobi-scrapper:${IMOBI_VERSION:-latest}"
+  # The web target has no Chromium; the scraper overrides this tag below.
+  image: "ghcr.io/brunoanhaia/imobi-scrapper:web-${IMOBI_VERSION:-latest}"
   restart: unless-stopped
   init: true
   cap_drop:
@@ -159,6 +160,7 @@ services:
 
   scraper:
     <<: *app
+    image: "ghcr.io/brunoanhaia/imobi-scrapper:scraper-${IMOBI_VERSION:-latest}"
     container_name: imovel-scraper
     stop_grace_period: 30s
     healthcheck:

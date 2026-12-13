@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM docker.io/library/python:3.13-slim-trixie
+FROM docker.io/library/python:3.13-slim-trixie AS base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -14,7 +14,8 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 # Dependencies are pinned inline (the analyzer cannot see pins inside -r files) and installed
-# as wheels only. Chromium lives in the same layer so the RUN sequence is a single step.
+# as wheels only. Chromium is installed only in the ``scraper`` target: the web container
+# exposed through Traefik never needs a browser.
 # postgresql-client-16 feeds the on-demand backup page; it must match the postgres:16 server.
 # The base image is pinned to trixie so the PGDG suite below matches the Debian release.
 # Rebuilds apply Debian security updates (glibc, OpenSSL, zstd, ...) before anything else.
@@ -51,8 +52,6 @@ RUN apt-get update \
         typer==0.29.2 \
         uvicorn[standard]==0.54.0 \
     && pip install --only-binary :all: --no-cache-dir "setuptools==84.2.1" \
-    && playwright install --with-deps chromium \
-    && chmod -R 755 /ms-playwright \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')/site-packages"
 
@@ -75,12 +74,17 @@ RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && chown -R imovel:imovel /app/data /app/.cache \
     && chmod -R a-w /app/migrations
 USER 10001
-
-EXPOSE 8000
-
 ENTRYPOINT ["/app/app-entrypoint.sh"]
+CMD ["imovel", "serve"]
 
+FROM base AS web
+EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["curl", "-fsS", "http://localhost:8000/healthz"]
 
-CMD ["imovel", "serve"]
+FROM base AS scraper
+USER root
+RUN playwright install --with-deps chromium \
+    && chmod -R 755 /ms-playwright \
+    && rm -rf /var/lib/apt/lists/*
+USER 10001

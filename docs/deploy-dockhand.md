@@ -1,6 +1,8 @@
 # Deploy on Dockhand behind Traefik and TinyAuth
 
-The production stack is `deploy.compose.yaml`. Dockhand builds the image and runs five
+The production stack is `deploy.compose.yaml`. The release workflow publishes two targets:
+`web-<tag>` (no Chromium; app, migrate and notifier) and `scraper-<tag>` (Playwright/Chromium).
+Dockhand pulls prebuilt images and runs five
 containers: `db` (Postgres 16), `migrate` (one-shot Alembic upgrade), `app` (web UI + backup
 page), `scraper` (scheduled collector) and `notifier` (Telegram digest). The database is never
 published on the host; only Traefik reaches the app.

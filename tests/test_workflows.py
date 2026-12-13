@@ -32,3 +32,9 @@ def test_release_is_gated_by_the_quality_workflow():
 def test_manual_release_does_not_overwrite_latest_by_default():
     release = _load("release.yml")
     assert release[True]["workflow_dispatch"]["inputs"]["tag_latest"]["default"] is False
+
+
+def test_release_builds_both_docker_targets():
+    release = _load("release.yml")
+    matrix = release["jobs"]["build-and-push"]["strategy"]["matrix"]["include"]
+    assert {entry["target"] for entry in matrix} == {"web", "scraper"}
