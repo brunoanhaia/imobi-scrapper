@@ -1861,9 +1861,7 @@ def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
         page,
         sort,
         with_total,
-        settings=None,
-        before_id=None,
-        cursor=None,
+        **kwargs,
     ):
         return [card], True, 1
 
@@ -1912,7 +1910,7 @@ def test_bulk_apply_rejects_a_changed_preview(client):
 
     response = client.post(
         "/triagem/lote/aplicar",
-        data={"decision": "no", "q": "", "token": "wrong-token"},
+        data={"decision": "no", "q": "", "token": "stale-preview"},
     )
 
     assert response.status_code == 409

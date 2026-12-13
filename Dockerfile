@@ -83,7 +83,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["curl", "-fsS", "http://localhost:8000/healthz"]
 
 FROM base AS scraper
-USER root
+USER 0
 RUN playwright install --with-deps chromium \
     && chmod -R 755 /ms-playwright \
     && rm -rf /var/lib/apt/lists/*

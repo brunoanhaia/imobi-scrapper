@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from .config import PROJECT_ROOT, Settings
 from .models import Base
@@ -207,9 +208,6 @@ def ensure_schema(settings: Settings) -> None:
 @contextmanager
 def streaming_session(settings: Settings) -> Iterator[Session]:
     """A dedicated connection for long downloads, outside the shared application pool."""
-    from sqlalchemy import create_engine
-    from sqlalchemy.pool import NullPool
-
     url = _database_url_with_password(settings)
     is_sqlite = url.startswith("sqlite")
     engine = create_engine(
