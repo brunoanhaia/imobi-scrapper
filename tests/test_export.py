@@ -81,3 +81,24 @@ def test_to_csv_streams_the_same_rows(tmp_path):
     assert len(body.splitlines()) == 4  # header + three rows
     assert "https://x/1" in body
     assert "https://x/3" in body
+
+
+def test_csv_neutralizes_spreadsheet_formulas():
+    """Scraped text must never start a cell with a formula marker."""
+    from imovel.export import csv_from_rows
+
+    body = csv_from_rows(
+        [
+            {
+                "title": '=HYPERLINK("http://evil.example","clique")',
+                "description": "+cmd|' /C calc'!A0",
+                "address": "@SUM(A1:A2)",
+                "url": "-2+3",
+            }
+        ]
+    )
+
+    assert "'=HYPERLINK" in body
+    assert "'+cmd" in body
+    assert "'@SUM" in body
+    assert "'-2+3" in body

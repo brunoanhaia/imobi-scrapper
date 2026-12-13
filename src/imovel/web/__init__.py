@@ -5,20 +5,21 @@
 from __future__ import annotations
 
 import logging
-import secrets
+import time
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, FastAPI, Form, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from ..auth import LoginLimiter, login_keys, secret_matches
 from ..backup import BackupManager
 from ..config import Settings
 from ..db import session_scope
@@ -27,10 +28,19 @@ from ..export import SCOPES, iter_csv, iter_json
 from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
+from ..netguard import PinnedTransport, guarded_event_hooks
 from ..querying import _apply_filters, _unseen
+from ..sessions import EPOCH_FILENAME, SessionEpoch
 from .backup_routes import router as backup_router
-from .common import BASE_DIR, LoginLimiter, ensure_auth, settings_of, templates
+from .common import BASE_DIR, ensure_auth, require_csrf, settings_of, templates
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
+from .security import (
+    ADMIN_BODY_LIMIT,
+    UNSAFE_METHODS,
+    WEB_BODY_LIMIT,
+    RequestGuardMiddleware,
+    SessionIdleMiddleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +52,25 @@ BULK_ACTIONS = {"yes": "Aprovar", "no": "Remover", "maybe": "Marcar como talvez"
 INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
+MAX_BULK = 5000
+BULK_TOO_MANY = "muitos imóveis ({limit}+); refine os filtros antes de aplicar em lote"
 LOGIN_TEMPLATE = "login.html"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
 
 
 def _safe_next(value: str) -> str:
-    """Only allow relative in-app redirects (no open redirect)."""
-    return value if value.startswith("/") and not value.startswith("//") else ""
+    """Only allow plain relative in-app paths (no open redirect, no header tricks)."""
+    if not value or not value.startswith("/") or value.startswith("//"):
+        return ""
+    # Backslashes are normalized to slashes by some browsers, and control characters never
+    # belong in a redirect target.
+    if "\\" in value or any(ord(char) < 0x20 for char in value):
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return ""
+    return value
 
 
 def _with_params(url: str, **params: object) -> str:
@@ -89,8 +110,8 @@ def login(
 ) -> Response:
     settings = _settings(request)
     limiter: LoginLimiter = request.app.state.login_limiter
-    key = request.client.host if request.client else "unknown"
-    wait = limiter.locked_for(key)
+    keys = login_keys(request.client.host if request.client else None, username)
+    wait = max(limiter.locked_for(key) for key in keys)
     if wait > 0:
         return templates.TemplateResponse(
             request,
@@ -98,20 +119,28 @@ def login(
             {"error": f"Muitas tentativas. Tente novamente em {int(wait) + 1}s."},
             status_code=429,
         )
-    if secrets.compare_digest(username, settings.admin_user) and secrets.compare_digest(
-        password, settings.admin_password
-    ):
-        limiter.reset(key)
+    user_ok = secret_matches(username, settings.admin_user)
+    password_ok = secret_matches(password, settings.admin_password)
+    if user_ok and password_ok:
+        for key in keys:
+            limiter.reset(key)
+        request.session.clear()
+        now = time.time()
         request.session["authenticated"] = True
+        request.session["epoch"] = request.app.state.session_epoch.current()
+        request.session["issued_at"] = now
+        request.session["last_seen"] = now
         return RedirectResponse(HOME_PATH, status_code=303)
-    limiter.register_failure(key)
+    for key in keys:
+        limiter.register_failure(key)
     return templates.TemplateResponse(
         request, LOGIN_TEMPLATE, {"error": "Usuário ou senha inválidos"}, status_code=401
     )
 
 
 @router.post("/logout")
-def logout(request: Request) -> Response:
+def logout(request: Request, _csrf: None = Depends(require_csrf)) -> Response:
+    request.app.state.session_epoch.rotate()
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
@@ -128,7 +157,10 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     ensure_auth(request)
     settings = _settings(request)
     filters = Filters.from_params(request.query_params)
-    page = max(1, int(request.query_params.get("page") or 1))
+    try:
+        page = max(1, int(request.query_params.get("page") or 1))
+    except ValueError:
+        page = 1
 
     partial = bool(request.headers.get("HX-Request"))
     with session_scope(settings) as session:
@@ -294,6 +326,7 @@ def triage(
     view: str = Form("list"),
     q: str = Form(""),
     next_url: str = Form("", alias="next"),
+    _csrf: None = Depends(require_csrf),
 ) -> Response:
     ensure_auth(request)
     target = _safe_next(next_url)
@@ -353,6 +386,7 @@ def undo(
     view: str = Form("list"),
     q: str = Form(""),
     next_url: str = Form("", alias="next"),
+    _csrf: None = Depends(require_csrf),
 ) -> Response:
     ensure_auth(request)
     settings = _settings(request)
@@ -397,6 +431,7 @@ def bulk_preview(
     q: str = Form(""),
     decision: str = Form(...),
     next_url: str = Form("", alias="next"),
+    _csrf: None = Depends(require_csrf),
 ) -> Response:
     """Show how many unseen listings the bulk decision would touch."""
     ensure_auth(request)
@@ -409,6 +444,7 @@ def bulk_preview(
             session.scalar(select(func.count()).select_from(_bulk_statement(filters).subquery()))
             or 0
         )
+    too_many = count > MAX_BULK
     return templates.TemplateResponse(
         request,
         "bulk_confirm.html",
@@ -420,6 +456,8 @@ def bulk_preview(
             "q": q,
             "next_url": _safe_next(next_url) or HOME_PATH,
             "filters": filters,
+            "too_many": too_many,
+            "error": BULK_TOO_MANY.format(limit=MAX_BULK) if too_many else None,
         },
     )
 
@@ -433,6 +471,7 @@ def bulk_apply(
     q: str = Form(""),
     decision: str = Form(...),
     next_url: str = Form("", alias="next"),
+    _csrf: None = Depends(require_csrf),
 ) -> Response:
     """Apply one decision to every unseen listing matching the filters."""
     ensure_auth(request)
@@ -442,7 +481,24 @@ def bulk_apply(
     filters = Filters.from_query_string(q)
     now = utcnow()
     with session_scope(settings) as session:
-        listings = list(session.scalars(_bulk_statement(filters)))
+        listings = list(session.scalars(_bulk_statement(filters).limit(MAX_BULK + 1)))
+        if len(listings) > MAX_BULK:
+            return templates.TemplateResponse(
+                request,
+                "bulk_confirm.html",
+                {
+                    "request": request,
+                    "count": len(listings),
+                    "decision": decision,
+                    "decision_label": BULK_ACTIONS[decision],
+                    "q": q,
+                    "next_url": _safe_next(next_url) or HOME_PATH,
+                    "filters": filters,
+                    "too_many": True,
+                    "error": BULK_TOO_MANY.format(limit=MAX_BULK),
+                },
+                status_code=400,
+            )
         for listing in listings:
             row = session.get(Triage, listing.id)
             if row is None:
@@ -484,10 +540,16 @@ def _fetch_detail_safely(url: str, settings: Settings, listing_id: int, client: 
         return fetch_detail(url, settings, client=client), None, False
     except DetailFetchError as exc:
         gone = exc.status in {404, 410}
-        logger.info("detail %s for listing %s: %s", "gone" if gone else "failed", listing_id, exc)
+        logger.info(
+            "detail %s for listing %s (HTTP %s)",
+            "gone" if gone else "failed",
+            listing_id,
+            exc.status,
+        )
         return None, str(exc)[:500], gone
     except Exception as exc:  # noqa: BLE001 - detail is a nice-to-have
-        logger.warning("detail fetch failed for %s: %s", url, exc)
+        # Listing URLs are untrusted; keep them out of the logs.
+        logger.warning("detail fetch failed for listing %s: %s", listing_id, type(exc).__name__)
         return None, f"{type(exc).__name__}: {exc}"[:500], False
 
 
@@ -664,7 +726,10 @@ def export_csv(request: Request) -> Response:
     return StreamingResponse(
         _csv_stream(settings, filters, _export_scope(request)),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="imoveis.csv"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="imoveis.csv"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -677,12 +742,25 @@ def export_json(request: Request) -> Response:
     return StreamingResponse(
         _json_stream(settings, filters, _export_scope(request)),
         media_type="application/json; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="imoveis.json"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="imoveis.json"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
+IMAGE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+}
+
+
 @router.get("/img", responses={403: {"description": "not authenticated"}})
-def image(request: Request, u: str, w: int | None = None) -> Response:
+def image(
+    request: Request,
+    u: str,
+    w: int | None = Query(default=None, ge=1, le=4096),
+) -> Response:
     if not request.session.get("authenticated"):
         raise HTTPException(status_code=403, detail="not authenticated")
     proxy: ImageProxy = request.app.state.image_proxy
@@ -694,53 +772,47 @@ def image(request: Request, u: str, w: int | None = None) -> Response:
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
         )
     except ImageError as exc:
         logger.debug("image proxy unavailable: %s", type(exc).__name__)
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
-            headers={"Cache-Control": "public, max-age=3600"},
+            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
         )
     return Response(
         content,
         media_type=media_type,
-        headers={"Cache-Control": "public, max-age=2592000, immutable"},
+        headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=2592000, immutable"},
     )
 
 
-def build_web(app: FastAPI, settings: Settings) -> None:
-    app.add_middleware(
-        SessionMiddleware,
-        secret_key=settings.admin_secret_key,
-        session_cookie="session",
-        max_age=14 * 24 * 3600,
-        same_site="lax",
-        https_only=settings.session_https_only,
-    )
-    if settings.allowed_host_list:
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
-    app.state.settings = settings
-    app.state.backup = BackupManager(settings)
-    app.state.login_limiter = LoginLimiter()
-    app.state.detail_client = httpx.Client(
-        headers={
-            "User-Agent": settings.user_agent,
-            "Accept-Language": "pt-BR,pt;q=0.9",
-        },
-        follow_redirects=True,
-        timeout=settings.request_timeout,
-    )
-    app.include_router(backup_router)
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'"
+    ),
+}
+# sqladmin and the generated API docs ship inline scripts of their own; keep them out of the
+# application CSP without weakening the triage UI.
+NO_SECURITY_HEADERS_PREFIXES = ("/admin", "/docs", "/redoc", "/openapi.json")
 
-    @app.middleware("http")
-    async def maintenance_guard(request: Request, call_next):
-        manager: BackupManager = app.state.backup
+
+INVALID_ORIGIN = "Origem inválida"
+
+
+def _maintenance_guard(manager: BackupManager):
+    """Block the UI while a backup restore is running."""
+
+    async def middleware(request: Request, call_next):
         path = request.url.path
-        allowed = (
-            path.startswith("/backup") or path.startswith("/static") or path == "/healthz"
-        )
+        allowed = path.startswith("/backup") or path.startswith("/static") or path == "/healthz"
         if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
             return HTMLResponse(
                 "<h1>Manutenção</h1><p>Restauração de backup em andamento. "
@@ -748,6 +820,112 @@ def build_web(app: FastAPI, settings: Settings) -> None:
                 status_code=503,
             )
         return await call_next(request)
+
+    return middleware
+
+
+def _request_too_large(request: Request) -> bool:
+    """Cap write bodies; backup uploads have their own limit."""
+    if request.url.path.startswith("/backup"):
+        return False
+    limit = ADMIN_BODY_LIMIT if request.url.path.startswith("/admin") else WEB_BODY_LIMIT
+    length = request.headers.get("content-length", "")
+    return length.isdigit() and int(length) > limit
+
+
+def _origin_allowed(request: Request, allowed_origins: set[str]) -> bool:
+    """Apply the Origin and Fetch Metadata checks to a write request."""
+    site = request.headers.get("sec-fetch-site", "").lower()
+    origin = request.headers.get("origin")
+    if site == "cross-site":
+        return False
+    if origin and origin != "null":
+        host = request.headers.get("host", "").lower()
+        return urlsplit(origin).netloc.lower() in {host, *allowed_origins}
+    if origin == "null" and site not in {"same-origin", "none"}:
+        # A sandboxed frame can report a null origin; Fetch Metadata still separates
+        # same-origin submissions.
+        return False
+    return True
+
+
+def _csrf_origin_guard(settings: Settings):
+    """Reject oversized bodies and cross-site writes (sqladmin has no token)."""
+    allowed_origins = {host.lower() for host in settings.allowed_host_list}
+
+    async def middleware(request: Request, call_next):
+        if request.method in UNSAFE_METHODS:
+            if _request_too_large(request):
+                return HTMLResponse("Requisição muito grande", status_code=413)
+            if not _origin_allowed(request, allowed_origins):
+                return HTMLResponse(INVALID_ORIGIN, status_code=403)
+        return await call_next(request)
+
+    return middleware
+
+
+def _security_headers(settings: Settings):
+    """Attach the baseline headers; skip CSP only for the admin and API docs."""
+
+    async def middleware(request: Request, call_next):
+        response = await call_next(request)
+        skip_csp = request.url.path.startswith(NO_SECURITY_HEADERS_PREFIXES)
+        for name, value in SECURITY_HEADERS.items():
+            if skip_csp and name == "Content-Security-Policy":
+                continue
+            response.headers.setdefault(name, value)
+        if settings.session_https_only:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
+
+    return middleware
+
+
+def build_web(
+    app: FastAPI,
+    settings: Settings,
+    login_limiter: LoginLimiter | None = None,
+    session_epoch: SessionEpoch | None = None,
+) -> None:
+    epoch = session_epoch or SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
+    app.add_middleware(
+        SessionIdleMiddleware,
+        epoch=epoch,
+        idle_seconds=settings.session_idle_seconds,
+        max_age_seconds=settings.session_max_age_seconds,
+    )
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.admin_secret_key,
+        session_cookie=settings.session_cookie,
+        max_age=settings.session_max_age_seconds,
+        same_site="lax",
+        https_only=settings.session_https_only,
+    )
+    app.add_middleware(RequestGuardMiddleware, secure=settings.session_https_only)
+    if settings.allowed_host_list:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
+    manager = BackupManager(settings)
+    app.state.settings = settings
+    app.state.backup = manager
+    app.state.session_epoch = epoch
+    app.state.login_limiter = login_limiter or LoginLimiter()
+    app.state.detail_client = httpx.Client(
+        headers={
+            "User-Agent": settings.user_agent,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+        },
+        follow_redirects=True,
+        timeout=settings.request_timeout,
+        transport=PinnedTransport(),
+        event_hooks=guarded_event_hooks(),
+    )
+    app.include_router(backup_router)
+    app.middleware("http")(_maintenance_guard(manager))
+    app.middleware("http")(_csrf_origin_guard(settings))
+    app.middleware("http")(_security_headers(settings))
     app.state.image_proxy = ImageProxy(settings, cache_dir=Path(settings.images_cache_dir))
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     app.include_router(router)

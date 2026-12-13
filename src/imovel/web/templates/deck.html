@@ -32,6 +32,7 @@
       <span>✓ {{ {'yes': 'Interessa', 'maybe': 'Talvez', 'no': 'Não'}[flash] }} salvo</span>
       {% if decided_id %}
         <form method="post" action="/triagem/{{ decided_id }}/undo">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
           <input type="hidden" name="next" value="{{ next_url }}">
           <button class="flash-undo" type="submit">Desfazer</button>
         </form>

@@ -7,3 +7,11 @@ exclude_paths:
   - "src/imovel/web/static/placeholder.svg"
   - "backups/**"
   - "data/**"
+engines:
+  pydocstyle:
+    enabled: true
+    settings:
+      convention: pep257
+      # Mirror setup.cfg: the project uses the PEP 257 layout, not D212/D213's mutually
+      # exclusive first/second-line rules.
+      add_ignore: ["D107", "D203", "D212", "D213", "D403"]

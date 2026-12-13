@@ -60,9 +60,13 @@
     setOnlineState(true);
     var remaining = [];
     var sent = 0;
+    var rejected = 0;
+
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    var csrf = csrfMeta ? csrfMeta.getAttribute('content') : '';
 
     queue.forEach((item) => {
-      var body = new URLSearchParams({ decision: item.decision, mode: 'queue' });
+      var body = new URLSearchParams({ decision: item.decision, mode: 'queue', csrf: csrf });
       window
         .fetch('/triagem/' + item.id, {
           method: 'POST',
@@ -71,17 +75,28 @@
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         })
         .then((response) => {
-          if (!response.ok) throw new Error('HTTP ' + response.status);
-          sent += 1;
-          var card = document.getElementById('card-' + item.id);
-          if (card) card.remove();
+          if (response.ok) {
+            sent += 1;
+            var card = document.getElementById('card-' + item.id);
+            if (card) card.remove();
+            return;
+          }
+          if (response.status >= 400 && response.status < 500) {
+            // A stale CSRF token or an invalid decision will never succeed on retry.
+            rejected += 1;
+            return;
+          }
+          throw new Error('HTTP ' + response.status);
         })
         .catch(() => {
           remaining.push(item);
         })
         .finally(() => {
           writeQueue(remaining);
-          if (sent > 0) toast(sent + ' decisão(ões) enviada(s)');
+          var parts = [];
+          if (sent > 0) parts.push(sent + ' decisão(ões) enviada(s)');
+          if (rejected > 0) parts.push(rejected + ' decisão(ões) não puderam ser salvas');
+          if (parts.length) toast(parts.join(' · '));
         });
     });
   }
@@ -113,6 +128,16 @@
     if (event.target.closest('a, button, form.deck-actions')) return;
     var href = card.dataset.href;
     if (href.startsWith('/') && !href.startsWith('//')) window.location.assign(href);
+  });
+
+  // "Voltar" uses history when available (the href is a safe fallback for direct visits).
+  document.addEventListener('click', (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    var back = event.target.closest('[data-back-link]');
+    if (!back) return;
+    if (window.history.length <= 1) return;
+    event.preventDefault();
+    window.history.back();
   });
 
   // The browser can restore a list from bfcache after a triage; reload so the card is gone.

@@ -76,8 +76,12 @@ declared once per type, not per site.
 ```
 
 - Routes in `src/imovel/web/__init__.py`; SQL and card view models in `web/queries.py`.
-- Authentication reuses `ADMIN_USER`/`ADMIN_PASSWORD` and the `session` cookie (SessionMiddleware
-  with the same secret as sqladmin), so a single login works for both areas.
+- Authentication reuses `ADMIN_USER`/`ADMIN_PASSWORD` and the session cookie
+  (`__Host-session` on HTTPS, plain `session` on http://localhost; SessionMiddleware with the
+  same secret and flags as sqladmin), so a single login works for both areas. The cookie has a
+  7-day absolute lifetime and a 12-hour idle timeout; a random epoch in `STATE_DIR` revokes
+  every signed cookie on logout. sqladmin forms carry a double-submit token injected by a
+  small script (the back office has no CSP, unlike the triage UI).
 - Triage writes to `triage` (the only table the user owns) and appends to `triage_event`
   (undo + statistics). The scraper still never touches either.
 - `/img` proxies listing photos: host allowlist (SSRF guard), per-CDN size rewriting, disk cache

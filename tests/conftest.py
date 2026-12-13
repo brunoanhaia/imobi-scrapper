@@ -12,6 +12,14 @@ from imovel.models import Criteria
 from imovel.sources import SourceSpec, get_scraper
 
 
+@pytest.fixture(autouse=True)
+def _public_dns(monkeypatch):
+    """The SSRF guard resolves hosts; keep the offline suite offline."""
+    monkeypatch.setattr(
+        "imovel.netguard.resolve_host", lambda host, port: ["93.184.216.34"]
+    )
+
+
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(

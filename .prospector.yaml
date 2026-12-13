@@ -1,0 +1,13 @@
+# Prospector profile, read by Codacy's Python analysis.
+#
+# Codacy enables every pydocstyle check, including the mutually exclusive D212/D213 pair,
+# so no multi-line docstring can satisfy both. Mirror setup.cfg and ignore the rules the
+# project does not use.
+
+pydocstyle:
+  disable:
+    - D107  # class docstrings already document construction
+    - D203  # conflicts with D211 (no blank line before a class docstring)
+    - D212  # conflicts with D213 (summary placement)
+    - D213  # conflicts with D212 (summary placement)
+    - D403  # technical names (CDN, FastAPI, sqladmin) keep their spelling

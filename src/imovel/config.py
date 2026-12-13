@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     rate_limit_seconds: float = 3.0
     max_pages_per_source: int = 90
     max_items_per_run: int = 1500
+    # Hard cap for a scraped page/API body (10 MB by default).
+    max_response_bytes: int = 10 * 1024 * 1024
     request_timeout: float = 40.0
     max_retries: int = 3
     # How long Chromium waits for late rendering after the DOM is ready (browser scrapers).
@@ -41,6 +43,16 @@ class Settings(BaseSettings):
     # Reverse proxy / public deployment.
     session_https_only: bool = False
     allowed_hosts: str = ""
+    # Signing-cookie lifetime. Short enough that a copied cookie expires, long enough for a
+    # daily-use triage UI.
+    session_max_age_seconds: int = 7 * 24 * 3600
+    # Idle timeout; every authenticated page request refreshes the session timestamp.
+    session_idle_seconds: int = 12 * 3600
+    # Escape hatch for local development with the shipped placeholder credentials.
+    allow_insecure_defaults: bool = False
+    # Chromium tries the sandbox first and falls back to --no-sandbox when the container
+    # cannot use it. Set true to skip the attempt on kernels that block user namespaces.
+    browser_no_sandbox: bool = False
 
     # On-demand backup page: dumps are downloaded by the browser and restores are uploaded.
     backup_enabled: bool = True
@@ -86,15 +98,35 @@ class Settings(BaseSettings):
         # public domain; accept it without weakening the domain restriction.
         return [*hosts, "localhost", "127.0.0.1"] if hosts else []
 
+    @property
+    def session_cookie(self) -> str:
+        """Use the ``__Host-`` prefix on HTTPS so sibling subdomains cannot set the cookie."""
+        return "__Host-session" if self.session_https_only else "session"
+
+    @property
+    def has_empty_secrets(self) -> bool:
+        """True when a secret was left blank (an empty password or signing key is unusable)."""
+        return not self.admin_password or not self.admin_secret_key
+
+    @property
+    def uses_insecure_defaults(self) -> bool:
+        """True when the shipped placeholder credentials or an empty secret is in use."""
+        return (
+            self.admin_password in {"admin", "change-me"}
+            or self.admin_secret_key in {"insecure-development-key", "change-me-too"}
+            or self.has_empty_secrets
+        )
+
     @model_validator(mode="after")
     def _reject_development_secrets(self) -> Settings:
         """Refuse the shipped development secrets once a public host is configured."""
-        if not self.allowed_hosts:
+        if not self.allowed_hosts or self.allow_insecure_defaults:
             return self
-        if self.admin_password in {"admin", "change-me", ""}:
-            raise ValueError("ADMIN_PASSWORD is still a development default")
-        if self.admin_secret_key in {"insecure-development-key", "change-me-too", ""}:
-            raise ValueError("ADMIN_SECRET_KEY is still a development default")
+        if self.uses_insecure_defaults:
+            raise ValueError(
+                "ADMIN_PASSWORD/ADMIN_SECRET_KEY are still development defaults; "
+                "set strong values or ALLOW_INSECURE_DEFAULTS=true for local development"
+            )
         return self
 
     @property

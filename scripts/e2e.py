@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 from decimal import Decimal
 from pathlib import Path
 
 import psycopg
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -114,6 +116,7 @@ def main() -> None:
 
     os.environ["DATABASE_URL"] = database_url
     os.environ.setdefault("ADMIN_PASSWORD", "e2e")
+    os.environ.setdefault("ADMIN_SECRET_KEY", secrets.token_hex(32))
 
     from imovel.config import get_settings
 
@@ -122,7 +125,10 @@ def main() -> None:
         raise SystemExit(f"refusing to run against {settings.database_url}")
 
     _seed(settings)
-    print(f"e2e sandbox ready: {settings.database_url}")
+    print(
+        "e2e sandbox ready: "
+        f"{make_url(settings.database_url).render_as_string(hide_password=True)}"
+    )
 
     import uvicorn
 

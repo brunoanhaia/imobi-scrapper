@@ -15,7 +15,9 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import Settings
+from .netguard import PinnedTransport, guarded_event_hooks, validate_outbound_url
 from .normalize import clean_text, parse_areas_from_text, parse_decimal, strip_html
 from .sources.json_ld import extract_ld_blocks
 
@@ -23,6 +25,9 @@ logger = logging.getLogger(__name__)
 
 MAX_PHOTOS = 30
 MAX_DESCRIPTION = 4000
+# A listing page is HTML; anything much larger is either a mistake or a resource-exhaustion
+# attempt. The cap is enforced while streaming when the caller supplies an ``httpx.Client``.
+DETAIL_MAX_BYTES = 5 * 1024 * 1024
 
 CONDO_RE = re.compile(r"(?i)condom[ií]nio\s*(?:R\$\s*)?([\d.]+(?:,\d{2})?)")
 IPTU_RE = re.compile(r"(?i)iptu\s*(?:R\$\s*)?([\d.]+(?:,\d{2})?)")
@@ -294,28 +299,76 @@ def _fee(text: str, pattern: re.Pattern[str]) -> Decimal | None:
     return parse_decimal(match.group(1)) if match else None
 
 
+def _one_shot_get(
+    url: str, settings: Settings, transport: httpx.BaseTransport | None = None
+) -> httpx.Response:
+    """Fetch without a caller-owned client, bounding the body while the client is open."""
+    with httpx.Client(
+        headers={
+            "User-Agent": settings.user_agent,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+        },
+        follow_redirects=False,
+        timeout=getattr(settings, "request_timeout", 40.0),
+        transport=transport if transport is not None else PinnedTransport(),
+        event_hooks=guarded_event_hooks(),
+    ) as client:
+        with stream_with_redirects(client, "GET", url) as response:
+            status = response.status_code
+            if status != 200:
+                return httpx.Response(status, request=response.request, content=b"")
+            try:
+                body = read_bounded(response, DETAIL_MAX_BYTES)
+            except BodyLimitExceeded:
+                raise DetailFetchError(
+                    f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}"
+                ) from None
+            headers = [
+                (key, value)
+                for key, value in response.headers.raw
+                if key.lower()
+                not in {b"content-encoding", b"content-length", b"transfer-encoding"}
+            ]
+            return httpx.Response(status, headers=headers, content=body, request=response.request)
+
+
+def _read_limited(client: httpx.Client, url: str) -> str:
+    """Read a listing page with a hard byte cap, following redirects through the client."""
+    with stream_with_redirects(client, "GET", url) as response:
+        if response.status_code != 200:
+            raise DetailFetchError(
+                f"HTTP {response.status_code} for {url}", status=response.status_code
+            )
+        try:
+            body = read_bounded(response, DETAIL_MAX_BYTES)
+        except BodyLimitExceeded:
+            raise DetailFetchError(f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}") from None
+        return body.decode(response.encoding or "utf-8", errors="replace")
+
+
 def fetch_detail(
     url: str, settings: Settings, client: httpx.Client | None = None
 ) -> ListingDetail:
     """Fetch ``url`` and return its :class:`ListingDetail`."""
+    # Listing URLs come from scraped markup: refuse private/reserved targets even before the
+    # HTTP client (whose request hook re-checks every redirect hop) opens a socket.
+    validate_outbound_url(url)
     # ``client`` lets the web app reuse one keep-alive pool; tests use the one-shot path.
-    if client is not None:
-        response = client.get(url)
+    if client is not None and hasattr(client, "stream"):
+        text = _read_limited(client, url)
     else:
-        response = httpx.get(
-            url,
-            headers={
-                "User-Agent": settings.user_agent,
-                "Accept-Language": "pt-BR,pt;q=0.9",
-            },
-            follow_redirects=True,
-            timeout=getattr(settings, "request_timeout", 40.0),
-        )
-    if response.status_code != 200:
-        raise DetailFetchError(
-            f"HTTP {response.status_code} for {url}", status=response.status_code
-        )
-    return extract_detail(response.text, url)
+        if client is not None:
+            response = client.get(url)
+        else:
+            response = _one_shot_get(url, settings)
+        if response.status_code != 200:
+            raise DetailFetchError(
+                f"HTTP {response.status_code} for {url}", status=response.status_code
+            )
+        if len(getattr(response, "content", b"")) > DETAIL_MAX_BYTES:
+            raise DetailFetchError(f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}")
+        text = response.text
+    return extract_detail(text, url)
 
 
 __all__ = [

@@ -35,6 +35,7 @@
   <summary>Ações em lote</summary>
   <p class="bulk-hint">Aplica aos imóveis não vistos com os filtros atuais. Você confirma a quantidade na próxima tela.</p>
   <form method="post" action="/triagem/lote/preview">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <input type="hidden" name="q" value="{{ query }}">
     <input type="hidden" name="next" value="{{ current_url }}">
     <button class="btn yes" type="submit" name="decision" value="yes">Aprovar todos</button>

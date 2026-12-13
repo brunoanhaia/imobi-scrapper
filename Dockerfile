@@ -6,6 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
     TZ=America/Sao_Paulo \
+    DEBIAN_FRONTEND=noninteractive \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PATH="/app/.venv/bin:$PATH"
 
@@ -15,6 +16,7 @@ WORKDIR /app
 # as wheels only. Chromium lives in the same layer so the RUN sequence is a single step.
 # postgresql-client-16 feeds the on-demand backup page; it must match the postgres:16 server.
 # The base image is pinned to trixie so the PGDG suite below matches the Debian release.
+# Rebuilds apply Debian security updates (glibc, OpenSSL, zstd, ...) before anything else.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libatomic1 tzdata \
     && install -d /usr/share/postgresql-common/pgdg \
@@ -23,6 +25,7 @@ RUN apt-get update \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends postgresql-client-16 \
     && python -m venv /app/.venv \
     && pip install --only-binary :all: --upgrade "pip==26.3" \
@@ -30,6 +33,7 @@ RUN apt-get update \
         alembic==1.20.1 \
         brotli==1.2.1 \
         fastapi==0.165.0 \
+        httpcore==1.0.9 \
         httpx==0.28.1 \
         itsdangerous==2.2.0 \
         jinja2==3.1.6 \
@@ -47,21 +51,31 @@ RUN apt-get update \
     && pip install --only-binary :all: --no-cache-dir "setuptools==84.2.1" \
     && playwright install --with-deps chromium \
     && chmod -R 755 /ms-playwright \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')/site-packages"
 
 # Application code and packaging (changes on every commit).
+# pip is build-time only: removing it and the build tree drops vendored libraries
+# (msgpack/urllib3) and the source from the runtime image.
 COPY pyproject.toml README.md LICENSE alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
+COPY scripts/app-entrypoint.sh /app/app-entrypoint.sh
 RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && pip install --only-binary :all: /tmp/wheels/imovel_scrapper-*.whl \
-    && rm -rf /tmp/wheels \
+    && rm -rf /tmp/wheels /app/src /app/build /app/*.egg-info \
+    && rm -rf /app/.venv/lib/python*/site-packages/pip \
+              /app/.venv/lib/python*/site-packages/pip-*.dist-info \
+              /app/.venv/bin/pip /app/.venv/bin/pip3 /app/.venv/bin/pip3.13 \
+    && chmod 555 /app/app-entrypoint.sh \
     && useradd --create-home --uid 10001 imovel \
     && mkdir -p /app/data /app/.cache/img \
     && chown -R imovel:imovel /app
 USER 10001
 
 EXPOSE 8000
+
+ENTRYPOINT ["/app/app-entrypoint.sh"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["curl", "-fsS", "http://localhost:8000/healthz"]

@@ -20,13 +20,18 @@
     <p><span>Preço:</span> {{ filters.min_price or '—' }} a {{ filters.max_price or '—' }}</p>
   {% endif %}
 
+  {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
+
+  {% if not too_many and not error %}
   <form method="post" action="/triagem/lote/aplicar" class="bulk-confirm-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <input type="hidden" name="q" value="{{ q }}">
     <input type="hidden" name="decision" value="{{ decision }}">
     <input type="hidden" name="next" value="{{ next_url }}">
     <button class="btn yes" type="submit">Confirmar</button>
     <a class="btn ghost" href="{{ next_url }}">Cancelar</a>
   </form>
+  {% endif %}
 
   <p class="bulk-hint">Isso marca os imóveis, não apaga do banco. O desfazer é individual.</p>
 </div>

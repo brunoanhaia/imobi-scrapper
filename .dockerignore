@@ -11,7 +11,8 @@ backups
 data
 deploy
 docs
-scripts
+scripts/*
+!scripts/app-entrypoint.sh
 tests
 docker-compose.yml
 deploy.compose.yaml

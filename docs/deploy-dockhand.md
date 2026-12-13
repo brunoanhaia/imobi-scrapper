@@ -105,10 +105,85 @@ http:
   `imovel_egress` the app cannot download photos that are not already cached, so those cards
   fall back to the placeholder; cached photos still render because the proxy checks its disk
   cache first.
-- `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure`; `ALLOWED_HOSTS` is the public
-  hostname.
-- `FORWARDED_ALLOW_IPS="*"` is safe here because the app is not reachable outside the Docker
-  network that contains Traefik.
+- `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure` and switches its name to
+  `__Host-session` (so sibling subdomains cannot set it); `ALLOWED_HOSTS` is the public hostname.
+- Sessions expire after 7 days or 12 hours without activity, and logout rotates the shared
+  epoch in `STATE_DIR`, revoking every signed cookie. `SESSION_IDLE_SECONDS` adjusts the idle
+  window.
+- `FORWARDED_ALLOW_IPS` defaults to `*`, which trusts `X-Forwarded-For` from any peer. The app
+  is not published outside the Docker network, but any container on the Traefik network could
+  spoof the header. When the Traefik network CIDR is known, set it here (for example
+  `FORWARDED_ALLOW_IPS=172.20.0.0/16`). The login throttle also keeps a per-username bucket,
+  so rotating the header does not remove the account lockout.
 - The app always accepts the `localhost`/`127.0.0.1` Host headers so the container healthcheck
   works; `ALLOWED_HOSTS` still restricts the public domain.
 - Rotate the four secrets before the first deploy; never commit a real `.env`.
+- Chromium tries its sandbox first. If the host kernel blocks unprivileged user namespaces,
+  the scraper logs a warning and retries with `--no-sandbox`; set `BROWSER_NO_SANDBOX=true`
+  to skip the attempt (the container still runs non-root with all capabilities dropped).
+
+## Least-privilege database role
+
+`POSTGRES_USER` is the cluster superuser created by the Postgres image, and by default the
+application uses it for dumps and restores. A `.dump` is executable SQL, so a superuser role
+turns "restore a backup" into arbitrary command execution inside the database container.
+
+**New deployment (fresh `imovel_pgdata` volume):** set both `APP_DB_USER` and
+`APP_DB_PASSWORD` (Dockhand Secrets or the stack environment) before the first start. The
+`scripts/postgres-init.sh` init script creates a non-superuser role that owns the database and
+the `public` schema, and `/app/app-entrypoint.sh` switches `DATABASE_URL` to it automatically.
+The role is granted `pg_signal_backend` so the web restore can stop stale sessions. If the
+variables are empty, nothing changes and the bootstrap superuser is used.
+
+The `db` service mounts `./scripts/postgres-init.sh`; deploy from a repository checkout (or
+keep that file next to `deploy.compose.yaml`).
+
+**Existing deployment:** init scripts only run on an empty volume, so migrate manually as the
+superuser, connected to the `imovel` database:
+
+```sql
+CREATE ROLE imovel_app LOGIN PASSWORD '<random value>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+GRANT pg_signal_backend TO imovel_app;      -- used to stop sessions before a restore
+ALTER DATABASE imovel OWNER TO imovel_app;
+ALTER SCHEMA public OWNER TO imovel_app;
+
+-- Transfer existing objects explicitly. PostgreSQL 16 rejects REASSIGN OWNED for the
+-- bootstrap role that initdb created, so change the owner per relation instead.
+DO $$
+DECLARE obj record;
+BEGIN
+    FOR obj IN
+        SELECT c.relkind, n.nspname AS schema_name, c.relname AS relation_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relowner = 'imovel'::regrole
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg\_%'
+    LOOP
+        IF obj.relkind = 'S' THEN
+            EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        ELSIF obj.relkind = 'm' THEN
+            EXECUTE format('ALTER MATERIALIZED VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        ELSIF obj.relkind = 'v' THEN
+            EXECUTE format('ALTER VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        ELSIF obj.relkind IN ('r', 'p', 'f') THEN
+            EXECUTE format('ALTER TABLE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        END IF;
+    END LOOP;
+END
+$$;
+
+-- Verify the transfer before switching credentials; this must return no rows.
+SELECT n.nspname, c.relname
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relowner = 'imovel'::regrole
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema');
+```
+
+Then set `APP_DB_USER=imovel_app` and `APP_DB_PASSWORD=<the same value>` and recreate the app
+and scraper containers. Keep the password raw in `APP_DB_PASSWORD`: the entrypoint percent-encodes
+it only when building `DATABASE_URL`, so a value such as `p%40ss` stays literal in both places.
+Run the migration on a maintenance window: a restore or a schema change
+performed while the old role still owns objects will need the superuser. Dumps stay compatible
+because both roles use `--no-owner --no-privileges`, and the app role can still dump and restore
+its own database.

@@ -210,6 +210,11 @@ def _triage_values(triage: Triage | None) -> dict[str, Any]:
     }
 
 
+# Spreadsheet programs interpret these as the start of a formula; scraped titles and
+# descriptions are untrusted, so a leading apostrophe keeps the cell as text.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
 def _csv_cell(value: Any) -> str:
     if value is None:
         return ""
@@ -218,7 +223,10 @@ def _csv_cell(value: Any) -> str:
         return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     if isinstance(value, bool):
         return "sim" if value else "nao"
-    return str(value)
+    text = str(value)
+    if isinstance(value, str) and text.startswith(FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 def csv_from_rows(rows: list[dict[str, Any]]) -> str:

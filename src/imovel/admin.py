@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-import secrets
+import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -12,11 +12,13 @@ from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from sqladmin.filters import BooleanFilter
 from starlette.requests import Request
-from starlette.responses import StreamingResponse
+from starlette.responses import Response, StreamingResponse
 
+from .auth import LoginLimiter, login_keys, secret_matches
 from .config import Settings, get_settings
 from .export import csv_from_rows, json_from_rows, listing_row
 from .models import Criteria, Listing, Run, Source, Triage
+from .sessions import SessionEpoch, session_active
 
 DEFAULT_COLUMNS = ("id",)
 TZ = ZoneInfo(get_settings().tz)
@@ -58,28 +60,67 @@ def _fmt_int(model: object, attr: object) -> str:
 class AdminAuth(AuthenticationBackend):
     """Session cookie auth driven by ADMIN_USER / ADMIN_PASSWORD."""
 
-    def __init__(self, settings: Settings) -> None:
-        """Keep the settings used to validate the session cookie."""
-        super().__init__(secret_key=settings.admin_secret_key)
+    def __init__(
+        self, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
+    ) -> None:
+        """Keep the settings used to validate the session cookie and the shared throttle."""
+        super().__init__(
+            secret_key=settings.admin_secret_key,
+            session_cookie=settings.session_cookie,
+            max_age=settings.session_max_age_seconds,
+            same_site="lax",
+            https_only=settings.session_https_only,
+        )
         self.settings = settings
+        self.limiter = limiter
+        self.session_epoch = session_epoch
 
-    async def login(self, request: Request) -> bool:
+    async def login(self, request: Request) -> Response | bool:
         form = await request.form()
         username = str(form.get("username") or "")
         password = str(form.get("password") or "")
-        if secrets.compare_digest(username, self.settings.admin_user) and secrets.compare_digest(
-            password, self.settings.admin_password
-        ):
-            request.session.update({"authenticated": True})
+        keys = login_keys(request.client.host if request.client else None, username)
+        wait = max(self.limiter.locked_for(key) for key in keys)
+        if wait > 0:
+            return Response(
+                "Muitas tentativas de login. Tente novamente em instantes.",
+                status_code=429,
+                media_type="text/plain",
+            )
+        user_ok = secret_matches(username, self.settings.admin_user)
+        password_ok = secret_matches(password, self.settings.admin_password)
+        if user_ok and password_ok:
+            for key in keys:
+                self.limiter.reset(key)
+            now = time.time()
+            request.session.clear()
+            request.session.update(
+                {
+                    "authenticated": True,
+                    "epoch": self.session_epoch.current(),
+                    "issued_at": now,
+                    "last_seen": now,
+                }
+            )
             return True
+        for key in keys:
+            self.limiter.register_failure(key)
         return False
 
     async def logout(self, request: Request) -> bool:
+        self.session_epoch.rotate()
         request.session.clear()
         return True
 
     async def authenticate(self, request: Request) -> bool:
-        return bool(request.session.get("authenticated"))
+        # sqladmin has its own nested SessionMiddleware, so the outer middleware clearing a
+        # revoked cookie is not enough: apply the same epoch/idle/absolute rules here.
+        return session_active(
+            request.session,
+            self.session_epoch.current(),
+            self.settings.session_idle_seconds,
+            self.settings.session_max_age_seconds,
+        )
 
 
 class ListingAdmin(ModelView, model=Listing):
@@ -135,7 +176,10 @@ class ListingAdmin(ModelView, model=Listing):
         return StreamingResponse(
             io.BytesIO(body.encode("utf-8")),
             media_type=media,
-            headers={"Content-Disposition": f'attachment; filename="imoveis.{extension}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="imoveis.{extension}"',
+                "Cache-Control": "no-store",
+            },
         )
 
     column_export_list = [
@@ -242,11 +286,13 @@ class RunAdmin(ModelView, model=Run):
 MODEL_VIEWS = (ListingAdmin, TriageAdmin, SourceAdmin, CriteriaAdmin, RunAdmin)
 
 
-def build_admin(app, engine, settings: Settings) -> Admin:
+def build_admin(
+    app, engine, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
+) -> Admin:
     admin = Admin(
         app,
         engine=engine,
-        authentication_backend=AdminAuth(settings),
+        authentication_backend=AdminAuth(settings, limiter, session_epoch),
         title="Imovel Scrapper",
         base_url="/admin",
     )

@@ -34,10 +34,11 @@
       <h2>Também anunciado em</h2>
       <ul class="group">
         {% for other in group %}
+          {% set other_external = other.url|http_url %}
           <li>
             <span class="tag">{{ other.source_id }}</span>
             <span>R$ {{ other.price|brl }}</span>
-            <a href="{{ other.url }}" target="_blank" rel="noopener">abrir ↗</a>
+            {% if other_external != '#' %}<a href="{{ other_external }}" target="_blank" rel="noopener">abrir ↗</a>{% endif %}
           </li>
         {% endfor %}
       </ul>
@@ -67,8 +68,9 @@
   {% endif %}
 {% endif %}
 
-{% if not gone %}
-  <a id="detail-link" class="btn ghost detail-link" href="{{ listing.url }}" target="_blank" rel="noopener">
+{% set external = listing.url|http_url %}
+{% if not gone and external != '#' %}
+  <a id="detail-link" class="btn ghost detail-link" href="{{ external }}" target="_blank" rel="noopener">
     <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#external"></use></svg> Ver no site
   </a>
 {% endif %}

@@ -22,8 +22,13 @@ pip install -e ".[dev]"
 
 imovel seed          # tables + default criteria + starter sources
 imovel scrape        # collect
-imovel serve         # http://localhost:8000/admin  (admin / admin)
+ADMIN_PASSWORD=dev-only ADMIN_SECRET_KEY=dev-only-secret imovel serve --host 127.0.0.1
+# http://localhost:8000/admin — never use the placeholder credentials on a public bind.
 ```
+
+`imovel serve` refuses to bind a non-loopback address while `ADMIN_PASSWORD`/`ADMIN_SECRET_KEY`
+are still the shipped defaults (or empty). Set `ALLOW_INSECURE_DEFAULTS=true` only for a
+throwaway local instance.
 
 Without `DATABASE_URL` the default is `sqlite:///data/imovel.db`. If you already copied `.env`
 for the containers, override it for local runs — environment variables win over `.env`:
@@ -35,8 +40,12 @@ DATABASE_URL=sqlite:///data/imovel.db imovel scrape
 ## Quick start (containers)
 
 ```bash
-cp .env.example .env         # review ADMIN_PASSWORD and the price window
-docker compose up -d         # or: podman-compose up -d
+cp .env.example .env
+# Required: fill the three secrets in .env.
+openssl rand -hex 32          # -> POSTGRES_PASSWORD
+openssl rand -hex 32          # -> ADMIN_PASSWORD
+openssl rand -hex 32          # -> ADMIN_SECRET_KEY
+docker compose up -d          # or: podman-compose up -d
 docker compose logs -f scraper
 ```
 
@@ -46,7 +55,7 @@ Everything is configured through environment variables; see `.env.example`.
 ## Triage interface
 
 Mobile-first, served by the same FastAPI app on the same port. It shares the admin credentials
-and the `session` cookie, so one login covers both.
+and the session cookie (`__Host-session` under HTTPS), so one login covers both.
 
 | Route | Purpose |
 |---|---|

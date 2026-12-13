@@ -39,6 +39,7 @@ jobs:
             alembic==1.20.1 \
             brotli==1.2.1 \
             fastapi==0.165.0 \
+            httpcore==1.0.9 \
             httpx==0.28.1 \
             itsdangerous==2.2.0 \
             jinja2==3.1.6 \
@@ -65,3 +66,10 @@ jobs:
 
       - name: Run offline test suite
         run: pytest -q
+
+      - name: Audit Python dependencies
+        run: |
+          pip freeze | grep -v '^imovel-scrapper' > /tmp/runtime-reqs.txt
+          python -m venv /tmp/audit
+          /tmp/audit/bin/pip install --only-binary :all: "pip-audit==2.10.1"
+          /tmp/audit/bin/pip-audit -r /tmp/runtime-reqs.txt --progress-spinner off

@@ -25,10 +25,13 @@ services:
       POSTGRES_USER: "${POSTGRES_USER:-imovel}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       POSTGRES_DB: "${POSTGRES_DB:-imovel}"
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
     volumes:
       - imovel_pgdata:/var/lib/postgresql/data
+      - ./scripts/postgres-init.sh:/docker-entrypoint-initdb.d/10-imovel-app-role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-imovel} -d ${POSTGRES_DB:-imovel}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-imovel} -d ${POSTGRES_DB:-imovel}"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -46,10 +49,16 @@ services:
       DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-10}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
       ADMIN_SECRET_KEY: "${ADMIN_SECRET_KEY:?Set ADMIN_SECRET_KEY}"
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
+      POSTGRES_DB: "${POSTGRES_DB:-imovel}"
+      DB_HOST: "${DB_HOST:-db}"
+      DB_PORT: "${DB_PORT:-5432}"
       CRITERIA_MIN_PRICE: "${CRITERIA_MIN_PRICE:-100000}"
       CRITERIA_MAX_PRICE: "${CRITERIA_MAX_PRICE:-600000}"
       RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-3.0}"
       MAX_PAGES_PER_SOURCE: "${MAX_PAGES_PER_SOURCE:-90}"
+      MAX_RESPONSE_BYTES: "${MAX_RESPONSE_BYTES:-10485760}"
       TZ: "${TZ:-America/Sao_Paulo}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       STATE_DIR: /app/data
@@ -64,8 +73,12 @@ services:
       IMAGES_NEGATIVE_TTL_SECONDS: "${IMAGES_NEGATIVE_TTL_SECONDS:-86400}"
       IMAGES_TIMEOUT: "${IMAGES_TIMEOUT:-10.0}"
       SESSION_HTTPS_ONLY: "${SESSION_HTTPS_ONLY:-true}"
+      SESSION_MAX_AGE_SECONDS: "${SESSION_MAX_AGE_SECONDS:-604800}"
+      SESSION_IDLE_SECONDS: "${SESSION_IDLE_SECONDS:-43200}"
       ALLOWED_HOSTS: "${APP_DOMAIN:?Set APP_DOMAIN}"
-      FORWARDED_ALLOW_IPS: "*"
+      # * trusts any peer's X-Forwarded-For. The app is not published outside the Docker
+      # network, but prefer the Traefik network CIDR here when it is known.
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
     volumes:
       - imovel_state:/app/data:U
     depends_on:
@@ -102,12 +115,19 @@ services:
     mem_limit: 1536m
     environment:
       DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-imovel}"
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
+      POSTGRES_DB: "${POSTGRES_DB:-imovel}"
+      DB_HOST: "${DB_HOST:-db}"
+      DB_PORT: "${DB_PORT:-5432}"
       CRITERIA_MIN_PRICE: "${CRITERIA_MIN_PRICE:-100000}"
       CRITERIA_MAX_PRICE: "${CRITERIA_MAX_PRICE:-600000}"
       RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-3.0}"
       MAX_PAGES_PER_SOURCE: "${MAX_PAGES_PER_SOURCE:-90}"
+      MAX_RESPONSE_BYTES: "${MAX_RESPONSE_BYTES:-10485760}"
       SCRAPE_INTERVAL_SECONDS: "${SCRAPE_INTERVAL_SECONDS:-21600}"
       BROWSER_SETTLE_MS: "${BROWSER_SETTLE_MS:-1500}"
+      BROWSER_NO_SANDBOX: "${BROWSER_NO_SANDBOX:-false}"
       TZ: "${TZ:-America/Sao_Paulo}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       STATE_DIR: /app/data

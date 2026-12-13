@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -17,6 +18,9 @@ from .config import Settings
 from .db import session_scope
 from .http import HttpClient, HttpError
 from .models import Listing, Source, utcnow
+from .netguard import OutboundURLRejected, validate_outbound_url
+
+logger = logging.getLogger(__name__)
 
 DEAD_STATUS = {404, 410}
 PLAIN_HTTP_TYPES = {"json_ld", "imoview_api", "kenlo_api", "generic_html"}
@@ -40,12 +44,27 @@ def link_is_fresh(listing, ttl: timedelta = DEFAULT_TTL) -> bool:
 
 
 def probe_status(url: str, settings: Settings, client=None) -> int | None:
-    """Return the HTTP status for ``url``; ``None`` when the transport itself failed."""
+    """Return the HTTP status for ``url``; ``None`` when the transport itself failed.
+
+    Listing URLs come from scraped markup, so they are treated as untrusted: private,
+    loopback and reserved addresses are never contacted (SSRF guard).
+    """
+    try:
+        validate_outbound_url(url)
+    except OutboundURLRejected:
+        # Do not log the URL: listing URLs are untrusted and may carry credentials/tokens.
+        logger.info("skipping link check for a non-public URL")
+        return None
+
     own_client = client is None
     if client is None:
-        client = HttpClient(settings)
+        # Re-check redirects too: a public URL may redirect to loopback/private space.
+        client = HttpClient(settings, validate_outbound=True)
 
     try:
+        status_fn = getattr(client, "status", None)
+        if status_fn is not None:
+            return status_fn(url)
         return client.get(url).status_code
     except HttpError as exc:
         return exc.status
@@ -111,7 +130,8 @@ def check_links(
     targets = _targets(settings, limit, source_id)
     result = LinkCheckResult()
     own_client = client is None
-    client = client or HttpClient(settings)
+    # Reuse one keep-alive pool, but keep the SSRF guard on every redirect hop.
+    client = client or HttpClient(settings, validate_outbound=True)
     statuses: list[tuple[int, int | None]] = []
 
     try:

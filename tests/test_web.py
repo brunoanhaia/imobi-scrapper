@@ -122,6 +122,21 @@ def _login(client: TestClient) -> None:
         "/login", data={"username": "admin", "password": "secret"}, follow_redirects=False  # nosec B105
     )
     assert response.status_code == 303
+    # The triage UI writes the session CSRF token into the base template; HTMX sends it as a
+    # header, so do the same for the plain TestClient requests that follow. The detail page is
+    # used because it renders the base without warming the filter-options cache.
+    page = client.get("/imovel/1")
+    match = re.search(r'name="csrf-token" content="([^"]+)"', page.text)
+    if match is not None:
+        client.headers["X-CSRF-Token"] = match.group(1)
+
+
+def _admin_csrf(client: TestClient) -> None:
+    """Fetch the admin login page, which sets the double-submit cookie and meta token."""
+    response = client.get("/admin/login")
+    match = re.search(r'name="admin-csrf-token" content="([^"]+)"', response.text)
+    assert match is not None
+    client.headers["X-CSRF-Token"] = match.group(1)
 
 
 def test_requires_login(client):
@@ -974,3 +989,490 @@ def test_allowed_hosts_rejects_unknown_domains(settings):
     with TestClient(app) as client:
         assert client.get("/login", headers={"host": "imoveis.example.com"}).status_code == 200
         assert client.get("/login", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_triage_requires_a_csrf_token(client):
+    """A logged-in write without the session token is rejected."""
+    client.post(
+        "/login", data={"username": "admin", "password": "secret"}, follow_redirects=False  # nosec B105
+    )
+    response = client.post("/triagem/1", data={"decision": "yes"})
+    assert response.status_code == 400
+
+
+def test_triage_accepts_the_form_field_token(client):
+    """Plain HTML forms (deck/bulk) send the token as a hidden field."""
+    _login(client)
+    token = client.headers.pop("X-CSRF-Token")
+    response = client.post("/triagem/1", data={"decision": "yes", "csrf": token})
+    assert response.status_code == 200
+
+
+def test_triage_rejects_a_wrong_csrf_token(client):
+    _login(client)
+    client.headers["X-CSRF-Token"] = "wrong"
+    assert client.post("/triagem/1", data={"decision": "yes"}).status_code == 400
+
+
+def test_login_rejects_non_ascii_credentials_without_crashing(client):
+    response = client.post(
+        "/login",
+        data={"username": "usuário", "password": "x"},  # nosec B105 - test only
+    )
+    assert response.status_code == 401
+
+
+def test_admin_login_uses_the_shared_limiter(client):
+    _admin_csrf(client)
+    for _ in range(5):
+        response = client.post(
+            "/admin/login",
+            data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+        )
+        assert response.status_code == 400
+    assert (
+        client.post(
+            "/admin/login",
+            data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+        ).status_code
+        == 429
+    )
+
+
+def test_baseline_security_headers_are_sent(client):
+    response = client.get("/login")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+def test_security_headers_skip_the_admin_csp_but_keep_the_rest(client):
+    response = client.get("/admin/login")
+    assert "content-security-policy" not in response.headers
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_detail_uses_a_safe_back_link(client):
+    _login(client)
+    body = client.get("/imovel/1").text
+    assert "javascript:" not in body
+    assert "data-back-link" in body
+
+
+def test_invalid_page_number_is_tolerated(client):
+    _login(client)
+    assert client.get("/novos?page=abc").status_code == 200
+
+
+def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
+    _login(client)
+    response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert response.headers["cache-control"].startswith("private")
+
+    assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 0}).status_code == 422
+    assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 99999}).status_code == 422
+
+
+def test_restore_rejects_a_non_ascii_password_without_crashing(client):
+    _login(client)
+    token = _csrf(client)
+    response = client.post(
+        "/backup/restore",
+        data={"csrf": token, "password": "senhã", "confirmation": "RESTAURAR"},  # nosec B105
+        files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
+    )
+    assert response.status_code == 400
+    assert "Senha do admin" in response.text
+
+
+def test_cross_site_origin_is_rejected(client):
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "https://evil.example"},
+    )
+    assert response.status_code == 403
+
+
+def test_cross_site_fetch_metadata_is_rejected(client):
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"sec-fetch-site": "cross-site"},
+    )
+    assert response.status_code == 403
+
+
+def test_same_origin_post_is_allowed(client):
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "http://testserver"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+
+def test_safe_next_rejects_tricky_targets():
+    from imovel.web import _safe_next
+
+    assert _safe_next("/novos") == "/novos"
+    assert _safe_next("/novos?preco_min=100") == "/novos?preco_min=100"
+    bad_targets = (
+        "",
+        "//evil.example",
+        "/\\evil.example",
+        "https://evil.example",
+        "javascript:alert(1)",
+        "/\nX",
+    )
+    for bad in bad_targets:
+        assert _safe_next(bad) == ""
+
+
+def test_exports_are_not_stored_by_shared_caches(client):
+    _login(client)
+    response = client.get("/export.csv")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get("/export.json").headers["cache-control"] == "no-store"
+
+
+def test_openapi_is_disabled_for_a_public_host(settings):
+    public = settings.model_copy(
+        update={
+            "allowed_hosts": "imoveis.example.com",
+            "admin_password": "synthetic-password",  # nosec B105 - test fixture
+            "admin_secret_key": "synthetic-secret-key",  # nosec B105 - test fixture
+        }
+    )
+    app = create_app(public)
+    with TestClient(app) as local_client:
+        response = local_client.get(
+            "/openapi.json", headers={"host": "imoveis.example.com"}
+        )
+    assert response.status_code == 404
+
+
+def test_https_sessions_use_the_host_cookie_prefix(settings):
+    secure = settings.model_copy(update={"session_https_only": True})
+    app = create_app(secure)
+    with TestClient(app, base_url="https://testserver") as secure_client:
+        response = secure_client.post(
+            "/login",
+            data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+            follow_redirects=False,
+        )
+    cookies = response.headers.get_list("set-cookie")
+    assert any(cookie.startswith("__Host-session=") for cookie in cookies)
+    assert all("secure" in cookie.lower() for cookie in cookies)
+
+
+def test_unsafe_listing_urls_are_never_rendered_as_links(client, settings):
+    """A legacy/admin-entered javascript: URL must not become a clickable same-origin script."""
+    with session_scope(settings) as session:
+        row = Listing(
+            source_id="agency",
+            external_id="unsafe-url",
+            url="javascript:alert(1)",
+            title="Unsafe",
+            price=Decimal("300000"),
+            is_active=True,
+            photos=[],
+        )
+        session.add(row)
+        session.flush()
+        listing_id = row.id
+
+    _login(client)
+    detail = client.get(f"/imovel/{listing_id}").text
+    deck = client.get("/deck").text
+
+    assert "javascript:" not in detail
+    assert 'id="detail-link"' not in detail
+    assert "Ver no site" not in detail
+    assert "javascript:" not in deck
+    assert 'data-external="#"' in deck
+
+
+def test_htmx_mode_is_html_escaped(client):
+    _login(client)
+    response = client.post(
+        "/triagem/1",
+        data={"decision": "yes", "mode": '"><script>alert(1)</script>'},
+    )
+    assert response.status_code == 200
+    assert "<script>" not in response.text
+
+
+def test_a_cookie_signed_with_another_key_is_rejected(client):
+    import json
+    from base64 import b64encode
+
+    from itsdangerous import TimestampSigner
+
+    data = b64encode(json.dumps({"authenticated": True}).encode())
+    forged = TimestampSigner("change-me-too").sign(data).decode()
+    response = client.get(
+        "/novos", headers={"cookie": f"session={forged}"}, follow_redirects=False
+    )
+    assert response.status_code == 307
+
+
+def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
+    secure = settings.model_copy(update={"session_https_only": True})
+    app = create_app(secure)
+    with TestClient(app, base_url="https://testserver") as secure_client:
+        _admin_csrf(secure_client)
+        response = secure_client.post(
+            "/admin/login",
+            data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+            follow_redirects=False,
+        )
+        assert response.status_code == 302
+        assert secure_client.get("/admin/").status_code == 200
+        assert secure_client.get("/novos").status_code == 200
+
+
+def test_null_origin_from_a_same_origin_form_is_allowed(client):
+    """Chromium sends Origin: null with some referrer policies; Fetch Metadata disambiguates."""
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "null", "sec-fetch-site": "same-origin"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+
+def test_null_origin_without_fetch_metadata_is_rejected(client):
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "null"},
+    )
+    assert response.status_code == 403
+
+
+def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
+    import imovel.web as web
+
+    monkeypatch.setattr(web, "MAX_BULK", 1)
+    _login(client)
+    response = client.post(
+        "/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"}
+    )
+    assert response.status_code == 400
+    assert "refine os filtros" in response.text
+
+
+def test_oversized_form_is_rejected(client):
+    response = client.post(
+        "/login",
+        content=b"x" * (128 * 1024 + 1),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413
+
+
+def test_admin_login_requires_a_csrf_token(client):
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+    )
+    assert response.status_code == 403
+
+
+def test_admin_login_rejects_a_wrong_csrf_token(client):
+    _admin_csrf(client)
+    client.headers["X-CSRF-Token"] = "wrong"
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+    )
+    assert response.status_code == 403
+
+
+def test_admin_page_injects_the_csrf_token(client):
+    response = client.get("/admin/login")
+    assert 'name="admin-csrf-token"' in response.text
+    assert "admin-csrf-token" in response.text
+    assert any("admin_csrf=" in cookie for cookie in response.headers.get_list("set-cookie"))
+
+
+def test_oversized_chunked_form_is_rejected(client):
+    def chunks():
+        for _ in range(130):
+            yield b"x" * 1024
+
+    response = client.post(
+        "/login",
+        content=chunks(),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413
+
+
+def _forged_session(value: dict) -> str:
+    import json
+    from base64 import b64encode
+
+    from itsdangerous import TimestampSigner
+
+    data = b64encode(json.dumps(value).encode())
+    return TimestampSigner("insecure-development-key").sign(data).decode()
+
+
+def test_logout_invalidates_a_copied_cookie(client):
+    """Rotating the epoch on logout revokes signed cookies held by another client."""
+    _login(client)
+    old_epoch = client.app.state.session_epoch.current()
+    client.post("/logout", follow_redirects=False)
+
+    client.headers["cookie"] = (
+        "session="
+        + _forged_session(
+            {
+                "authenticated": True,
+                "epoch": old_epoch,
+                "last_seen": __import__("time").time(),
+            }
+        )
+    )
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_an_idle_session_is_rejected(client):
+    epoch = client.app.state.session_epoch.current()
+    client.headers["cookie"] = (
+        "session="
+        + _forged_session(
+            {
+                "authenticated": True,
+                "epoch": epoch,
+                "last_seen": __import__("time").time() - 13 * 3600,
+            }
+        )
+    )
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_admin_logout_requires_the_csrf_token(client):
+    _admin_csrf(client)
+    token = client.cookies.get("admin_csrf")
+    assert token
+
+    assert client.get("/admin/logout", follow_redirects=False).status_code == 403
+    response = client.get(f"/admin/logout?csrf={token}", follow_redirects=False)
+    assert response.status_code == 302
+
+
+def test_admin_rejects_a_copied_cookie_after_logout(client):
+    """The nested sqladmin session middleware must not resurrect a revoked cookie."""
+    _admin_csrf(client)
+    login = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        follow_redirects=False,
+    )
+    assert login.status_code == 302
+    copied = client.cookies.get("session")
+    assert copied
+
+    token = client.cookies.get("admin_csrf")
+    assert client.get(f"/admin/logout?csrf={token}", follow_redirects=False).status_code == 302
+
+    client.headers["cookie"] = f"session={copied}"
+    response = client.get("/admin/", follow_redirects=False)
+    assert response.status_code == 302
+
+
+def test_a_session_past_the_absolute_lifetime_is_rejected(client):
+    epoch = client.app.state.session_epoch.current()
+    now = __import__("time").time()
+    client.headers["cookie"] = (
+        "session="
+        + _forged_session(
+            {
+                "authenticated": True,
+                "epoch": epoch,
+                "issued_at": now - 8 * 24 * 3600,
+                "last_seen": now,
+            }
+        )
+    )
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_a_legacy_cookie_without_an_epoch_is_rejected(client):
+    client.headers["cookie"] = "session=" + _forged_session({"authenticated": True})
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_admin_login_failure_injects_the_csrf_token(client):
+    _admin_csrf(client)
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+    )
+    assert response.status_code == 400
+    assert 'name="admin-csrf-token"' in response.text
+
+
+def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
+    _admin_csrf(client)
+    client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        follow_redirects=False,
+    )
+    token = client.cookies.get("admin_csrf")
+    assert token
+    client.headers.pop("X-CSRF-Token", None)
+
+    rejected = client.post(
+        "/admin/listing/create",
+        files={"file": ("note.txt", b"x", "text/plain")},
+    )
+    assert rejected.status_code == 403
+
+    accepted = client.post(
+        f"/admin/listing/create?csrf={token}",
+        files={"file": ("note.txt", b"x", "text/plain")},
+    )
+    assert accepted.status_code != 403
+
+
+def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
+    _login(client)
+    copied = client.cookies.get("session")
+    assert copied
+    client.post("/logout", follow_redirects=False)
+
+    client.headers["cookie"] = f"session={copied}"
+    response = client.get(
+        "/img",
+        params={"u": "http://insecure.example.com/a.jpg"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 403
+
+
+def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
+    import imovel.web as web
+
+    monkeypatch.setattr(web, "MAX_BULK", 1)
+    _login(client)
+    response = client.post(
+        "/triagem/lote/preview", data={"decision": "no", "next": "/novos"}
+    )
+    assert response.status_code == 200
+    assert "refine os filtros" in response.text
+    assert 'action="/triagem/lote/aplicar"' not in response.text

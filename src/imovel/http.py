@@ -8,7 +8,9 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import Settings
+from .netguard import PinnedTransport, guarded_event_hooks
 
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
 BACKOFF_CAP_SECONDS = 15.0
@@ -49,17 +51,32 @@ class HttpClient:
     # failures with exponential backoff and does not retry WAF blocks (403/412/451), because
     # they only get worse.
 
-    def __init__(self, settings: Settings) -> None:
-        """Build the underlying client, the throttle and the counters."""
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        validate_outbound: bool = False,
+    ) -> None:
+        """Build the underlying client, the throttle and the counters.
+
+        ``validate_outbound`` installs the SSRF guard on every request and redirect. It is
+        enabled for listing-driven fetches; scrapers keep using admin-configured hosts.
+        """
         self.settings = settings
+        client_transport = transport
+        if client_transport is None and validate_outbound:
+            client_transport = PinnedTransport()
         self._client = httpx.Client(
             headers={
                 "User-Agent": settings.user_agent,
                 "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
                 "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.6",
             },
-            follow_redirects=True,
+            follow_redirects=False,
             timeout=settings.request_timeout,
+            transport=client_transport,
+            event_hooks=guarded_event_hooks() if validate_outbound else None,
         )
         self._throttle_client = Throttle(settings.rate_limit_seconds)
         self.requests = 0
@@ -79,34 +96,71 @@ class HttpClient:
     def _throttle(self, url: str) -> None:
         self._throttle_client.wait(url)
 
+    def _read_response(
+        self, response: httpx.Response, method: str, url: str
+    ) -> httpx.Response:
+        """Buffer a response only up to the configured cap and rebuild it."""
+        max_bytes = int(getattr(self.settings, "max_response_bytes", 10 * 1024 * 1024))
+        try:
+            body = read_bounded(response, max_bytes)
+        except BodyLimitExceeded:
+            self.failed += 1
+            raise HttpError(
+                f"{method} {url} exceeded {max_bytes} bytes",
+                status=response.status_code,
+            ) from None
+        headers = [
+            (key, value)
+            for key, value in response.headers.raw
+            if key.lower() not in {b"content-encoding", b"content-length", b"transfer-encoding"}
+        ]
+        return httpx.Response(
+            response.status_code,
+            headers=headers,
+            content=body,
+            request=response.request,
+        )
+
     def _request(self, method: str, url: str, **kwargs: object) -> httpx.Response:
         last_error: Exception | None = None
         for attempt in range(1, self.settings.max_retries + 1):
             self._throttle(url)
             self.requests += 1
             try:
-                response = self._client.request(method, url, **kwargs)
+                with stream_with_redirects(self._client, method, url, **kwargs) as response:
+                    if response.status_code in RETRY_STATUS:
+                        last_error = HttpError(
+                            f"{method} {url} -> HTTP {response.status_code}"
+                        )
+                    elif response.status_code >= 400:
+                        # Fatal for this request: WAF block, missing page, bad payload.
+                        self.failed += 1
+                        raise HttpError(
+                            f"{method} {url} -> HTTP {response.status_code}",
+                            status=response.status_code,
+                        )
+                    else:
+                        return self._read_response(response, method, url)
             except httpx.HTTPError as exc:
                 last_error = exc
-                time.sleep(min(2.0 ** attempt, BACKOFF_CAP_SECONDS))
-                continue
-
-            if response.status_code in RETRY_STATUS:
-                last_error = HttpError(f"{method} {url} -> HTTP {response.status_code}")
-                time.sleep(min(2.0 ** attempt, BACKOFF_CAP_SECONDS))
-                continue
-
-            if response.status_code >= 400:
-                # Fatal for this request: WAF block, missing page, bad payload.
-                self.failed += 1
-                raise HttpError(
-                    f"{method} {url} -> HTTP {response.status_code}", status=response.status_code
-                )
-
-            return response
+            time.sleep(min(2.0 ** attempt, BACKOFF_CAP_SECONDS))
 
         self.failed += 1
         raise HttpError(f"{method} {url} failed after {self.settings.max_retries} attempts") from last_error
+
+    def status(self, url: str) -> int:
+        """Return the final status without downloading the body (link checks)."""
+        self._throttle(url)
+        self.requests += 1
+        try:
+            with stream_with_redirects(self._client, "GET", url) as response:
+                status = response.status_code
+        except httpx.HTTPError as exc:
+            self.failed += 1
+            raise HttpError(f"GET {url} failed: {exc}") from exc
+        if status >= 400:
+            self.failed += 1
+        return status
 
     def get(self, url: str, **kwargs: object) -> httpx.Response:
         return self._request("GET", url, **kwargs)

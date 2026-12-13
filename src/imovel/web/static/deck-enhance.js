@@ -171,6 +171,8 @@
     }
     var card = activeCard();
     if (!card?.dataset.external) return;
+    // Only absolute http(s) targets; a javascript: URL would inherit this origin.
+    if (!/^https?:\/\//i.test(card.dataset.external)) return;
     event.preventDefault();
     window.open(card.dataset.external, '_blank', 'noopener');
   }
