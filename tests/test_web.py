@@ -1179,3 +1179,23 @@ def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
         assert response.status_code == 302
         assert secure_client.get("/admin/").status_code == 200
         assert secure_client.get("/novos").status_code == 200
+
+
+def test_null_origin_from_a_same_origin_form_is_allowed(client):
+    """Chromium sends Origin: null with some referrer policies; Fetch Metadata disambiguates."""
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "null", "sec-fetch-site": "same-origin"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+
+def test_null_origin_without_fetch_metadata_is_rejected(client):
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "null"},
+    )
+    assert response.status_code == 403

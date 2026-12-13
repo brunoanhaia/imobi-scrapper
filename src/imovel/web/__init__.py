@@ -755,7 +755,7 @@ def image(
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
@@ -812,16 +812,23 @@ def build_web(
             )
         return await call_next(request)
 
+    allowed_origins = {host.lower() for host in settings.allowed_host_list}
+
     @app.middleware("http")
     async def csrf_origin_guard(request: Request, call_next):
         """Reject cross-site writes even where no per-form token exists (sqladmin)."""
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            site = request.headers.get("sec-fetch-site", "").lower()
             origin = request.headers.get("origin")
-            if origin and urlsplit(origin).netloc.lower() != request.headers.get(
-                "host", ""
-            ).lower():
+            if site == "cross-site":
                 return HTMLResponse("Origem inválida", status_code=403)
-            if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            if origin and origin != "null":
+                host = request.headers.get("host", "").lower()
+                if urlsplit(origin).netloc.lower() not in {host, *allowed_origins}:
+                    return HTMLResponse("Origem inválida", status_code=403)
+            elif origin == "null" and site not in {"same-origin", "none"}:
+                # A sandboxed frame (or a form page with a no-referrer policy) can report a
+                # null origin; Fetch Metadata still tells same-origin submissions apart.
                 return HTMLResponse("Origem inválida", status_code=403)
         return await call_next(request)
 

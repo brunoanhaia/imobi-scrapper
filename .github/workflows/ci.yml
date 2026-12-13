@@ -60,13 +60,13 @@ jobs:
           pip install --only-binary :all: --no-deps /tmp/wheels/imovel_scrapper-*.whl
           rm -rf /tmp/wheels build src/*.egg-info
 
-      - name: Audit Python dependencies
-        run: |
-          pip install --only-binary :all: "pip-audit==2.10.1"
-          pip-audit --local --progress-spinner off
-
       - name: Run Ruff lint
         run: ruff check .
 
       - name: Run offline test suite
         run: pytest -q
+
+      - name: Audit Python dependencies
+        run: |
+          pip install --only-binary :all: "pip-audit==2.10.1"
+          pip-audit --local --progress-spinner off
