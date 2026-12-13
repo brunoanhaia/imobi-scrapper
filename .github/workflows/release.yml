@@ -9,7 +9,7 @@ on:
       tag_latest:
         description: "Also tag the built image as :latest on manual runs"
         type: boolean
-        default: true
+        default: false
 
 permissions: {}
 
@@ -39,9 +39,13 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  quality:
+    name: Quality gate
+    uses: ./.github/workflows/ci.yml
+
   build-and-push:
     name: Build, Scan & Push to GHCR
-    needs: release
+    needs: [release, quality]
     if: needs.release.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:

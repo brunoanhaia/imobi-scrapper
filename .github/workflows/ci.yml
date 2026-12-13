@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   push:
     branches:
       - main
@@ -74,3 +75,66 @@ jobs:
           python -m venv /tmp/audit
           /tmp/audit/bin/pip install --only-binary :all: "pip-audit==2.10.1"
           /tmp/audit/bin/pip-audit -r /tmp/runtime-reqs.txt --progress-spinner off
+
+  postgres:
+    name: PostgreSQL migrations
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: imovel
+          POSTGRES_PASSWORD: imovel
+          POSTGRES_DB: imovel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U imovel -d imovel_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://imovel:imovel@localhost:5432/imovel_test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --only-binary :all: --upgrade "pip==26.3"
+          pip install --only-binary :all: \
+            alembic==1.20.1 brotli==1.2.1 cryptography==51.0.1 fastapi==0.168.0 \
+            httpcore2==2.18.1 httpx2==2.18.1 itsdangerous==2.2.0 jinja2==3.1.6 \
+            playwright==1.65.3 "psycopg[binary]==3.3.10" pydantic-settings==2.16.4 \
+            pydantic==2.14.4 python-multipart==0.0.34 selectolax==1.0.2 \
+            sqladmin==0.33.0 "sqlalchemy[asyncio]==2.1.9" tenacity==9.2.1 \
+            typer==0.29.2 "uvicorn[standard]==0.54.0" "setuptools==84.2.1"
+          pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels .
+          pip install --only-binary :all: --no-deps /tmp/wheels/imovel_scrapper-*.whl
+
+      - name: Run migrations up, down and up again
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+          imovel seed
+          python - <<'PY'
+          from imovel.config import get_settings
+          from imovel.db import session_scope
+          from imovel.models import Listing, Source
+
+          settings = get_settings()
+          with session_scope(settings) as session:
+              assert session.query(Source).count() > 0
+              session.add(Listing(source_id="chavesnamao", external_id="pg-smoke", url="https://example.com/1"))
+          PY
