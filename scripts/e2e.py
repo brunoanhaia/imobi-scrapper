@@ -14,6 +14,7 @@ from pathlib import Path
 
 import psycopg
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -124,7 +125,10 @@ def main() -> None:
         raise SystemExit(f"refusing to run against {settings.database_url}")
 
     _seed(settings)
-    print(f"e2e sandbox ready: {settings.database_url}")
+    print(
+        "e2e sandbox ready: "
+        f"{make_url(settings.database_url).render_as_string(hide_password=True)}"
+    )
 
     import uvicorn
 

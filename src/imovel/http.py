@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import httpx
 
 from .config import Settings
+from .netguard import guarded_event_hooks
 
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
 BACKOFF_CAP_SECONDS = 15.0
@@ -49,8 +50,18 @@ class HttpClient:
     # failures with exponential backoff and does not retry WAF blocks (403/412/451), because
     # they only get worse.
 
-    def __init__(self, settings: Settings) -> None:
-        """Build the underlying client, the throttle and the counters."""
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        validate_outbound: bool = False,
+    ) -> None:
+        """Build the underlying client, the throttle and the counters.
+
+        ``validate_outbound`` installs the SSRF guard on every request and redirect. It is
+        enabled for listing-driven fetches; scrapers keep using admin-configured hosts.
+        """
         self.settings = settings
         self._client = httpx.Client(
             headers={
@@ -60,6 +71,8 @@ class HttpClient:
             },
             follow_redirects=True,
             timeout=settings.request_timeout,
+            transport=transport,
+            event_hooks=guarded_event_hooks() if validate_outbound else None,
         )
         self._throttle_client = Throttle(settings.rate_limit_seconds)
         self.requests = 0

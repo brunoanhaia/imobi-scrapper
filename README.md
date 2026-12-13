@@ -55,7 +55,7 @@ Everything is configured through environment variables; see `.env.example`.
 ## Triage interface
 
 Mobile-first, served by the same FastAPI app on the same port. It shares the admin credentials
-and the `session` cookie, so one login covers both.
+and the session cookie (`__Host-session` under HTTPS), so one login covers both.
 
 | Route | Purpose |
 |---|---|

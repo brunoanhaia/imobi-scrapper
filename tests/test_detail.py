@@ -143,21 +143,33 @@ def test_malformed_html_does_not_raise():
 def test_fetch_detail_returns_extracted_detail(monkeypatch, settings, detail_html):
     calls = {}
 
-    def fake_get(url, **kwargs):
+    def fake_get(url, _settings):
         calls["url"] = url
-        calls["kwargs"] = kwargs
         return SimpleNamespace(status_code=200, text=detail_html)
 
-    monkeypatch.setattr(detail.httpx, "get", fake_get)
+    monkeypatch.setattr(detail, "_one_shot_get", fake_get)
 
     result = fetch_detail(DETAIL_URL, settings)
 
     assert result.title == "Casa com 3 quartos no Jardim Claret"
     assert calls["url"] == DETAIL_URL
-    assert calls["kwargs"]["headers"]["User-Agent"] == settings.user_agent
-    assert calls["kwargs"]["headers"]["Accept-Language"] == "pt-BR,pt;q=0.9"
-    assert calls["kwargs"]["follow_redirects"] is True
-    assert calls["kwargs"]["timeout"] == settings.request_timeout
+
+
+def test_one_shot_get_sends_the_expected_headers(settings):
+    seen = {}
+
+    def handler(request):
+        seen["user_agent"] = request.headers["User-Agent"]
+        seen["language"] = request.headers["Accept-Language"]
+        return httpx.Response(200, text="ok")
+
+    response = detail._one_shot_get(
+        DETAIL_URL, settings, transport=httpx.MockTransport(handler)
+    )
+
+    assert response.text == "ok"
+    assert seen["user_agent"] == settings.user_agent
+    assert seen["language"] == "pt-BR,pt;q=0.9"
 
 
 def test_fetch_detail_reuses_the_provided_client(settings, detail_html):
@@ -179,9 +191,9 @@ def test_fetch_detail_reuses_the_provided_client(settings, detail_html):
 
 def test_fetch_detail_raises_on_http_error(monkeypatch, settings):
     monkeypatch.setattr(
-        detail.httpx,
-        "get",
-        lambda url, **kwargs: SimpleNamespace(status_code=404, text="not found"),
+        detail,
+        "_one_shot_get",
+        lambda url, _settings: SimpleNamespace(status_code=404, text="not found"),
     )
 
     with pytest.raises(DetailFetchError, match="HTTP 404 for"):

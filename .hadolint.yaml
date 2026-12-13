@@ -1,3 +1,5 @@
 # The base image moves; pinning distro packages would break on every bump.
 ignored:
   - DL3008
+  # Rebuilds apply Debian security updates; reproducibility is handled by the pinned base tag.
+  - DL3005

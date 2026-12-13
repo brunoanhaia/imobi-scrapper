@@ -92,6 +92,11 @@ class Settings(BaseSettings):
         return [*hosts, "localhost", "127.0.0.1"] if hosts else []
 
     @property
+    def session_cookie(self) -> str:
+        """Use the ``__Host-`` prefix on HTTPS so sibling subdomains cannot set the cookie."""
+        return "__Host-session" if self.session_https_only else "session"
+
+    @property
     def has_empty_secrets(self) -> bool:
         """True when a secret was left blank (an empty password or signing key is unusable)."""
         return not self.admin_password or not self.admin_secret_key

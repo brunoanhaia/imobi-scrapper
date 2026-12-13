@@ -47,3 +47,10 @@ def test_empty_secrets_are_rejected_as_insecure():
     settings = Settings(_env_file=None, admin_password="", admin_secret_key="")
     assert settings.has_empty_secrets is True
     assert settings.uses_insecure_defaults is True
+
+
+def test_session_cookie_uses_the_host_prefix_only_on_https():
+    plain = Settings(_env_file=None)
+    secure = Settings(_env_file=None, session_https_only=True)
+    assert plain.session_cookie == "session"
+    assert secure.session_cookie == "__Host-session"

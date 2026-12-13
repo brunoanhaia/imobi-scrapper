@@ -58,7 +58,8 @@ def probe_status(url: str, settings: Settings, client=None) -> int | None:
 
     own_client = client is None
     if client is None:
-        client = HttpClient(settings)
+        # Re-check redirects too: a public URL may redirect to loopback/private space.
+        client = HttpClient(settings, validate_outbound=True)
 
     try:
         return client.get(url).status_code

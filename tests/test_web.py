@@ -992,9 +992,11 @@ def test_baseline_security_headers_are_sent(client):
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
 
 
-def test_security_headers_skip_the_admin(client):
+def test_security_headers_skip_the_admin_csp_but_keep_the_rest(client):
     response = client.get("/admin/login")
     assert "content-security-policy" not in response.headers
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
 
 
 def test_detail_uses_a_safe_back_link(client):
@@ -1014,6 +1016,7 @@ def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert response.headers["cache-control"].startswith("private")
 
     assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 0}).status_code == 422
     assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 99999}).status_code == 422
@@ -1029,3 +1032,150 @@ def test_restore_rejects_a_non_ascii_password_without_crashing(client):
     )
     assert response.status_code == 400
     assert "Senha do admin" in response.text
+
+
+def test_cross_site_origin_is_rejected(client):
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "https://evil.example"},
+    )
+    assert response.status_code == 403
+
+
+def test_cross_site_fetch_metadata_is_rejected(client):
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"sec-fetch-site": "cross-site"},
+    )
+    assert response.status_code == 403
+
+
+def test_same_origin_post_is_allowed(client):
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        headers={"origin": "http://testserver"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+
+def test_safe_next_rejects_tricky_targets():
+    from imovel.web import _safe_next
+
+    assert _safe_next("/novos") == "/novos"
+    assert _safe_next("/novos?preco_min=100") == "/novos?preco_min=100"
+    bad_targets = (
+        "",
+        "//evil.example",
+        "/\\evil.example",
+        "https://evil.example",
+        "javascript:alert(1)",
+        "/\nX",
+    )
+    for bad in bad_targets:
+        assert _safe_next(bad) == ""
+
+
+def test_exports_are_not_stored_by_shared_caches(client):
+    _login(client)
+    response = client.get("/export.csv")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert client.get("/export.json").headers["cache-control"] == "no-store"
+
+
+def test_openapi_is_disabled_for_a_public_host(settings):
+    public = settings.model_copy(
+        update={
+            "allowed_hosts": "imoveis.example.com",
+            "admin_password": "synthetic-password",
+            "admin_secret_key": "synthetic-secret-key",
+        }
+    )
+    app = create_app(public)
+    with TestClient(app) as local_client:
+        response = local_client.get(
+            "/openapi.json", headers={"host": "imoveis.example.com"}
+        )
+    assert response.status_code == 404
+
+
+def test_https_sessions_use_the_host_cookie_prefix(settings):
+    secure = settings.model_copy(update={"session_https_only": True})
+    app = create_app(secure)
+    with TestClient(app, base_url="https://testserver") as secure_client:
+        response = secure_client.post(
+            "/login",
+            data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+            follow_redirects=False,
+        )
+    cookies = response.headers.get_list("set-cookie")
+    assert any(cookie.startswith("__Host-session=") for cookie in cookies)
+    assert all("secure" in cookie.lower() for cookie in cookies)
+
+
+def test_unsafe_listing_urls_are_never_rendered_as_links(client, settings):
+    """A legacy/admin-entered javascript: URL must not become a clickable same-origin script."""
+    with session_scope(settings) as session:
+        row = Listing(
+            source_id="agency",
+            external_id="unsafe-url",
+            url="javascript:alert(1)",
+            title="Unsafe",
+            price=Decimal("300000"),
+            is_active=True,
+            photos=[],
+        )
+        session.add(row)
+        session.flush()
+        listing_id = row.id
+
+    _login(client)
+    detail = client.get(f"/imovel/{listing_id}").text
+    deck = client.get("/deck").text
+
+    assert "javascript:" not in detail
+    assert 'href="#"' in detail
+    assert "javascript:" not in deck
+    assert 'data-external="#"' in deck
+
+
+def test_htmx_mode_is_html_escaped(client):
+    _login(client)
+    response = client.post(
+        "/triagem/1",
+        data={"decision": "yes", "mode": '"><script>alert(1)</script>'},
+    )
+    assert response.status_code == 200
+    assert "<script>" not in response.text
+
+
+def test_a_cookie_signed_with_another_key_is_rejected(client):
+    import json
+    from base64 import b64encode
+
+    from itsdangerous import TimestampSigner
+
+    data = b64encode(json.dumps({"authenticated": True}).encode())
+    forged = TimestampSigner("change-me-too").sign(data).decode()
+    response = client.get(
+        "/novos", headers={"cookie": f"session={forged}"}, follow_redirects=False
+    )
+    assert response.status_code == 307
+
+
+def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
+    secure = settings.model_copy(update={"session_https_only": True})
+    app = create_app(secure)
+    with TestClient(app, base_url="https://testserver") as secure_client:
+        response = secure_client.post(
+            "/admin/login",
+            data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+            follow_redirects=False,
+        )
+        assert response.status_code == 302
+        assert secure_client.get("/admin/").status_code == 200
+        assert secure_client.get("/novos").status_code == 200

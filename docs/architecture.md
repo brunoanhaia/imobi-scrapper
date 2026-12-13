@@ -76,8 +76,9 @@ declared once per type, not per site.
 ```
 
 - Routes in `src/imovel/web/__init__.py`; SQL and card view models in `web/queries.py`.
-- Authentication reuses `ADMIN_USER`/`ADMIN_PASSWORD` and the `session` cookie (SessionMiddleware
-  with the same secret as sqladmin), so a single login works for both areas.
+- Authentication reuses `ADMIN_USER`/`ADMIN_PASSWORD` and the session cookie
+  (`__Host-session` on HTTPS, plain `session` on http://localhost; SessionMiddleware with the
+  same secret and flags as sqladmin), so a single login works for both areas.
 - Triage writes to `triage` (the only table the user owns) and appends to `triage_event`
   (undo + statistics). The scraper still never touches either.
 - `/img` proxies listing photos: host allowlist (SSRF guard), per-CDN size rewriting, disk cache

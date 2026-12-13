@@ -62,6 +62,7 @@ class AdminAuth(AuthenticationBackend):
         """Keep the settings used to validate the session cookie and the shared throttle."""
         super().__init__(
             secret_key=settings.admin_secret_key,
+            session_cookie=settings.session_cookie,
             max_age=settings.session_max_age_seconds,
             same_site="lax",
             https_only=settings.session_https_only,
@@ -81,9 +82,9 @@ class AdminAuth(AuthenticationBackend):
                 status_code=429,
                 media_type="text/plain",
             )
-        if secret_matches(username, self.settings.admin_user) and secret_matches(
-            password, self.settings.admin_password
-        ):
+        user_ok = secret_matches(username, self.settings.admin_user)
+        password_ok = secret_matches(password, self.settings.admin_password)
+        if user_ok and password_ok:
             for key in keys:
                 self.limiter.reset(key)
             request.session.clear()

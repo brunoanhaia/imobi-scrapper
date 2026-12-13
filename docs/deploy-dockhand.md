@@ -105,8 +105,8 @@ http:
   `imovel_egress` the app cannot download photos that are not already cached, so those cards
   fall back to the placeholder; cached photos still render because the proxy checks its disk
   cache first.
-- `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure`; `ALLOWED_HOSTS` is the public
-  hostname.
+- `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure` and switches its name to
+  `__Host-session` (so sibling subdomains cannot set it); `ALLOWED_HOSTS` is the public hostname.
 - `FORWARDED_ALLOW_IPS` defaults to `*`, which trusts `X-Forwarded-For` from any peer. The app
   is not published outside the Docker network, but any container on the Traefik network could
   spoof the header. When the Traefik network CIDR is known, set it here (for example

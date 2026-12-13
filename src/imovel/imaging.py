@@ -17,6 +17,7 @@ from urllib.parse import urlparse, urlsplit
 import httpx
 
 from .config import PROJECT_ROOT, Settings
+from .netguard import OutboundURLRejected, validate_outbound_url
 
 logger = logging.getLogger(__name__)
 
@@ -176,8 +177,13 @@ class ImageProxy:
         return False
 
     def _validate_request(self, request: httpx.Request) -> None:
-        """Apply the outbound allowlist before the initial request and each redirect hop."""
-        self._validate_url(str(request.url))
+        """Apply the allowlist and the private-address guard to every redirect hop."""
+        url = str(request.url)
+        self._validate_url(url)
+        try:
+            validate_outbound_url(url)
+        except OutboundURLRejected as error:
+            raise ImageURLRejected(str(error)) from error
 
     def _download(self, url: str, referer: str) -> tuple[bytes, str]:
         """Fetch an image and enforce the response size limit."""

@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from .config import Settings
-from .netguard import validate_outbound_url
+from .netguard import guarded_event_hooks, validate_outbound_url
 from .normalize import clean_text, parse_areas_from_text, parse_decimal, strip_html
 from .sources.json_ld import extract_ld_blocks
 
@@ -298,6 +298,23 @@ def _fee(text: str, pattern: re.Pattern[str]) -> Decimal | None:
     return parse_decimal(match.group(1)) if match else None
 
 
+def _one_shot_get(
+    url: str, settings: Settings, transport: httpx.BaseTransport | None = None
+) -> httpx.Response:
+    """Fetch without a caller-owned client, still validating every redirect hop."""
+    with httpx.Client(
+        headers={
+            "User-Agent": settings.user_agent,
+            "Accept-Language": "pt-BR,pt;q=0.9",
+        },
+        follow_redirects=True,
+        timeout=getattr(settings, "request_timeout", 40.0),
+        transport=transport,
+        event_hooks=guarded_event_hooks(),
+    ) as client:
+        return client.get(url)
+
+
 def _read_limited(client: httpx.Client, url: str) -> str:
     """Read a listing page with a hard byte cap, following redirects through the client."""
     with client.stream("GET", url) as response:
@@ -327,15 +344,7 @@ def fetch_detail(
         if client is not None:
             response = client.get(url)
         else:
-            response = httpx.get(
-                url,
-                headers={
-                    "User-Agent": settings.user_agent,
-                    "Accept-Language": "pt-BR,pt;q=0.9",
-                },
-                follow_redirects=True,
-                timeout=getattr(settings, "request_timeout", 40.0),
-            )
+            response = _one_shot_get(url, settings)
         if response.status_code != 200:
             raise DetailFetchError(
                 f"HTTP {response.status_code} for {url}", status=response.status_code

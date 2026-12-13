@@ -8,7 +8,7 @@ import logging
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
@@ -49,8 +49,17 @@ PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
 
 def _safe_next(value: str) -> str:
-    """Only allow relative in-app redirects (no open redirect)."""
-    return value if value.startswith("/") and not value.startswith("//") else ""
+    """Only allow plain relative in-app paths (no open redirect, no header tricks)."""
+    if not value or not value.startswith("/") or value.startswith("//"):
+        return ""
+    # Backslashes are normalized to slashes by some browsers, and control characters never
+    # belong in a redirect target.
+    if "\\" in value or any(ord(char) < 0x20 for char in value):
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return ""
+    return value
 
 
 def _with_params(url: str, **params: object) -> str:
@@ -99,9 +108,9 @@ def login(
             {"error": f"Muitas tentativas. Tente novamente em {int(wait) + 1}s."},
             status_code=429,
         )
-    if secret_matches(username, settings.admin_user) and secret_matches(
-        password, settings.admin_password
-    ):
+    user_ok = secret_matches(username, settings.admin_user)
+    password_ok = secret_matches(password, settings.admin_password)
+    if user_ok and password_ok:
         for key in keys:
             limiter.reset(key)
         request.session.clear()
@@ -681,7 +690,10 @@ def export_csv(request: Request) -> Response:
     return StreamingResponse(
         _csv_stream(settings, filters, _export_scope(request)),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="imoveis.csv"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="imoveis.csv"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -694,7 +706,10 @@ def export_json(request: Request) -> Response:
     return StreamingResponse(
         _json_stream(settings, filters, _export_scope(request)),
         media_type="application/json; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="imoveis.json"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="imoveis.json"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -721,19 +736,19 @@ def image(
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
-            headers={**IMAGE_HEADERS, "Cache-Control": "public, max-age=3600"},
+            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
         )
     except ImageError as exc:
         logger.debug("image proxy unavailable: %s", type(exc).__name__)
         return Response(
             PLACEHOLDER_SVG,
             media_type="image/svg+xml",
-            headers={**IMAGE_HEADERS, "Cache-Control": "public, max-age=3600"},
+            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
         )
     return Response(
         content,
         media_type=media_type,
-        headers={**IMAGE_HEADERS, "Cache-Control": "public, max-age=2592000, immutable"},
+        headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=2592000, immutable"},
     )
 
 
@@ -761,7 +776,7 @@ def build_web(
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.admin_secret_key,
-        session_cookie="session",
+        session_cookie=settings.session_cookie,
         max_age=settings.session_max_age_seconds,
         same_site="lax",
         https_only=settings.session_https_only,
@@ -798,11 +813,25 @@ def build_web(
         return await call_next(request)
 
     @app.middleware("http")
+    async def csrf_origin_guard(request: Request, call_next):
+        """Reject cross-site writes even where no per-form token exists (sqladmin)."""
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = request.headers.get("origin")
+            if origin and urlsplit(origin).netloc.lower() != request.headers.get(
+                "host", ""
+            ).lower():
+                return HTMLResponse("Origem inválida", status_code=403)
+            if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+                return HTMLResponse("Origem inválida", status_code=403)
+        return await call_next(request)
+
+    @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(NO_SECURITY_HEADERS_PREFIXES):
-            return response
+        skip_csp = request.url.path.startswith(NO_SECURITY_HEADERS_PREFIXES)
         for name, value in SECURITY_HEADERS.items():
+            if skip_csp and name == "Content-Security-Policy":
+                continue
             response.headers.setdefault(name, value)
         if settings.session_https_only:
             response.headers.setdefault(

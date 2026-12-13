@@ -335,3 +335,13 @@ def test_rejects_svg_images(tmp_path: Path) -> None:
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageUnavailable):
             proxy.fetch("https://cdn.example.com/photo.svg")
+
+
+def test_rejects_an_allowlisted_host_that_resolves_private(tmp_path: Path, monkeypatch) -> None:
+    """DNS must not turn an allowlisted CDN name into a path to the internal network."""
+    monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["10.0.0.5"])
+    proxy_settings = make_settings()
+    transport = make_rejecting_transport()
+    with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
+        with pytest.raises(ImageURLRejected):
+            proxy.fetch("https://cdn.example.com/photo.jpg")

@@ -33,7 +33,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = init_engine(settings)
     ensure_schema(settings)
 
-    app = FastAPI(title="imovel-scrapper", version=__version__, lifespan=_lifespan)
+    # The interactive docs enumerate every route; keep them for local development only.
+    public = bool(settings.allowed_hosts)
+    app = FastAPI(
+        title="imovel-scrapper",
+        version=__version__,
+        lifespan=_lifespan,
+        docs_url=None if public else "/docs",
+        redoc_url=None if public else "/redoc",
+        openapi_url=None if public else "/openapi.json",
+    )
     rate_limiter = LoginLimiter()
     app.state.login_limiter = rate_limiter
     build_admin(app, engine, settings, rate_limiter)

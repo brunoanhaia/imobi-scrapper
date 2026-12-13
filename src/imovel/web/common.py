@@ -64,6 +64,12 @@ def _int_or_dash(value: object) -> str:
     return "—" if value in (None, "") else str(int(value))  # type: ignore[arg-type]
 
 
+def _http_url(value: object) -> str:
+    """Render only absolute http(s) links; never a ``javascript:``/``data:`` target."""
+    url = str(value or "")
+    return url if url.startswith(("http://", "https://")) else "#"
+
+
 def _datetime(value: object) -> str:
     """Format a stored timestamp in the application timezone."""
     if not isinstance(value, datetime):
@@ -77,6 +83,7 @@ templates.env.filters["brl"] = _brl
 templates.env.filters["dash"] = _int_or_dash
 templates.env.filters["filesize"] = human_size
 templates.env.filters["datetime"] = _datetime
+templates.env.filters["http_url"] = _http_url
 
 
 def ensure_auth(request: Request) -> None:
