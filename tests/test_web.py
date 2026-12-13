@@ -431,6 +431,35 @@ def test_undo_restores_listing_to_novos(client):
     assert 'id="card-1"' in client.get("/novos").text
 
 
+def test_undo_oob_swap_keeps_the_card_wrapper(client):
+    """htmx inserts the children of an OOB element, so the article needs a wrapper."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+
+    response = client.post("/triagem/1/undo", data={"mode": "novos"})
+
+    assert response.status_code == 200
+    assert 'hx-swap-oob="afterbegin:#cards"' in response.text
+    assert '<article class="card" id="card-1"' in response.text
+
+
+def test_undo_in_detail_mode_skips_the_list_swap(client):
+    """The detail page has no #cards target, so the undo response must not swap a card."""
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "detail"})
+
+    response = client.post("/triagem/1/undo", data={"mode": "detail"})
+
+    assert response.status_code == 200
+    assert "afterbegin:#cards" not in response.text
+
+
+def test_login_page_hides_the_logout_form(client):
+    """Unauthenticated visitors see no logout action in the header."""
+    body = client.get("/login").text
+    assert 'action="/logout"' not in body
+
+
 def test_triage_rejects_unknown_decision(client):
     _login(client)
     assert client.post("/triagem/1", data={"decision": "banana"}).status_code == 400
@@ -1476,3 +1505,26 @@ def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
     assert response.status_code == 200
     assert "refine os filtros" in response.text
     assert 'action="/triagem/lote/aplicar"' not in response.text
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "page=999999999999999999999999",
+        "page=9223372036854775808",
+        "page=%C2%B2",
+        "quartos=%C2%B2",
+        "quartos=9223372036854775808",
+        "quartos=999999999999999999999999",
+        "preco_min=sNaN",
+        "preco_min=NaN",
+        "preco_min=Infinity",
+        "preco_min=1e1000000000",
+        "ppm2_max=sNaN",
+        "ppm2_max=1e1000000000",
+    ],
+)
+def test_hostile_query_parameters_do_not_500(client, query):
+    _login(client)
+    for path in ("/novos", "/deck", "/export.csv", "/export.json"):
+        assert client.get(f"{path}?{query}").status_code == 200

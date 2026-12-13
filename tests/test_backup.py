@@ -49,3 +49,38 @@ def test_sqlite_restore_removes_wal_sidecars(tmp_path):
 
     assert target.read_bytes()
     assert not any(sidecar.exists() for sidecar in sidecars)
+
+
+def test_terminate_connections_quotes_special_passwords(tmp_path, monkeypatch):
+    """libpq must receive the decoded password, not a percent-encoded URL fragment."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://app:p%2540ss%20w0rd%27x@db:5432/imovel",
+        state_dir=str(tmp_path),
+        backup_dir=str(tmp_path / "backups"),
+    )
+    manager = BackupManager(settings)
+    captured: dict[str, str] = {}
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def execute(self, statement):
+            captured["sql"] = str(statement)
+
+    def connect(conninfo, **_kwargs):
+        captured["conninfo"] = conninfo
+        return Connection()
+
+    monkeypatch.setattr("imovel.backup.psycopg.connect", connect)
+    manager._terminate_connections()
+
+    parsed = conninfo_to_dict(captured["conninfo"])
+    assert parsed["password"] == "p%40ss w0rd'x"
+    assert "pg_terminate_backend" in captured["sql"]

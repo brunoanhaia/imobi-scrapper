@@ -66,6 +66,10 @@ services:
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
+      # Dump/restore as the least-privilege role when it exists: --no-owner keeps the
+      # ownership of the role that runs pg_restore.
+      APP_DB_USER: ${APP_DB_USER:-}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
       BACKUP_DIR: /backups
       BACKUP_KEEP: 7
       BACKUP_INTERVAL_SECONDS: 86400

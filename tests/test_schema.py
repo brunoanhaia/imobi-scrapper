@@ -72,3 +72,22 @@ def test_legacy_schema_with_missing_columns_is_rejected(tmp_path):
 
     with pytest.raises(SchemaError, match="schema antigo"):
         ensure_schema(settings)
+
+
+def test_criteria_prices_stay_inside_the_column_domain():
+    """Admin and CLI writers cannot overflow the NUMERIC(12, 2) criteria columns."""
+    from decimal import Decimal
+
+    from imovel.models import Criteria
+
+    row = Criteria(min_price=Decimal("-10"), max_price=Decimal("1000000000000000000000"))
+    assert row.min_price == Decimal("0")
+    assert row.max_price == Decimal("9999999999.99")
+
+
+def test_alembic_keeps_existing_loggers_alive():
+    """fileConfig's default disables uvicorn loggers after every migration."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "migrations" / "env.py").read_text(encoding="utf-8")
+    assert "disable_existing_loggers=False" in text

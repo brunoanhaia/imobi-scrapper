@@ -11,14 +11,32 @@ from sqlalchemy.orm import aliased
 
 from .models import Listing, Triage
 
+MAX_FILTER_DECIMAL = Decimal("10000000000")
+MAX_BEDROOMS = 20
+
 
 def _decimal(value: str | None) -> Decimal | None:
     if not value:
         return None
     try:
-        return Decimal(value.replace(".", "").replace(",", "."))
-    except (InvalidOperation, ValueError):
+        number = Decimal(value.replace(".", "").replace(",", "."))
+    except (InvalidOperation, ValueError, OverflowError):
         return None
+    if not number.is_finite():
+        return None
+    # Keep the value inside the Numeric(12, 2) domain: hostile/huge filters must not reach
+    # the database driver (Postgres rejects them and SQLite can overflow).
+    return max(-MAX_FILTER_DECIMAL, min(number, MAX_FILTER_DECIMAL))
+
+
+def _bedrooms(value: str | None) -> int | None:
+    if not value:
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if 0 <= number <= MAX_BEDROOMS else None
 
 
 @dataclass
@@ -34,12 +52,11 @@ class Filters:
     @classmethod
     def from_params(cls, params) -> Filters:
         neighborhoods = [value for value in params.getlist("bairro") if value]
-        bedrooms = params.get("quartos") or None
         return cls(
             min_price=_decimal(params.get("preco_min")),
             max_price=_decimal(params.get("preco_max")),
             neighborhoods=neighborhoods,
-            bedrooms=int(bedrooms) if bedrooms and bedrooms.isdigit() else None,
+            bedrooms=_bedrooms(params.get("quartos")),
             max_ppm2=_decimal(params.get("ppm2_max")),
             property_type=params.get("tipo") or None,
             source_id=params.get("fonte") or None,
