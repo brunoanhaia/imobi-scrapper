@@ -7,7 +7,7 @@ import time
 from decimal import Decimal
 from urllib.parse import quote
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Float, case, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import Settings
@@ -54,9 +54,9 @@ def _order(statement, sort: str):
     if sort == "price":
         return statement.order_by(Listing.price.asc().nulls_last(), Listing.id.desc())
     if sort == "ppm2":
-        area = func.coalesce(Listing.area_usable, Listing.area_land)
+        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
         return statement.order_by(
-            (Listing.price / func.nullif(area, 0)).asc().nulls_last(),
+            (Listing.price / func.nullif(func.cast(area, Float), 0.0)).asc().nulls_last(),
             Listing.id.desc(),
         )
     return statement.order_by(Listing.first_seen_at.desc(), Listing.id.desc())

@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, quote
 
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import Float, false, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .limits import COUNT_MAX
@@ -17,10 +17,37 @@ MAX_FILTER_DECIMAL = Decimal("10000000000")
 
 
 def _decimal(value: str | None) -> Decimal | None:
+    """Parse pt-BR and ISO amounts without turning ``250000.50`` into ``25000050``.
+
+    ``Filters.as_query()`` serializes with a dot, while the form accepts ``250.000,50`` and
+    ``1,250,000``; the separator that appears once with 1-2 trailing digits is decimal.
+    """
     if not value:
         return None
+    raw = value.strip().replace("\u00a0", "")
+    if not raw:
+        return None
+    if "," in raw and "." in raw:
+        if raw.rfind(",") > raw.rfind("."):
+            raw = raw.replace(".", "").replace(",", ".")
+        else:
+            raw = raw.replace(",", "")
+    elif "," in raw:
+        groups = raw.split(",")
+        if len(groups) > 2 or (
+            len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
+        ):
+            raw = "".join(groups)
+        else:
+            raw = raw.replace(",", ".")
+    elif "." in raw:
+        groups = raw.split(".")
+        if len(groups) > 2 or (
+            len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
+        ):
+            raw = "".join(groups)
     try:
-        number = Decimal(value.replace(".", "").replace(",", "."))
+        number = Decimal(raw)
     except (InvalidOperation, ValueError, OverflowError):
         return None
     if not number.is_finite():
@@ -107,12 +134,13 @@ class Filters:
 
     @property
     def is_empty(self) -> bool:
+        # Decimal("0") is a real bound; the old truthiness test hid a "preço mín. 0" filter.
         return not (
-            self.min_price
-            or self.max_price
+            self.min_price is not None
+            or self.max_price is not None
             or self.neighborhoods
             or self.bedrooms
-            or self.max_ppm2
+            or self.max_ppm2 is not None
             or self.property_type
             or self.source_id
             or self.q
@@ -176,8 +204,12 @@ def _apply_filters(statement, filters: Filters):
     if filters.source_id:
         statement = statement.where(Listing.source_id == filters.source_id)
     if filters.max_ppm2 is not None:
-        area = func.coalesce(Listing.area_usable, Listing.area_land)
-        statement = statement.where(Listing.price / func.nullif(area, 0) <= filters.max_ppm2)
+        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
+        # SQLite performs integer division when both operands are INTEGER; the cast keeps
+        # R$/m² consistent with the Python-side calculation.
+        statement = statement.where(
+            Listing.price / func.nullif(func.cast(area, Float), 0.0) <= filters.max_ppm2
+        )
     if filters.q:
         needle = f"%{filters.q}%"
         statement = statement.where(

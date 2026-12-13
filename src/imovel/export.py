@@ -152,7 +152,7 @@ def listing_row(
 ) -> dict[str, Any]:
     """One export row: every listing column, the triage flags and derived values."""
     prices = prices or []
-    area = listing.area_usable or listing.area_land
+    area = listing.area_usable or listing.area_land or listing.area_total
     price = Decimal(listing.price) if listing.price is not None else None
     row = {
                 "id": listing.id,
