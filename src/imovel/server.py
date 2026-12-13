@@ -31,11 +31,30 @@ async def _lifespan(app: FastAPI):
                 resource.close()
 
 
+def _warn_if_superuser(engine) -> None:
+    """Nudge operators toward the least-privilege role when Postgres is used."""
+    if engine.dialect.name != "postgresql":
+        return
+    try:
+        with engine.connect() as connection:
+            superuser = connection.scalar(
+                text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+            )
+    except Exception:  # noqa: BLE001 - diagnostics must never block startup
+        return
+    if superuser:
+        logger.warning(
+            "database role is a superuser; set APP_DB_USER/APP_DB_PASSWORD to use the "
+            "least-privilege role (see docs/deploy-dockhand.md)"
+        )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     logger.info("imovel-scrapper %s starting", __version__)
     engine = init_engine(settings)
     ensure_schema(settings)
+    _warn_if_superuser(engine)
 
     # The interactive docs enumerate every route; keep them for local development only.
     public = bool(settings.allowed_hosts)
