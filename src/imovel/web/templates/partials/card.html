@@ -17,6 +17,7 @@
         <span class="badge deal">{{ c.ppm2_delta_pct|abs }}% abaixo</span>
       {% endif %}
       {% if c.has_notes %}<span class="badge note" title="{{ c.notes_preview }}">nota</span>{% endif %}
+      {% if not c.is_active %}<span class="badge stale">fora do ar</span>{% endif %}
       {% if c.is_stale %}<span class="badge stale">antigo</span>{% endif %}
     </span>
   </a>
@@ -26,7 +27,7 @@
       <strong class="price">R$ {{ c.price|brl }}</strong>
       {% if c.price_per_sqm %}<span class="ppm2">R$ {{ c.price_per_sqm|brl }}/m²</span>{% endif %}
     </div>
-    <p class="meta strong">{{ c.neighborhood }} · {{ c.property_type }}</p>
+    <p class="meta strong">{{ c.neighborhood }} · {{ c.property_type|type_label }}</p>
     <p class="meta">
       {{ c.bedrooms|dash }} q · {{ c.bathrooms|dash }} ban · {{ c.parking|dash }} vaga
       · {{ c.area_usable|dash }} m²{% if c.area_land %} · terreno {{ c.area_land|dash }} m²{% endif %}

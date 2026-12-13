@@ -936,17 +936,39 @@ def detail(listing_id: int, request: Request) -> Response:
         photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
             listing.photos or []
         )
+        group = []
+        key = listing.group_key_override or listing.group_key
+        if key:
+            group = list(
+                session.scalars(
+                    select(Listing)
+                    .where(
+                        effective_group_key() == key,
+                        Listing.is_active.is_(True),
+                        Listing.id != listing.id,
+                    )
+                    .order_by(Listing.price.asc().nulls_last())
+                )
+            )
+        history = list(
+            session.scalars(
+                select(PriceHistory)
+                .where(PriceHistory.listing_id == listing_id)
+                .order_by(PriceHistory.seen_at, PriceHistory.id)
+            )
+        )
+        description = (detail_row.description if detail_row else None) or listing.description or ""
         context = {
             "request": request,
             "listing": listing,
             "detail": detail_row,
             "triage": triage_row,
             "photos": photos,
-            "group": [],
-            "history": [],
-            "description": "",
+            "group": group,
+            "history": history,
+            "description": description,
             "gone": verdict is True or not listing.is_active,
-            "enriched": False,
+            "enriched": detail_row is not None,
         }
 
     return templates.TemplateResponse(request, "detail.html", context)

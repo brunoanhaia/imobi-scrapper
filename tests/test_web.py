@@ -1756,3 +1756,45 @@ def test_deck_skips_many_duplicates_of_one_group(client):
         cards, _total = fetch_deck(session, Filters(), limit=2)
 
     assert len(cards) == 2
+
+
+def test_inactive_favourite_stays_visible(client, settings):
+    _login(client)
+    with session_scope(settings) as session:
+        listing = session.get(Listing, 1)
+        listing.is_active = False
+        row = session.get(Triage, 1) or Triage(listing_id=1)
+        row.seen = True
+        row.interested = "yes"
+        session.add(row)
+
+    body = client.get("/interessados").text
+
+    assert 'id="card-1"' in body
+    assert "fora do ar" in body
+
+
+def test_detail_shows_the_local_description_immediately(client, settings):
+    _login(client)
+    with session_scope(settings) as session:
+        session.get(Listing, 1).description = "Descrição local disponível"
+
+    body = client.get("/imovel/1").text
+
+    assert "Descrição local disponível" in body
+
+
+def test_login_page_hides_the_authenticated_chrome(client):
+    body = client.get("/login").text
+
+    assert 'class="tabbar"' not in body
+    assert "sair" not in body
+
+
+def test_novos_marks_the_active_tab(client):
+    _login(client)
+
+    body = client.get("/novos").text
+
+    assert 'aria-current="page"' in body
+    assert 'href="/descartados"' in body

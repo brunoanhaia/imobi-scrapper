@@ -31,13 +31,14 @@ def invalidate_options_cache() -> None:
         _options_cache.clear()
 
 
-def _card_statement(filters: Filters):
+def _card_statement(filters: Filters, *, include_inactive: bool = False):
     statement = (
         select(Listing, Triage)
         .options(selectinload(Listing.source))
         .outerjoin(Triage, Triage.listing_id == Listing.id)
-        .where(Listing.is_active.is_(True))
     )
+    if not include_inactive:
+        statement = statement.where(Listing.is_active.is_(True))
     return _apply_filters(statement, filters)
 
 
@@ -86,8 +87,9 @@ def _count_rows(session: Session, filters: Filters, mode: str = "novos") -> int:
         select(func.count(Listing.id))
         .select_from(Listing)
         .outerjoin(Triage, Triage.listing_id == Listing.id)
-        .where(Listing.is_active.is_(True))
     )
+    if mode not in {"yes", "maybe"}:
+        statement = statement.where(Listing.is_active.is_(True))
     statement = _apply_mode(statement, mode)
     if mode == "novos":
         statement = statement.where(_deck_scope())
@@ -103,8 +105,9 @@ def _count_groups(session: Session, filters: Filters, mode: str = "novos") -> in
         select(grouped + ungrouped)
         .select_from(Listing)
         .outerjoin(Triage, Triage.listing_id == Listing.id)
-        .where(Listing.is_active.is_(True))
     )
+    if mode not in {"yes", "maybe"}:
+        statement = statement.where(Listing.is_active.is_(True))
     statement = _apply_mode(statement, mode)
     if mode == "novos":
         statement = statement.where(_deck_scope())
@@ -122,7 +125,9 @@ def fetch_cards(
     settings: Settings | None = None,
 ) -> tuple[list[dict], bool, int]:
     """Return (cards, has_next, total) for a triage mode; total counts distinct listings."""
-    statement = _apply_mode(_card_statement(filters), mode)
+    statement = _apply_mode(
+        _card_statement(filters, include_inactive=mode in {"yes", "maybe"}), mode
+    )
     total = _count_rows(session, filters, mode) if with_total else 0
     statement = _order(statement, sort)
 
@@ -294,6 +299,7 @@ def card_payload(
         "is_stale": insight.is_stale,
         "missing": insight.missing,
         "first_seen_at": listing.first_seen_at,
+        "is_active": listing.is_active,
     }
 
 
