@@ -67,7 +67,9 @@ def clamp_count(value: object) -> int | None:
         number = int(value)
     except (TypeError, ValueError, OverflowError):
         return None
-    return max(0, min(number, COUNT_MAX))
+    if number < 0:
+        return None
+    return min(number, COUNT_MAX)
 
 
 def clamp_price(value: object) -> Decimal:

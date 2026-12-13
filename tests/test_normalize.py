@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from imovel.limits import clamp_count
 from imovel.normalize import (
     absolute_url,
     city_from_region,
@@ -88,7 +89,15 @@ def test_normal_helpers():
     assert normal_key("Área Útil") == "area util"
     assert title_case("JARDIM CLARET") == "Jardim Claret"
     assert parse_int("2 quartos") == 2
+    assert parse_int("-5") == -5
     assert parse_int(None) is None
+
+
+def test_negative_counts_are_dropped_not_flipped():
+    """A portal's negative room/vaga count must not become a positive number."""
+    assert clamp_count(-5) is None
+    assert clamp_count(10**9) == 100
+    assert clamp_count(3) == 3
 
 
 def test_city_and_external_id():
