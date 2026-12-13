@@ -75,6 +75,30 @@ def _http_url(value: object) -> str:
     return url if url.startswith(("http://", "https://")) else "#"
 
 
+_TYPE_LABELS = {
+    "house": "Casa",
+    "apartment": "Apartamento",
+    "land": "Terreno",
+    "farm": "Chácara",
+    "commercial": "Comercial",
+}
+
+
+def _type_label(value: object) -> str:
+    """Translate the stored English property type for the pt-BR UI."""
+    key = str(value or "").lower()
+    return _TYPE_LABELS.get(key, str(value).capitalize() if value else "Imóvel")
+
+
+def _date(value: object) -> str:
+    """Render a stored timestamp as a date in the application timezone."""
+    if not isinstance(value, datetime):
+        return "—"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(_DISPLAY_TZ).strftime("%d/%m/%Y")
+
+
 def _datetime(value: object) -> str:
     """Format a stored timestamp in the application timezone."""
     if not isinstance(value, datetime):
@@ -88,6 +112,8 @@ templates.env.filters["brl"] = _brl
 templates.env.filters["dash"] = _int_or_dash
 templates.env.filters["filesize"] = human_size
 templates.env.filters["datetime"] = _datetime
+templates.env.filters["date"] = _date
+templates.env.filters["type_label"] = _type_label
 templates.env.filters["http_url"] = _http_url
 
 

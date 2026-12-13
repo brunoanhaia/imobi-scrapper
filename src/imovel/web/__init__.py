@@ -33,7 +33,7 @@ from ..export import SCOPES, iter_csv, iter_json
 from ..health import banner_message, source_health
 from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..insights import for_listing as insights_for_listing
-from ..links import apply_probe, link_is_fresh, probe_status
+from ..links import PLAIN_HTTP_TYPES, apply_probe, link_is_fresh, probe_status
 from ..market import for_listing as market_for_listing
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from ..netguard import PinnedTransport, guarded_event_hooks
@@ -469,6 +469,8 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
             listing = session.get(Listing, listing_id)
             if listing is None or link_is_fresh(listing):
                 return
+            if listing.source is None or listing.source.type not in PLAIN_HTTP_TYPES:
+                return
             identity = (listing.url, listing.source_id, listing.external_id)
 
         status = probe_status(identity[0], settings)
@@ -777,7 +779,7 @@ def bulk_undo(
 
 
 def _error_means_gone(error: str | None) -> bool:
-    return bool(error) and (" 404 " in f" {error} " or " 410 " in f" {error} ")
+    return bool(error) and re.search(r"(?:^|\s)HTTP (?:404|410)(?:\s|$)", error) is not None
 
 
 def _cached_verdict(session, listing: Listing, current: ListingDetail | None) -> bool | None:
@@ -814,38 +816,39 @@ def _fetch_detail_safely(url: str, settings: Settings, listing_id: int, client: 
         return None, f"{type(exc).__name__}: {exc}"[:500], False
 
 
-def _store_detail(settings: Settings, listing_id: int, info, error: str | None, gone: bool) -> None:
-    with session_scope(settings) as session:
-        row = session.get(ListingDetail, listing_id)
-        if row is None:
-            row = ListingDetail(listing_id=listing_id)
-            session.add(row)
-        if info is not None:
-            row.title = info.title
-            row.description = info.description
-            row.photos = info.photos
-            row.condo_fee = info.condo_fee or row.condo_fee
-            row.iptu = info.iptu or row.iptu
-            row.area_land = info.area_land or row.area_land
-            row.error = None
-        else:
-            row.error = error
-        row.fetched_at = utcnow()
+def _store_detail(session, listing_id: int, info, error: str | None, gone: bool) -> None:
+    row = session.get(ListingDetail, listing_id)
+    if row is None:
+        row = ListingDetail(listing_id=listing_id)
+        session.add(row)
+    if info is not None:
+        row.title = info.title
+        row.description = info.description
+        row.photos = info.photos
+        row.condo_fee = info.condo_fee or row.condo_fee
+        row.iptu = info.iptu or row.iptu
+        row.area_land = info.area_land or row.area_land
+        row.error = None
+    else:
+        row.error = error
+    row.fetched_at = utcnow()
 
-        listing = session.get(Listing, listing_id)
-        if listing is not None:
-            if gone:
-                listing.is_active = False
-                listing.deactivated_reason = "http_gone"
-                listing.link_checked_at = utcnow()
-            elif info is not None:
-                listing.is_active = True
-                listing.deactivated_reason = None
+    listing = session.get(Listing, listing_id)
+    if listing is not None:
+        if gone:
+            listing.is_active = False
+            listing.deactivated_reason = "http_gone"
+            listing.link_checked_at = utcnow()
+        elif info is not None:
+            listing.is_active = True
+            listing.deactivated_reason = None
 
 
-def _ensure_detail(settings: Settings, listing_id: int, client: httpx2.Client) -> bool:
+def _ensure_detail(
+    settings: Settings, listing_id: int, client: httpx2.Client, backup: BackupManager
+) -> bool:
     """Fetch the listing page once (7-day TTL); return True when the listing is gone."""
-    with session_scope(settings) as session:
+    with backup.without_restore(), session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
         if listing is None:
             return False
@@ -853,9 +856,18 @@ def _ensure_detail(settings: Settings, listing_id: int, client: httpx2.Client) -
         if verdict is not None:
             return verdict
         url = listing.url
+        identity = (listing.url, listing.source_id, listing.external_id)
+        generation = backup.generation
 
     info, error, gone = _fetch_detail_safely(url, settings, listing_id, client)
-    _store_detail(settings, listing_id, info, error, gone)
+
+    with backup.without_restore(), session_scope(settings) as session:
+        if backup.generation != generation:
+            return False
+        listing = session.get(Listing, listing_id)
+        if listing is None or (listing.url, listing.source_id, listing.external_id) != identity:
+            return False
+        _store_detail(session, listing_id, info, error, gone)
     return gone
 
 
@@ -912,7 +924,9 @@ def detail_extra(listing_id: int, request: Request) -> Response:
     """Slow part, fetched in its own request so the page above renders immediately."""
     ensure_auth(request)
     settings = _settings(request)
-    gone = _ensure_detail(settings, listing_id, request.app.state.detail_client)
+    gone = _ensure_detail(
+        settings, listing_id, request.app.state.detail_client, request.app.state.backup
+    )
 
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)

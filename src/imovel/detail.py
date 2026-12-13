@@ -29,8 +29,12 @@ MAX_DESCRIPTION = 4000
 # attempt. The cap is enforced while streaming when the caller supplies an ``httpx2.Client``.
 DETAIL_MAX_BYTES = 5 * 1024 * 1024
 
-CONDO_RE = re.compile(r"(?i)condom[ií]nio\s*(?:R\$\s*)?([\d.]+(?:,\d{2})?)")
-IPTU_RE = re.compile(r"(?i)iptu\s*(?:R\$\s*)?([\d.]+(?:,\d{2})?)")
+CONDO_RE = re.compile(
+    r"(?i)condom[ií]nio\s*(?:(?::|-)\s*(?:R\$\s*)?|R\$\s*)([\d.]+(?:,\d{2})?)"
+)
+IPTU_RE = re.compile(
+    r"(?i)iptu\s*(?:(?::|-)\s*(?:R\$\s*)?|R\$\s*)([\d.]+(?:,\d{2})?)"
+)
 
 NON_LISTING_HINTS = (
     "logo",
@@ -82,14 +86,19 @@ class _PageParser(HTMLParser):
         self.text_parts: list[str] = []
         self._skip_depth = 0
         self._in_title = False
+        self._svg_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         name = tag.lower()
         if name in _SKIPPED_TAGS:
             self._skip_depth += 1
             return
+        if name == "svg":
+            self._svg_depth += 1
+            return
         if name == "title":
-            self._in_title = True
+            # ``<svg><title>WhatsApp</title></svg>`` is icon metadata, not the page title.
+            self._in_title = self._svg_depth == 0
             return
 
         values = {key.lower(): value for key, value in attrs if value is not None}
@@ -115,6 +124,9 @@ class _PageParser(HTMLParser):
         if name in _SKIPPED_TAGS:
             if self._skip_depth:
                 self._skip_depth -= 1
+        elif name == "svg":
+            if self._svg_depth:
+                self._svg_depth -= 1
         elif name == "title":
             self._in_title = False
 
@@ -213,11 +225,11 @@ class _PhotoCollector:
     def add(self, candidate: str | None, *, filter_assets: bool = False) -> None:
         if not isinstance(candidate, str):
             return
-        text = candidate.strip()
-        if filter_assets and len(text) < 20:
-            return
-        resolved = _absolute(candidate, self.url)
+        resolved = _absolute(candidate.strip(), self.url)
         if resolved is None or resolved in self._seen:
+            return
+        # Resolve first: a short relative path like ``/img/123.jpg`` becomes a full URL.
+        if filter_assets and len(resolved) < 20:
             return
         if filter_assets and _is_non_listing_asset(resolved):
             return

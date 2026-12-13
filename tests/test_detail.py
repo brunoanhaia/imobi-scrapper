@@ -311,3 +311,21 @@ def test_fetch_detail_resolves_photos_against_the_redirect_target(settings):
 
     assert "https://example.org/listing/1" in seen
     assert result.photos == ["https://example.org/photo.jpg"]
+
+
+def test_fee_regex_accepts_a_colon_and_rejects_running_hours():
+    colon = extract_detail("<p>Condomínio: R$ 450,00</p>", DETAIL_URL)
+    hours = extract_detail("<p>Condomínio 24h</p>", DETAIL_URL)
+
+    assert colon.condo_fee == Decimal("450")
+    assert hours.condo_fee is None
+
+
+def test_svg_title_does_not_become_the_page_title():
+    html = "<svg><title>WhatsApp</title></svg><title>Casa no Centro</title>"
+    assert extract_detail(html, DETAIL_URL).title == "Casa no Centro"
+
+
+def test_short_relative_photo_path_is_kept():
+    html = '<meta property="og:image" content="/img/123.jpg">'
+    assert extract_detail(html, DETAIL_URL).photos == ["https://www.chavesnamao.com.br/img/123.jpg"]
