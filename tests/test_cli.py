@@ -6,6 +6,8 @@ from typer.testing import CliRunner
 
 from imovel import __version__
 from imovel.cli import app
+from imovel.config import Settings
+from imovel.db import ensure_schema
 from imovel.http import HttpError
 
 
@@ -46,3 +48,17 @@ def test_scrape_rejects_out_of_range_price_overrides():
     result = CliRunner().invoke(app, ["scrape", "--max-price", "1000000000000"])
     assert result.exit_code == 2
     assert "between 0 and" in result.output
+
+
+def test_check_links_rejects_an_unknown_source(tmp_path, monkeypatch):
+    """A typo in --source must fail instead of silently checking nothing."""
+    settings = Settings(
+        _env_file=None, database_url=f"sqlite:///{tmp_path / 'cli.db'}"
+    )
+    ensure_schema(settings)
+    monkeypatch.setattr("imovel.cli.get_settings", lambda: settings)
+
+    result = CliRunner().invoke(app, ["check-links", "--source", "nope"])
+
+    assert result.exit_code == 2
+    assert "unknown source" in result.output

@@ -76,6 +76,14 @@ class Source(Base):
 
     listings: Mapped[list[Listing]] = relationship(back_populates="source")
 
+    @validates("id")
+    def _bound_id(self, _key: str, value: object) -> str:
+        """Reject a source id that would not fit the primary-key column."""
+        text = str(value)
+        if len(text) > STRING_LIMITS["source_id"]:
+            raise ValueError("source id must be at most 64 characters")
+        return text
+
     @validates("name", "type")
     def _truncate_columns(self, key: str, value: object) -> object:
         """Keep admin edits inside the Postgres ``VARCHAR`` widths."""

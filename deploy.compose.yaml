@@ -44,7 +44,10 @@ services:
     pids_limit: 128
     mem_limit: 512m
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-imovel}"
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}@db:5432/${POSTGRES_DB:-imovel}"
+      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
+      # deliberately carries no password so special characters cannot break it.
+      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       DB_POOL_SIZE: "${DB_POOL_SIZE:-5}"
       DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-10}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
@@ -114,7 +117,10 @@ services:
     pids_limit: 256
     mem_limit: 1536m
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-imovel}"
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}@db:5432/${POSTGRES_DB:-imovel}"
+      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
+      # deliberately carries no password so special characters cannot break it.
+      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       APP_DB_USER: "${APP_DB_USER:-}"
       APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
       POSTGRES_DB: "${POSTGRES_DB:-imovel}"

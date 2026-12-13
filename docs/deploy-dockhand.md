@@ -31,7 +31,7 @@ The database is never published on the host; only Traefik reaches the app.
 | Variable | Notes |
 |---|---|
 | `POSTGRES_PASSWORD` | strong random value |
-| `DATABASE_URL` | `postgresql+psycopg://imovel:<mesma senha>@db:5432/imovel` (percent-encode `@`, `:` and `/` in the password, or use an alphanumeric password) |
+| `DATABASE_URL` | built by `deploy.compose.yaml`; the entrypoint injects `POSTGRES_PASSWORD` percent-encoded, so special characters are safe |
 | `ADMIN_PASSWORD` | strong random value |
 | `ADMIN_SECRET_KEY` | strong random value (rotating it logs everyone out) |
 

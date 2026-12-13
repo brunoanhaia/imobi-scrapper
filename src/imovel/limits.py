@@ -15,6 +15,7 @@ MONEY_MAX = Decimal("9999999999.99")  # Numeric(12, 2)
 AREA_MAX = Decimal("999999.99")  # Numeric(8, 2)
 COUNT_MAX = 100
 STRING_LIMITS = {
+    "source_id": 64,
     "external_id": 120,
     "property_type": 30,
     "city": 120,

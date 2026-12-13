@@ -196,6 +196,11 @@ def check_links(
     from .links import check_links as run_check
 
     settings = get_settings()
+    if source is not None:
+        with session_scope(settings) as session:
+            if session.get(Source, source) is None:
+                typer.echo(f"unknown source: {source}", err=True)
+                raise typer.Exit(2)
     result = run_check(settings, limit=limit, source_id=source)
     typer.echo(result.summary())
 

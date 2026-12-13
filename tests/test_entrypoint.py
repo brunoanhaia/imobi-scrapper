@@ -75,3 +75,33 @@ def test_entrypoint_ignores_an_incomplete_app_role():
         }
     )
     assert url == "sentinel"
+
+
+def test_entrypoint_injects_and_encodes_the_bootstrap_password():
+    """Compose passes the password separately so '@', '/', ':' and '%' are always safe."""
+    url = _run_entrypoint(
+        {
+            "DATABASE_URL": "postgresql+psycopg://imovel@db:5432/imovel?sslmode=require",
+            "DATABASE_PASSWORD": "p@ss/word%",  # nosec B105 - test fixture
+        }
+    )
+    assert url == (
+        "postgresql+psycopg://imovel:p%40ss%2Fword%25@db:5432/imovel?sslmode=require"
+    )
+
+
+def test_entrypoint_leaves_a_url_without_a_user_untouched():
+    url = _run_entrypoint({"DATABASE_URL": "sentinel", "DATABASE_PASSWORD": "secret"})
+    assert url == "sentinel"
+
+
+def test_entrypoint_prefers_the_app_role_over_the_bootstrap_password():
+    url = _run_entrypoint(
+        {
+            "APP_DB_USER": "imovel_app",
+            "APP_DB_PASSWORD": "app-secret",  # nosec B105 - test fixture
+            "DATABASE_PASSWORD": "bootstrap-secret",  # nosec B105 - test fixture
+            "DATABASE_URL": "postgresql+psycopg://imovel@db:5432/imovel",
+        }
+    )
+    assert url == "postgresql+psycopg://imovel_app:app-secret@db:5432/imovel"
