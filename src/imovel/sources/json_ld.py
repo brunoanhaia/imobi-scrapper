@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any, cast
@@ -28,17 +29,17 @@ from . import register
 from .base import Capabilities, RawListing, Scraper, SourceConfig
 
 SCHEMA_TYPE = "@type"
+_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL)
+
 
 def extract_ld_blocks(html: str) -> list[Any]:
-    """Collect JSON-LD blocks with a linear scan (no regex, no backtracking)."""
+    """Collect JSON-LD blocks, accepting upper/mixed-case script tags."""
     blocks: list[Any] = []
-    for chunk in html.split("<script")[1:]:
-        head, _, rest = chunk.partition(">")
-        if "ld+json" not in head.lower():
+    for match in _SCRIPT.finditer(html):
+        if "ld+json" not in match.group(1).lower():
             continue
-        body, _, _ = rest.partition("</script>")
         try:
-            blocks.append(json.loads(body.strip()))
+            blocks.append(json.loads(match.group(2).strip()))
         except json.JSONDecodeError:
             continue
     return blocks
@@ -79,6 +80,13 @@ def _image_urls(value: object) -> list[str]:
 
 def _first_image(item: dict) -> list[str]:
     return _image_urls(item.get("image") or item.get("photos"))
+
+
+def _area_value(value: object) -> object:
+    """Read a plain area or a schema.org ``QuantitativeValue`` (``value``/``unitText``)."""
+    if isinstance(value, dict):
+        return value.get("value") or value.get("unitText")
+    return value
 
 
 class JsonLdConfig(SourceConfig):
@@ -127,9 +135,13 @@ class JsonLdScraper(Scraper):
             return []
 
         offers = listing.get("offers") or {}
+        if not isinstance(offers, dict):
+            self.log.warning("unexpected offers shape at %s", url)
+            return []
         if page == 1:
             self.log.info("path %s reports %s listings", path, offers.get("numberOfItems"))
-        return offers.get("itemListElement") or []
+        items = offers.get("itemListElement") or []
+        return items if isinstance(items, list) else []
 
     def _page_url(self, path: str, page: int) -> str:
         base = f"{self.config.host.rstrip('/')}/{path.strip('/')}/"
@@ -148,6 +160,7 @@ class JsonLdScraper(Scraper):
             return None
 
         address = listed.get("address") or {}
+        address = address if isinstance(address, dict) else {}
         city = city_from_region(address.get("addressRegion")) or config.city
         if not same_city(city, config.city):
             self.log.debug("skipping other city: %s", city)
@@ -156,16 +169,15 @@ class JsonLdScraper(Scraper):
 
     def _measures(self, offer: dict, listed: dict, title: str) -> dict[str, object]:
         address = listed.get("address") or {}
+        address = address if isinstance(address, dict) else {}
         size = listed.get("floorSize") or {}
         lot = listed.get("lotSize")
         text_usable, text_land = parse_areas_from_text(
             " ".join(filter(None, [title, offer.get("description") or ""]))
         )
         return {
-            "area_usable": parse_area(size.get("unitText") if isinstance(size, dict) else size)
-            or text_usable,
-            "area_land": parse_area(lot.get("unitText") if isinstance(lot, dict) else lot)
-            or text_land,
+            "area_usable": parse_area(_area_value(size)) or text_usable,
+            "area_land": parse_area(_area_value(lot)) or text_land,
             "bedrooms": parse_int(listed.get("numberOfBedrooms")),
             "bathrooms": parse_int(listed.get("numberOfBathroomsTotal")),
             "parking": parse_int(listed.get("numberOfParkingSpaces")),
@@ -174,7 +186,9 @@ class JsonLdScraper(Scraper):
 
     @staticmethod
     def _street(listed: dict) -> str | None:
-        street = clean_text((listed.get("address") or {}).get("streetAddress") or "")
+        address = listed.get("address") or {}
+        address = address if isinstance(address, dict) else {}
+        street = clean_text(address.get("streetAddress") or "")
         if not street or "nao informado" in street.lower().replace("ã", "a"):
             return None
         return street
@@ -215,7 +229,9 @@ class JsonLdScraper(Scraper):
 
     @staticmethod
     def _advertiser(offer: dict) -> str | None:
-        return clean_text((offer.get("offeredBy") or {}).get("name") or "") or None
+        offered_by = offer.get("offeredBy") or {}
+        offered_by = offered_by if isinstance(offered_by, dict) else {}
+        return clean_text(offered_by.get("name") or "") or None
 
 
 __all__ = [

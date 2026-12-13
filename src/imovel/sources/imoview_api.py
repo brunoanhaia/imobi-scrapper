@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import quote
 
 from ..normalize import (
     clean_text,
@@ -118,9 +119,13 @@ class ImoviewScraper(Scraper):
                 return
 
             items = payload.get("lista") or []
+            if not isinstance(items, list):
+                self.log.warning("unexpected lista shape on page %s", page)
+                self.complete = False
+                return
             total = self._update_total(payload, total)
             if not items:
-                self.complete = False
+                self.complete = total == 0
                 return
 
             yield from self._parse_all(items)
@@ -134,12 +139,14 @@ class ImoviewScraper(Scraper):
     def _update_total(self, payload: dict[str, Any], total: int | None) -> int | None:
         if total is not None:
             return total
-        count = int(payload.get("quantidade") or 0)
+        count = parse_int(payload.get("quantidade")) or 0
         self.log.info("source reports %s listings for the price window", count)
         return count
 
     def _parse_all(self, items: list[dict[str, Any]]) -> Iterator[RawListing]:
         for item in items:
+            if not isinstance(item, dict):
+                continue
             raw = self._parse_item(item)
             if raw is not None:
                 yield raw
@@ -156,10 +163,14 @@ class ImoviewScraper(Scraper):
             },
         )
         try:
-            return response.json()
+            payload = response.json()
         except ValueError:
             self.log.warning("non-JSON response from %s (page %s)", self.endpoint, page)
             return None
+        if not isinstance(payload, dict):
+            self.log.warning("unexpected JSON shape from %s (page %s)", self.endpoint, page)
+            return None
+        return payload
 
     def _identity(self, item: dict[str, Any]) -> tuple[str, str, str] | None:
         """City check plus the (code, slug) pair the public URL is built from."""
@@ -205,7 +216,7 @@ class ImoviewScraper(Scraper):
 
         return RawListing(
             external_id=code,
-            url=f"{self.config.host.rstrip('/')}/imovel/{slug}/{code}",
+            url=f"{self.config.host.rstrip('/')}/imovel/{quote(slug)}/{quote(str(code))}",
             title=self._title(item, kind, neighborhood),
             description=clean_text(item.get("titulo") or "") or None,
             property_type=guess_property_type(kind, item.get("titulo")),

@@ -6,18 +6,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from .config import Settings
 from .http import HttpClient
 
 FINGERPRINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("imoview_api", ("retornar-imoveis-disponiveis", "cdn.imoview.com.br", "imoview.com.br")),
-    ("tecimob_api", ("api-sites.tecimob.com.br", "tecimob.com.br")),
     ("kenlo_api", ("kenlo.com.br", "/api/listings/")),
-    ("fastimob_html", ("fastimob",)),
     ("zap_group_html", ('data-cy="rp-property',)),
     ("navent_html", ('data-qa="posting_card',)),
+    ("olx_html", ("olx-adcard", "olx.com.br")),
     ("json_ld", ('"realestatelisting"',)),
 )
 
@@ -60,13 +59,15 @@ def _config_for(suggested: str, url: str, html: str, host: str, city: str) -> di
     path = urlparse(url).path.strip("/")
     base: dict = {"host": host}
 
-    if suggested in {"imoview_api", "tecimob_api"}:
+    if suggested == "imoview_api":
         base["city"] = city
     elif suggested == "kenlo_api":
         base["city_path"] = path.split("/")[-1] or "rio-claro"
         base["max_pages"] = 80
     elif suggested in {"zap_group_html", "navent_html"}:
         base["city_path"] = path
+    elif suggested == "olx_html":
+        base["sale_path"] = path
     elif suggested == "json_ld":
         base["sale_paths"] = _guess_sale_paths(html) or [path]
         base["city"] = city
@@ -82,7 +83,8 @@ def probe(url: str, settings: Settings, city: str = "Rio Claro") -> ProbeResult:
         response = client.get(url)
 
     html = response.text
-    parsed = urlparse(str(response.url))
+    final_url = str(response.url)
+    parsed = urlparse(final_url)
     host = f"{parsed.scheme}://{parsed.netloc}"
 
     scores = _score(html.lower())
@@ -97,12 +99,12 @@ def probe(url: str, settings: Settings, city: str = "Rio Claro") -> ProbeResult:
     title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else ""
 
     return ProbeResult(
-        url=urljoin(url, ""),
+        url=final_url,
         status=response.status_code,
         size=len(response.content),
         title=title,
         suggested_type=suggested,
         confidence=confidence,
         evidence=evidence,
-        suggested_config=_config_for(suggested, url, html, host, city),
+        suggested_config=_config_for(suggested, final_url, html, host, city),
     )

@@ -152,3 +152,85 @@ def test_kenlo_parse_item_maps_fields(kenlo_scraper):
 def test_kenlo_skips_other_cities(kenlo_scraper):
     payload = json.loads((FIXTURES / "kenlo.json").read_text(encoding="utf-8"))
     assert kenlo_scraper._parse_item(payload["data"][1]) is None
+
+
+def test_json_ld_tolerates_unexpected_shapes():
+    html = """
+    <SCRIPT TYPE="application/ld+json">
+    {"@type":"RealEstateListing","offers":{"numberOfItems":1,"itemListElement":[{
+      "url":"https://example.com/imovel/1",
+      "itemOffered":{"@type":["House","Thing"],"address":"Rua 1",
+                     "offeredBy":"Imobiliária","floorSize":{"value":120}}
+    }]}}
+    </SCRIPT>
+    """
+    listing = extract_real_estate_listing(html)
+    assert listing is not None
+    offer = listing["offers"]["itemListElement"][0]
+    # The parser must not crash on a string address or a list @type.
+    import logging
+
+    from imovel.sources.json_ld import JsonLdConfig, JsonLdScraper
+
+    scraper = JsonLdScraper.__new__(JsonLdScraper)
+    scraper.log = logging.getLogger("test-json-ld")
+    config = JsonLdConfig(host="https://example.com", sale_paths=["x"])
+    raw = JsonLdScraper._parse_offer(scraper, offer, config)
+    assert raw is not None
+    assert raw.property_type == "house"
+    assert raw.area_usable == Decimal("120")
+
+
+def test_json_ld_rejects_a_non_dict_offers_shape():
+    from types import SimpleNamespace
+
+    from imovel.sources.json_ld import JsonLdScraper
+
+    scraper = JsonLdScraper.__new__(JsonLdScraper)
+    html = (
+        '<script type="application/ld+json">'
+        '{"@type":"RealEstateListing","offers":[]}</script>'
+    )
+    scraper.client = SimpleNamespace(get=lambda _url: SimpleNamespace(text=html))
+    import logging
+
+    scraper.log = logging.getLogger("test-json-ld")
+    scraper._page_url = lambda path, page: "https://example.com/x"
+    assert scraper._fetch_page("x", 1) == []
+
+
+def test_generic_html_without_page_param_fetches_only_one_page(settings, criteria, monkeypatch):
+    from imovel.sources.generic_html import GenericHtmlScraper
+
+    spec = make_spec(
+        "generic_html",
+        {
+            "host": "https://example.com",
+            "sale_paths": ["venda"],
+            "selectors": {"card": "div", "title": "h2", "price": ".p", "link": "a"},
+        },
+    )
+    scraper = GenericHtmlScraper(spec, criteria, settings, client=None)
+    calls: list[int] = []
+
+    def fake_page(_path, page, _config):
+        calls.append(page)
+        return [object() for _ in range(12)]
+
+    monkeypatch.setattr(scraper, "_fetch_page", fake_page)
+    monkeypatch.setattr(scraper, "_parse_card", lambda _card: None)
+    list(scraper.fetch())
+
+    assert calls == [1]
+    assert scraper.complete is True
+
+
+def test_navent_page_url_stops_when_the_city_path_cannot_be_paginated(settings, criteria):
+    from imovel.sources.navent_html import NaventScraper
+
+    spec = make_spec(
+        "navent_html", {"host": "https://example.com", "city_path": "imoveis-venda-rio-claro"}
+    )
+    scraper = NaventScraper(spec, criteria, settings, client=None)
+    assert scraper._page_url(1) is not None
+    assert scraper._page_url(2) is None

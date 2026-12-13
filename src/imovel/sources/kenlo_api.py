@@ -14,6 +14,7 @@ from typing import Any, cast
 from pydantic import Field
 
 from ..normalize import (
+    absolute_url,
     clean_text,
     external_id_from_url,
     guess_property_type,
@@ -88,9 +89,13 @@ class KenloScraper(Scraper):
                 return
 
             items = payload.get("data") or []
+            if not isinstance(items, list):
+                self.log.warning("unexpected data shape on page %s", page)
+                self.complete = False
+                return
             total = self._update_total(payload, total)
             if not items:
-                self.complete = False
+                self.complete = total == 0
                 return
 
             yield from self._parse_all(items)
@@ -104,12 +109,14 @@ class KenloScraper(Scraper):
     def _update_total(self, payload: dict[str, Any], total: int | None) -> int | None:
         if total is not None:
             return total
-        count = int(payload.get("count") or 0)
+        count = parse_int(payload.get("count")) or 0
         self.log.info("source reports %s listings for the city route", count)
         return count
 
     def _parse_all(self, items: list[dict[str, Any]]) -> Iterator[RawListing]:
         for item in items:
+            if not isinstance(item, dict):
+                continue
             raw = self._parse_item(item)
             if raw is not None:
                 yield raw
@@ -117,10 +124,14 @@ class KenloScraper(Scraper):
     def _fetch_page(self, page: int) -> dict[str, Any] | None:
         response = self.client.get(self._page_url(page), headers={"Accept": "application/json"})
         try:
-            return response.json()
+            payload = response.json()
         except ValueError:
             self.log.warning("non-JSON response on page %s", page)
             return None
+        if not isinstance(payload, dict):
+            self.log.warning("unexpected JSON shape on page %s", page)
+            return None
+        return payload
 
     def _identity(self, item: dict[str, Any]) -> tuple[str, str, str] | None:
         """URL, reference and title, or ``None`` for a foreign/unusable item."""
@@ -132,7 +143,7 @@ class KenloScraper(Scraper):
         relative_url = clean_text(item.get("url") or "")
         if not relative_url:
             return None
-        url = f"{self.config.host.rstrip('/')}/{relative_url.lstrip('/')}"
+        url = absolute_url(self.config.host, relative_url) or relative_url
         reference = clean_text(item.get("property_full_reference") or "") or external_id_from_url(url)
         title = clean_text(item.get("about_title") or "") or clean_text(item.get("heading1") or "")
         return url, reference, title

@@ -84,7 +84,7 @@ def _photo_url(node: Any, selector: str | None) -> list[str]:
         return []
     for attr in PHOTO_ATTRS:
         value = found.attributes.get(attr)
-        if value:
+        if value and not value.strip().lower().startswith("data:"):
             return [value.strip()]
     srcset = found.attributes.get("srcset")
     if srcset:
@@ -107,7 +107,12 @@ class GenericHtmlScraper(Scraper):
             yield from self._fetch_path(path, config)
 
     def _fetch_path(self, path: str, config: GenericHtmlConfig) -> Iterator[RawListing]:
-        for page in range(config.page_start, self.max_pages + config.page_start):
+        pages = (
+            range(config.page_start, self.max_pages + config.page_start)
+            if config.page_param
+            else [config.page_start]
+        )
+        for page in pages:
             cards = self._fetch_page(path, page, config)
             if not cards:
                 # Zero cards can also mean a broken selector; never deactivate on that.
@@ -118,6 +123,8 @@ class GenericHtmlScraper(Scraper):
                 if raw is not None:
                     yield raw
             if len(cards) < config.items_per_page:
+                return
+            if not config.page_param:
                 return
         self.complete = False
 
@@ -147,6 +154,8 @@ class GenericHtmlScraper(Scraper):
         link = _attribute(card, config.selectors.link or "a", config.link_attr)
         if not link:
             return None
+        if link.startswith("//"):
+            return f"https:{link}"
         return f"{config.host.rstrip('/')}{link}" if link.startswith("/") else link
 
     def _numbers(self, card: Any) -> dict[str, object]:

@@ -138,6 +138,10 @@ class Scraper(ABC):
     def config(self) -> SourceConfig:
         return self.spec.config
 
+    def close(self) -> None:
+        """Release resources held by the scraper (browser, clients)."""
+        return None
+
     @property
     def max_pages(self) -> int:
         """Per-source page budget, never above the global ceiling from ``criteria``."""

@@ -94,12 +94,14 @@ class NaventScraper(BrowserScraper):
     def navent_config(self) -> NaventConfig:
         return cast(NaventConfig, self.spec.config)
 
-    def _page_url(self, page: int) -> str:
+    def _page_url(self, page: int) -> str | None:
         config = self.navent_config
         base = f"{self.config.host.rstrip('/')}/{config.city_path.strip('/')}"
         if page <= 1:
             return base
-        return f"{base[:-5]}-{config.page_param}-{page}.html" if base.endswith(".html") else f"{base}"
+        if not base.endswith(".html"):
+            return None
+        return f"{base[:-5]}-{config.page_param}-{page}.html"
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.navent_config
@@ -107,6 +109,9 @@ class NaventScraper(BrowserScraper):
         try:
             for page in range(1, self.max_pages + 1):
                 url = self._page_url(page)
+                if url is None:
+                    self.complete = False
+                    break
                 self.log.info("fetching %s", url)
                 html = self.fetch_html(url, wait_for=PRICE_SELECTOR)
                 if html is None:
@@ -137,7 +142,10 @@ class NaventScraper(BrowserScraper):
         node = card.css_first(LOCATION_SELECTOR)
         location = clean_text(node.text(strip=True)) if node else ""
         parts = [part.strip() for part in location.split(",") if part.strip()]
-        city = parts[-1] if parts else None
+        if len(parts) >= 2 and len(parts[-1]) == 2 and parts[-1].isalpha():
+            city = parts[-2]
+        else:
+            city = parts[-1] if parts else None
         if not same_city(city, config.city):
             self.log.debug("skipping other city: %s", location)
             return None
@@ -193,6 +201,9 @@ class NaventScraper(BrowserScraper):
 
         price_text = clean_text(price_node.text(strip=True))
         condo_fee, iptu = self._fees(price_text)
+        sale_text = CONDO_PATTERN.sub(" ", price_text)
+        sale_text = IPTU_PATTERN.sub(" ", sale_text)
+        price = None if "sob consulta" in price_text.lower() else parse_decimal(sale_text)
         description = clean_text(anchor.text(strip=True)) if anchor is not None else ""
         id_match = ID_PATTERN.search(url)
 
@@ -204,7 +215,7 @@ class NaventScraper(BrowserScraper):
             property_type=guess_property_type(description, url),
             city=city,
             neighborhood=neighborhood,
-            price=parse_decimal(price_text),
+            price=price,
             condo_fee=condo_fee,
             iptu=iptu,
             photos=self._photos(card)[:12],

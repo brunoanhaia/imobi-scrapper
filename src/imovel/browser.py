@@ -58,23 +58,28 @@ class BrowserClient:
             "--disable-gpu",
             "--disable-dev-shm-usage",
         ]
-        # Playwright adds ``--no-sandbox`` unless ``chromium_sandbox`` is explicitly true.
         try:
-            self._browser = self._playwright.chromium.launch(
-                headless=True,
-                args=args,
-                chromium_sandbox=not self.settings.browser_no_sandbox,
-            )
-        except PlaywrightError as error:
-            if self.settings.browser_no_sandbox or "sandbox" not in str(error).lower():
-                raise
-            logger.warning(
-                "Chromium sandbox is unavailable in this container; retrying without it"
-            )
-            self._browser = self._playwright.chromium.launch(
-                headless=True, args=args, chromium_sandbox=False
-            )
-        self._new_context()
+            # Playwright adds ``--no-sandbox`` unless ``chromium_sandbox`` is explicit.
+            try:
+                self._browser = self._playwright.chromium.launch(
+                    headless=True,
+                    args=args,
+                    chromium_sandbox=not self.settings.browser_no_sandbox,
+                )
+            except PlaywrightError as error:
+                if self.settings.browser_no_sandbox or "sandbox" not in str(error).lower():
+                    raise
+                logger.warning(
+                    "Chromium sandbox is unavailable in this container; retrying without it"
+                )
+                self._browser = self._playwright.chromium.launch(
+                    headless=True, args=args, chromium_sandbox=False
+                )
+            self._new_context()
+        except BaseException:
+            # A failed launch/context setup must not leak the driver or a half-open browser.
+            self.__exit__(None, None, None)
+            raise
         return self
 
     def _new_context(self) -> None:

@@ -101,12 +101,13 @@ class ZapGroupScraper(BrowserScraper):
 
         title = clean_text(anchor.attributes.get("title") or "")
         price, condo_fee, iptu = _card_price(_field(card, "price") or "")
+        street = clean_text(_field(card, "street") or "") or None
 
         return RawListing(
             external_id=external_id_from_url(url),
             url=url,
             title=title,
-            description=clean_text(_field(card, "street") or "") or None,
+            address=street,
             property_type=guess_property_type(title, url),
             city=city,
             neighborhood=neighborhood,
@@ -130,6 +131,8 @@ def _card_url(anchor) -> str | None:
 
 def _location(location: str) -> tuple[str | None, str | None]:
     parts = [part.strip() for part in location.split(",") if part.strip()]
+    if len(parts) >= 2 and len(parts[-1]) == 2 and parts[-1].isalpha():
+        return parts[-2], parts[0] if len(parts) > 2 else None
     city = parts[-1] if parts else None
     neighborhood = parts[0] if len(parts) > 1 else None
     return city, neighborhood
@@ -139,8 +142,11 @@ def _card_price(text: str) -> tuple[Decimal | None, Decimal | None, Decimal | No
     lowered = text.lower()
     condo_match = CONDO_PATTERN.search(lowered)
     iptu_match = IPTU_PATTERN.search(lowered)
+    price_text = CONDO_PATTERN.sub(" ", text)
+    price_text = IPTU_PATTERN.sub(" ", price_text)
+    price = None if "sob consulta" in lowered else parse_decimal(price_text)
     return (
-        parse_decimal(text),
+        price,
         parse_decimal(condo_match.group(1)) if condo_match else None,
         parse_decimal(iptu_match.group(1)) if iptu_match else None,
     )
@@ -150,7 +156,7 @@ def _card_photos(card) -> list[str]:
     return [
         node.attributes.get("src") or ""
         for node in card.css("img")
-        if node.attributes.get("src", "").startswith("http")
+        if (node.attributes.get("src") or "").startswith("http")
     ]
 
 

@@ -189,6 +189,7 @@ def run_source(
                 run = persisted
         finally:
             if scraper is not None:
+                scraper.close()
                 run.requests = scraper.requests
                 run.failed_requests = scraper.failed_requests
             elif client is not None:

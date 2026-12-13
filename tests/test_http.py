@@ -139,3 +139,19 @@ def test_streamed_response_keeps_text_and_url(settings):
 
     assert response.text == "<h1>ok</h1>"
     assert str(response.url) == "https://public.example/listing"
+
+
+def test_retry_exhaustion_keeps_the_status_and_skips_the_last_sleep(settings, monkeypatch):
+    sleeps: list[float] = []
+    monkeypatch.setattr("imovel.http.time.sleep", lambda value: sleeps.append(value))
+    capped = settings.model_copy(update={"max_retries": 1, "rate_limit_seconds": 0})
+
+    def handler(_request):
+        return httpx2.Response(503, content=b"busy")
+
+    with HttpClient(capped, transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(HttpError) as error:
+            client.get("https://public.example/listing")
+
+    assert error.value.status == 503
+    assert sleeps == []

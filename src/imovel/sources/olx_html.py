@@ -97,7 +97,9 @@ class OlxScraper(BrowserScraper):
             number = parse_decimal(label)
             for needle, field in keys.items():
                 if needle in label:
-                    found[field] = int(number) if number else None
+                    found[field] = (
+                        number if field == "area" else (int(number) if number else None)
+                    )
         return found
 
     def _parse_card(self, card, config: OlxConfig) -> RawListing | None:
