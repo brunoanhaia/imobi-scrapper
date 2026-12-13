@@ -43,6 +43,7 @@ BULK_ACTIONS = {"yes": "Aprovar", "no": "Remover", "maybe": "Marcar como talvez"
 INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
+MAX_BULK = 5000
 LOGIN_TEMPLATE = "login.html"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
@@ -462,7 +463,12 @@ def bulk_apply(
     filters = Filters.from_query_string(q)
     now = utcnow()
     with session_scope(settings) as session:
-        listings = list(session.scalars(_bulk_statement(filters)))
+        listings = list(session.scalars(_bulk_statement(filters).limit(MAX_BULK + 1)))
+        if len(listings) > MAX_BULK:
+            raise HTTPException(
+                status_code=400,
+                detail=f"muitos imóveis ({MAX_BULK}+); refine os filtros antes de aplicar em lote",
+            )
         for listing in listings:
             row = session.get(Triage, listing.id)
             if row is None:
@@ -768,6 +774,73 @@ SECURITY_HEADERS = {
 NO_SECURITY_HEADERS_PREFIXES = ("/admin", "/docs", "/redoc", "/openapi.json")
 
 
+INVALID_ORIGIN = "Origem inválida"
+
+
+def _maintenance_guard(manager: BackupManager):
+    """Block the UI while a backup restore is running."""
+
+    async def middleware(request: Request, call_next):
+        path = request.url.path
+        allowed = path.startswith("/backup") or path.startswith("/static") or path == "/healthz"
+        if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
+            return HTMLResponse(
+                "<h1>Manutenção</h1><p>Restauração de backup em andamento. "
+                "Tente novamente em instantes.</p>",
+                status_code=503,
+            )
+        return await call_next(request)
+
+    return middleware
+
+
+def _csrf_origin_guard(settings: Settings):
+    """Reject cross-site writes even where no per-form token exists (sqladmin)."""
+    allowed_origins = {host.lower() for host in settings.allowed_host_list}
+
+    async def middleware(request: Request, call_next):
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            if not request.url.path.startswith("/backup"):
+                limit = 2 * 1024 * 1024 if request.url.path.startswith("/admin") else 128 * 1024
+                length = request.headers.get("content-length", "")
+                if length.isdigit() and int(length) > limit:
+                    return HTMLResponse("Requisição muito grande", status_code=413)
+            site = request.headers.get("sec-fetch-site", "").lower()
+            origin = request.headers.get("origin")
+            if site == "cross-site":
+                return HTMLResponse(INVALID_ORIGIN, status_code=403)
+            if origin and origin != "null":
+                host = request.headers.get("host", "").lower()
+                if urlsplit(origin).netloc.lower() not in {host, *allowed_origins}:
+                    return HTMLResponse(INVALID_ORIGIN, status_code=403)
+            elif origin == "null" and site not in {"same-origin", "none"}:
+                # A sandboxed frame can report a null origin; Fetch Metadata still separates
+                # same-origin submissions.
+                return HTMLResponse(INVALID_ORIGIN, status_code=403)
+        return await call_next(request)
+
+    return middleware
+
+
+def _security_headers(settings: Settings):
+    """Attach the baseline headers; skip CSP only for the admin and API docs."""
+
+    async def middleware(request: Request, call_next):
+        response = await call_next(request)
+        skip_csp = request.url.path.startswith(NO_SECURITY_HEADERS_PREFIXES)
+        for name, value in SECURITY_HEADERS.items():
+            if skip_csp and name == "Content-Security-Policy":
+                continue
+            response.headers.setdefault(name, value)
+        if settings.session_https_only:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
+
+    return middleware
+
+
 def build_web(
     app: FastAPI,
     settings: Settings,
@@ -783,8 +856,9 @@ def build_web(
     )
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
+    manager = BackupManager(settings)
     app.state.settings = settings
-    app.state.backup = BackupManager(settings)
+    app.state.backup = manager
     app.state.login_limiter = login_limiter or LoginLimiter()
     app.state.detail_client = httpx.Client(
         headers={
@@ -796,56 +870,9 @@ def build_web(
         event_hooks=guarded_event_hooks(),
     )
     app.include_router(backup_router)
-
-    @app.middleware("http")
-    async def maintenance_guard(request: Request, call_next):
-        manager: BackupManager = app.state.backup
-        path = request.url.path
-        allowed = (
-            path.startswith("/backup") or path.startswith("/static") or path == "/healthz"
-        )
-        if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
-            return HTMLResponse(
-                "<h1>Manutenção</h1><p>Restauração de backup em andamento. "
-                "Tente novamente em instantes.</p>",
-                status_code=503,
-            )
-        return await call_next(request)
-
-    allowed_origins = {host.lower() for host in settings.allowed_host_list}
-
-    @app.middleware("http")
-    async def csrf_origin_guard(request: Request, call_next):
-        """Reject cross-site writes even where no per-form token exists (sqladmin)."""
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            site = request.headers.get("sec-fetch-site", "").lower()
-            origin = request.headers.get("origin")
-            if site == "cross-site":
-                return HTMLResponse("Origem inválida", status_code=403)
-            if origin and origin != "null":
-                host = request.headers.get("host", "").lower()
-                if urlsplit(origin).netloc.lower() not in {host, *allowed_origins}:
-                    return HTMLResponse("Origem inválida", status_code=403)
-            elif origin == "null" and site not in {"same-origin", "none"}:
-                # A sandboxed frame (or a form page with a no-referrer policy) can report a
-                # null origin; Fetch Metadata still tells same-origin submissions apart.
-                return HTMLResponse("Origem inválida", status_code=403)
-        return await call_next(request)
-
-    @app.middleware("http")
-    async def security_headers(request: Request, call_next):
-        response = await call_next(request)
-        skip_csp = request.url.path.startswith(NO_SECURITY_HEADERS_PREFIXES)
-        for name, value in SECURITY_HEADERS.items():
-            if skip_csp and name == "Content-Security-Policy":
-                continue
-            response.headers.setdefault(name, value)
-        if settings.session_https_only:
-            response.headers.setdefault(
-                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-            )
-        return response
-
+    app.middleware("http")(_maintenance_guard(manager))
+    app.middleware("http")(_csrf_origin_guard(settings))
+    app.middleware("http")(_security_headers(settings))
     app.state.image_proxy = ImageProxy(settings, cache_dir=Path(settings.images_cache_dir))
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     app.include_router(router)
