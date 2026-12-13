@@ -49,7 +49,7 @@ jobs:
             pydantic==2.14.4 \
             python-multipart==0.0.34 \
             selectolax==1.0.2 \
-            sqladmin==0.32.0 \
+            sqladmin==0.33.0 \
             "sqlalchemy[asyncio]==2.1.9" \
             tenacity==9.2.1 \
             typer==0.29.2 \
