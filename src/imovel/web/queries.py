@@ -25,6 +25,12 @@ OPTIONS_TTL_SECONDS = 30.0
 _options_cache: dict[str, tuple[float, dict]] = {}
 _options_lock = threading.Lock()
 
+def invalidate_options_cache() -> None:
+    """Drop the filter dropdown cache after a restore."""
+    with _options_lock:
+        _options_cache.clear()
+
+
 def _card_statement(filters: Filters):
     statement = (
         select(Listing, Triage)

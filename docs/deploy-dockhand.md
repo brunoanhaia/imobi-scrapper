@@ -145,11 +145,10 @@ http:
 - Sessions expire after 7 days or 12 hours without activity, and logout rotates the shared
   epoch in `STATE_DIR`, revoking every signed cookie. `SESSION_IDLE_SECONDS` adjusts the idle
   window.
-- `FORWARDED_ALLOW_IPS` defaults to `*`, which trusts `X-Forwarded-For` from any peer. The app
-  is not published outside the Docker network, but any container on the Traefik network could
-  spoof the header. When the Traefik network CIDR is known, set it here (for example
-  `FORWARDED_ALLOW_IPS=172.20.0.0/16`). The login throttle also keeps a per-username bucket,
-  so rotating the header does not remove the account lockout.
+- `FORWARDED_ALLOW_IPS` defaults to loopback. Set it to the Traefik network CIDR (for example
+  `FORWARDED_ALLOW_IPS=172.20.0.0/16`) so the login throttle sees the real client address
+  without trusting a spoofed `X-Forwarded-For` from any container. The throttle also keeps a
+  per-username bucket, so rotating the header does not remove the account lockout.
 - The app always accepts the `localhost`/`127.0.0.1` Host headers so the container healthcheck
   works; `ALLOWED_HOSTS` still restricts the public domain.
 - Database and session secrets are generated in the containers; never commit a real `.env`.

@@ -29,3 +29,28 @@ def test_dump_and_restore_prefer_the_application_role():
     assert 'PGUSER="$APP_DB_USER"' in text
     assert 'PGPASSWORD="$APP_DB_PASSWORD"' in text
     assert text.index('PGUSER="$APP_DB_USER"') < text.index("do_backup()")
+
+
+def test_dump_is_written_atomically():
+    """An interrupted pg_dump must not leave a truncated archive in the prune set."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    do_backup = text.split("do_backup()", 1)[1].split("\n}", 1)[0]
+    assert 'tmp="${target}.tmp.$$"' in do_backup
+    assert '--file "$tmp"' in do_backup
+    assert 'mv "$tmp" "$target"' in do_backup
+    assert '--file "$target"' not in do_backup
+
+
+def test_restore_clears_the_schema_before_pg_restore():
+    """Old dumps do not DROP tables created by newer migrations."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    restore = text.split("restore)", 1)[1].split(";;", 1)[0]
+    assert "DROP SCHEMA IF EXISTS public CASCADE" in restore
+    assert "pg_terminate_backend" in restore
+    assert restore.index("DROP SCHEMA IF EXISTS public CASCADE") < restore.index("pg_restore")
+
+
+def test_loop_stops_on_sigterm():
+    text = SCRIPT.read_text(encoding="utf-8")
+    loop = text.split("loop)", 1)[1].split(";;", 1)[0]
+    assert "trap 'exit 0' TERM INT" in loop

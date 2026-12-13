@@ -11,6 +11,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -136,6 +137,9 @@ def check_links(
     client: HttpClient | None = None,
     on_progress: Callable[[LinkCheckResult], None] | None = None,
 ) -> LinkCheckResult:
+    if (Path(settings.state_dir) / "maintenance").exists():
+        logger.info("database maintenance in progress; skipping link checks")
+        return LinkCheckResult()
     targets = _targets(settings, limit, source_id)
     result = LinkCheckResult()
     own_client = client is None

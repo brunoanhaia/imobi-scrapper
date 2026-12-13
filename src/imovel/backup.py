@@ -75,11 +75,16 @@ class BackupManager:
         self.flag = self.state_dir / "maintenance"
         self.lock_path = self.state_dir / "backup.lock"
         self.maintenance = threading.Event()
-        if self.flag.exists():
-            logger.warning("removing a stale maintenance flag from a previous run")
-            self.flag.unlink(missing_ok=True)
         self._lock = threading.Lock()
         self._restore_lock = threading.Lock()
+        if self.flag.exists():
+            try:
+                # Another worker may be restoring right now; only clear a truly stale flag.
+                with self._exclusive():
+                    logger.warning("removing a stale maintenance flag from a previous run")
+                    self.flag.unlink(missing_ok=True)
+            except BackupBusy:
+                logger.info("maintenance flag belongs to a running restore")
         # Monotonic boundary for restores: in-flight background probes capture this value and
         # discard their result when a restore happened meanwhile.
         self.generation = 0
@@ -102,6 +107,7 @@ class BackupManager:
             except (BackupError, OSError, sqlite3.Error):
                 path.unlink(missing_ok=True)
                 raise
+            self._prune_downloads()
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         return path, f"imovel-{stamp}.dump"
 
@@ -113,11 +119,19 @@ class BackupManager:
             self._enter_maintenance()
             try:
                 self.dump(safety)
-                self._prune_safety()
                 self._apply(uploaded)
+                # Only prune after a successful restore; a failed attempt must keep every
+                # safety dump that could still rescue the database.
+                self._prune_safety()
             finally:
                 self._leave_maintenance()
         logger.info("database restored from an uploaded archive")
+        try:  # the filter dropdown is cached in the web process
+            from .web.queries import invalidate_options_cache
+
+            invalidate_options_cache()
+        except Exception:  # noqa: BLE001 - backup must not fail because a cache hook did
+            logger.debug("could not clear the filter options cache", exc_info=True)
         return safety
 
     @contextmanager
@@ -147,19 +161,21 @@ class BackupManager:
             raise BackupError(f"arquivo inválido: {self._error_text(result)}")
 
     def safety_dumps(self) -> list[dict]:
-        files = sorted(
-            self.directory.glob(f"{SAFETY_PREFIX}*.dump"),
-            key=lambda item: item.stat().st_mtime,
-            reverse=True,
-        )
-        return [
-            {
-                "name": path.name,
-                "size": path.stat().st_size,
-                "when": datetime.fromtimestamp(path.stat().st_mtime, UTC),
-            }
-            for path in files
-        ]
+        dumps: list[dict] = []
+        for path in self.directory.glob(f"{SAFETY_PREFIX}*.dump"):
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                continue
+            dumps.append(
+                {
+                    "name": path.name,
+                    "size": stat.st_size,
+                    "when": datetime.fromtimestamp(stat.st_mtime, UTC),
+                }
+            )
+        dumps.sort(key=lambda item: item["when"], reverse=True)
+        return dumps
 
     def safety_path(self, name: str) -> Path | None:
         """Resolve a safety dump name without allowing path traversal."""
@@ -206,6 +222,7 @@ class BackupManager:
                 raise BackupError(f"restauração do SQLite falhou: {error}") from error
         else:
             self._terminate_connections()
+            self._reset_public_schema()
             try:
                 result = subprocess.run(  # nosec B603 - fixed binary, no shell
                     [
@@ -278,6 +295,18 @@ class BackupManager:
                 )
         except psycopg.Error as error:  # best effort: pg_restore reports the real problem
             logger.warning("could not terminate other database sessions: %s", error)
+
+    def _reset_public_schema(self) -> None:
+        """Drop objects that a newer schema added; old dumps do not DROP them with CASCADE."""
+        try:
+            args, options = pg_dialect.dialect().create_connect_args(self.url)
+            defaults = {"host": "localhost", "port": 5432, "connect_timeout": 10}
+            conninfo = make_conninfo(*args, **(defaults | options))
+            with psycopg.connect(conninfo, autocommit=True) as connection:
+                connection.execute("DROP SCHEMA IF EXISTS public CASCADE")
+                connection.execute("CREATE SCHEMA public")
+        except psycopg.Error as error:
+            raise BackupError(f"não foi possível limpar o schema public: {error}") from error
 
     def _pg_env(self) -> dict[str, str]:
         env = os.environ.copy()

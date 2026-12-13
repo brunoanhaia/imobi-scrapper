@@ -61,7 +61,7 @@ x-app-env: &app-env
   ALLOWED_HOSTS: "${APP_DOMAIN:?Set APP_DOMAIN}"
   # * trusts any peer's X-Forwarded-For. The app is not published outside the Docker
   # network, but prefer the Traefik network CIDR here when it is known.
-  FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
+  FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
 
 services:
   db:

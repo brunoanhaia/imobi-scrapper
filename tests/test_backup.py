@@ -92,3 +92,29 @@ def test_terminate_connections_preserves_credentials_and_tls_options(tmp_path, m
     assert parsed["connect_timeout"] == "7"
     assert parsed["password"] == "p%40ss w0rd'x"
     assert "pg_terminate_backend" in captured["sql"]
+
+
+def test_failed_restore_keeps_the_safety_dump(tmp_path):
+    """A failed _apply must not prune the archive that can still rescue the database."""
+    from imovel.backup import BackupError, BackupManager
+    from imovel.config import Settings
+
+    db = tmp_path / "db.sqlite"
+    db.touch()
+    manager = BackupManager(
+        Settings(
+            _env_file=None,
+            database_url=f"sqlite:///{db}",
+            backup_dir=str(tmp_path / "backups"),
+            state_dir=str(tmp_path / "state"),
+        )
+    )
+
+    def fail(_uploaded):
+        raise BackupError("boom")
+
+    manager._apply = fail  # type: ignore[method-assign]
+    with pytest.raises(BackupError):
+        manager.restore(db)
+
+    assert list((tmp_path / "backups").glob("pre-restore-*.dump"))

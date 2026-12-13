@@ -43,7 +43,16 @@ do_backup() {
         target="${base}-${n}${SUFFIX}"
         n=$((n + 1))
     done
-    pg_dump --format=custom --no-owner --no-privileges --file "$target"
+    # Write to a sibling temp file and move atomically: an interrupted dump must never
+    # look like a valid archive to the prune/restore paths.
+    tmp="${target}.tmp.$$"
+    if pg_dump --format=custom --no-owner --no-privileges --file "$tmp"; then
+        mv "$tmp" "$target"
+    else
+        rm -f "$tmp"
+        echo "backup failed" >&2
+        return 1
+    fi
     echo "backup written to $target ($(du -h "$target" | cut -f1))"
     if [ "$prune_after" -eq 1 ]; then
         prune
@@ -81,14 +90,21 @@ case "${1:-backup}" in
         [ -f "$file" ] || { echo "backup not found: $file" >&2; exit 2; }
         echo "safety backup before restore:"
         do_backup --no-prune
+        # Older dumps do not contain (and therefore do not DROP) tables added by newer
+        # migrations; clearing the schema first makes any version restorable.
+        psql --dbname "$PGDATABASE" -v ON_ERROR_STOP=1 -c \
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()" >/dev/null
+        psql --dbname "$PGDATABASE" -v ON_ERROR_STOP=1 -c \
+            "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public" >/dev/null
         pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --dbname "$PGDATABASE" "$file"
         echo "restored $file"
         prune
         ;;
     loop)
+        trap 'exit 0' TERM INT
         while :; do
             do_backup || echo "backup failed" >&2
-            sleep "$INTERVAL"
+            sleep "$INTERVAL" & wait $! || true
         done
         ;;
     *)

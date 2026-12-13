@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
@@ -146,6 +147,8 @@ def run_source(
     max_price: int | None = None,
 ) -> Run:
     source_id, name, type_name, config, _enabled = row
+    if (Path(settings.state_dir) / "maintenance").exists():
+        raise RuntimeError("database maintenance in progress; source skipped")
     logger.info("starting source %s (%s)", source_id, name)
 
     with session_scope(settings) as session:

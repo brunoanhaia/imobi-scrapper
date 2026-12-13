@@ -13,6 +13,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ..admin_account import verify_admin_password
+from ..auth import login_keys
 from ..backup import BackupBusy, BackupError, BackupManager
 from .common import CSRF_INVALID, csrf_token, ensure_auth, settings_of, templates, verify_csrf
 
@@ -36,15 +37,15 @@ def _context(request: Request, **extra: object) -> dict:
     return context
 
 
-def _error_page(request: Request, message: str) -> Response:
+def _error_page(request: Request, message: str, status_code: int = 400) -> Response:
     return templates.TemplateResponse(
-        request, BACKUP_TEMPLATE, _context(request, error=message), status_code=400
+        request, BACKUP_TEMPLATE, _context(request, error=message), status_code=status_code
     )
 
 
-def _save_upload(file: UploadFile, limit: int) -> Path:
+def _save_upload(file: UploadFile, limit: int, directory: Path) -> Path:
     """Copy the uploaded archive to a temporary file, enforcing the size limit."""
-    handle, name = tempfile.mkstemp(prefix="imovel-upload-", suffix=".dump")
+    handle, name = tempfile.mkstemp(prefix="imovel-upload-", suffix=".dump", dir=directory)
     path = Path(name)
     total = 0
     completed = False
@@ -122,22 +123,37 @@ async def backup_restore(
     if not settings.backup_enabled:
         raise HTTPException(status_code=404, detail=BACKUP_DISABLED)
     verify_csrf(request, csrf)
+    limiter = request.app.state.login_limiter
+    keys = login_keys(request.client.host if request.client else None, "restore")
+    wait = max(limiter.locked_for(key) for key in keys)
+    if wait > 0:
+        return _error_page(
+            request,
+            f"Muitas tentativas. Tente novamente em {int(wait) + 1}s.",
+            status_code=429,
+        )
     if confirmation.strip().upper() != "RESTAURAR":
         return _error_page(request, "Digite RESTAURAR para confirmar a substituição dos dados.")
     if not verify_admin_password(settings, password):
+        for key in keys:
+            limiter.register_failure(key)
         return _error_page(request, "Senha do admin incorreta.")
+    for key in keys:
+        limiter.reset(key)
 
+    manager: BackupManager = request.app.state.backup
     limit = settings.backup_max_upload_mb * 1024 * 1024
     if file.size is not None and file.size > limit:
         return _error_page(request, f"Arquivo maior que {settings.backup_max_upload_mb} MB.")
     try:
-        path = await run_in_threadpool(_save_upload, file, limit)
-    except OSError as error:
+        path = await run_in_threadpool(_save_upload, file, limit, manager.directory)
+    except (BackupError, OSError) as error:
         return _error_page(request, f"não foi possível ler o arquivo: {error}")
     try:
-        manager: BackupManager = request.app.state.backup
-        manager.validate(path)
+        await run_in_threadpool(manager.validate, path)
         await run_in_threadpool(manager.restore, path)
+    except BackupBusy as error:
+        return _error_page(request, str(error), status_code=409)
     except BackupError as error:
         return _error_page(request, str(error))
     finally:

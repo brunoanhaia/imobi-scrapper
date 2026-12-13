@@ -1656,3 +1656,41 @@ def test_price_order_has_an_id_tie_breaker():
     sql = str(_order(select(Listing), "price").compile(dialect=postgresql.dialect()))
 
     assert "ORDER BY listing.price ASC NULLS LAST, listing.id DESC" in sql
+
+
+def test_restore_password_is_rate_limited(client):
+    _login(client)
+    token = _csrf(client)
+    for _ in range(5):
+        response = client.post(
+            "/backup/restore",
+            data={"csrf": token, "password": "nope", "confirmation": "RESTAURAR"},  # nosec B105
+            files={"file": ("backup.dump", b"x", "application/octet-stream")},
+        )
+        assert response.status_code == 400
+
+    response = client.post(
+        "/backup/restore",
+        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+        files={"file": ("backup.dump", b"x", "application/octet-stream")},
+    )
+    assert response.status_code == 429
+
+
+def test_restore_reports_backup_busy_as_conflict(client, monkeypatch):
+    from imovel.backup import BackupBusy
+
+    _login(client)
+    token = _csrf(client)
+
+    def busy(_self, _path):
+        raise BackupBusy("em andamento")
+
+    monkeypatch.setattr("imovel.backup.BackupManager.restore", busy)
+    response = client.post(
+        "/backup/restore",
+        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+        files={"file": ("backup.dump", b"SQLite format 3\x00", "application/octet-stream")},
+    )
+
+    assert response.status_code == 409
