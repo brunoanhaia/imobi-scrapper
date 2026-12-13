@@ -140,7 +140,7 @@ def _criteria_with_overrides(
     )
 
 
-def run_source(  # pylint: disable=too-many-locals,too-complex
+def run_source(  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
     settings: Settings,
     row: tuple[str, str, str, dict, bool],
     min_price: int | None = None,

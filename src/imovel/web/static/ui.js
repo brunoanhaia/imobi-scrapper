@@ -40,6 +40,10 @@
   var flushing = false;
   var toastTimer = null;
 
+  function ignoreError() {
+    // A failed queue flush is retried on the next online/DOMContentLoaded event.
+  }
+
   function toast(message) {
     var element = document.getElementById('toast');
     if (!element) return;
@@ -60,7 +64,7 @@
     if (banner) banner.hidden = online || document.getElementById('deck') !== null;
   }
 
-  // eslint-disable-next-line complexity
+  /* eslint-disable complexity */
   async function flushQueue() {
     if (flushing) return;
     var queue = readQueue();
@@ -121,6 +125,7 @@
     if (rejected > 0) parts.push(rejected + ' decisão(ões) não puderam ser salvas');
     if (parts.length) toast(parts.join(' · '));
   }
+  /* eslint-enable complexity */
 
   function retryTriage(event) {
     var elt = event?.detail?.elt;
@@ -174,14 +179,14 @@
     if (event.persisted) window.location.reload();
   });
 
-  window.addEventListener('online', () => flushQueue().catch(() => {}));
+  window.addEventListener('online', () => flushQueue().catch(ignoreError));
   window.addEventListener('offline', () => {
     setOnlineState(false);
   });
 
   document.addEventListener('DOMContentLoaded', () => {
     setOnlineState(navigator.onLine !== false);
-    flushQueue().catch(() => {});
+    flushQueue().catch(ignoreError);
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'auto';
     }

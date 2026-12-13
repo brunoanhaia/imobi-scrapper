@@ -1568,8 +1568,8 @@ def test_long_external_ids_are_hashed_instead_of_raising():
     for model in (RawListing, Listing):
         assert model(external_id=prefix, url="https://example.com/1").external_id == prefix
         hashed = model(external_id=long_id, url="https://example.com/1").external_id
-        assert hashed.startswith("sha1:")
-        assert len(hashed) == 45
+        assert hashed.startswith("sha256:")
+        assert len(hashed) == 47
         assert hashed == model(external_id=long_id, url="https://example.com/1").external_id
 
 

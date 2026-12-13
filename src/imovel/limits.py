@@ -34,10 +34,8 @@ def validate_external_id(value: object) -> str | None:
     identifier = str(value)
     limit = STRING_LIMITS["external_id"]
     if len(identifier) > limit:
-        digest = hashlib.sha1(  # nosec B324 - non-security identity hash
-            identifier.encode("utf-8"), usedforsecurity=False
-        ).hexdigest()
-        return f"sha1:{digest}"
+        digest = hashlib.sha256(identifier.encode("utf-8")).hexdigest()[:40]
+        return f"sha256:{digest}"
     return identifier
 
 
