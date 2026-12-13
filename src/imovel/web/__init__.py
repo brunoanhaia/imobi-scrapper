@@ -336,9 +336,8 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         health_banner = banner_message(source_health(session, settings))
 
     query = filters.as_query()
-    next_url = f"{request.url.path}?{query}&page={page + 1}" if query else (
-        f"{request.url.path}?page={page + 1}"
-    )
+    next_params = [part for part in (query, f"sort={sort}", f"page={page + 1}") if part]
+    next_url = f"{request.url.path}?{'&'.join(next_params)}"
     bulk = request.query_params.get("bulk")
     bulk = bulk if bulk in BULK_DECISIONS else None
     bulk_count_raw = request.query_params.get("count")
@@ -360,7 +359,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         "saved_filters": saved_filters,
         "health_banner": health_banner,
         "title": title,
-        "current_url": f"{request.url.path}?{query}" if query else request.url.path,
+        "current_url": f"{request.url.path}?{'&'.join(part for part in (query, f'sort={sort}') if part)}",
         "bulk": bulk,
         "bulk_count": bulk_count,
         "bulk_batch": bulk_batch,
@@ -402,7 +401,8 @@ def talvez(request: Request) -> Response:
 
 @router.get("/descartados", response_class=HTMLResponse)
 def descartados(request: Request) -> Response:
-    return _list_page(request, "no", "Descartados", "recent")
+    sort = request.query_params.get("sort") or "recent"
+    return _list_page(request, "no", "Descartados", sort)
 
 
 @router.get("/deck", response_class=HTMLResponse)

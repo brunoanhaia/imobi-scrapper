@@ -1599,5 +1599,50 @@ def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
             assert sentinel is None
         else:
             assert sentinel is not None
-            assert sentinel.attributes["hx-get"] == f"/novos?page={expected}"
+            assert sentinel.attributes["hx-get"] == f"/novos?sort=recent&page={expected}"
     assert requested_pages == [1, 2, 2]
+
+
+def test_next_url_keeps_the_active_sort(client, monkeypatch):
+    """Changing sort and scrolling must not fall back to the default order."""
+    from imovel import web
+
+    _login(client)
+
+    def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None):
+        return [], True, 0
+
+    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    response = client.get("/novos?sort=price", headers={"HX-Request": "true"})
+    sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
+
+    assert sentinel is not None
+    assert sentinel.attributes["hx-get"] == "/novos?sort=price&page=2"
+
+
+def test_filter_form_keeps_the_active_sort(client):
+    _login(client)
+
+    body = client.get("/novos?sort=ppm2").text
+
+    assert '<input type="hidden" name="sort" value="ppm2">' in body
+
+
+def test_descartados_honours_the_sort_parameter(client):
+    _login(client)
+
+    body = client.get("/descartados?sort=price").text
+
+    assert 'class="sort-link active">preço' in body
+
+
+def test_price_order_has_an_id_tie_breaker():
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+
+    from imovel.models import Listing
+    from imovel.web.queries import _order
+
+    sql = str(_order(select(Listing), "price").compile(dialect=postgresql.dialect()))
+
+    assert "ORDER BY listing.price ASC NULLS LAST, listing.id DESC" in sql

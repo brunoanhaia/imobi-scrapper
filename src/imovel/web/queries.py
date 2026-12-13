@@ -49,11 +49,16 @@ def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, 
 
 
 def _order(statement, sort: str):
+    # The id tie-breaker keeps equal prices/ratios stable across pages; without it Postgres
+    # may return the same row twice (or skip one) when the page boundary falls on a tie.
     if sort == "price":
-        return statement.order_by(Listing.price.asc().nulls_last())
+        return statement.order_by(Listing.price.asc().nulls_last(), Listing.id.desc())
     if sort == "ppm2":
         area = func.coalesce(Listing.area_usable, Listing.area_land)
-        return statement.order_by((Listing.price / func.nullif(area, 0)).asc().nulls_last())
+        return statement.order_by(
+            (Listing.price / func.nullif(area, 0)).asc().nulls_last(),
+            Listing.id.desc(),
+        )
     return statement.order_by(Listing.first_seen_at.desc(), Listing.id.desc())
 
 
