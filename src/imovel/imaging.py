@@ -16,6 +16,7 @@ from urllib.parse import urlparse, urlsplit
 
 import httpx
 
+from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import PROJECT_ROOT, Settings
 from .netguard import OutboundURLRejected, PinnedTransport, validate_outbound_url
 
@@ -80,7 +81,7 @@ class ImageProxy:
         self._user_agent = getattr(settings, "user_agent", "imovel-image-proxy/0.1")
         self._client = httpx.Client(
             transport=transport if transport is not None else PinnedTransport(),
-            follow_redirects=True,
+            follow_redirects=False,
             event_hooks={"request": [self._validate_request]},
             timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),
         )
@@ -200,7 +201,7 @@ class ImageProxy:
         }
         max_bytes = int(getattr(self.settings, "images_max_bytes", DEFAULT_MAX_BYTES))
         try:
-            with self._client.stream("GET", url, headers=headers) as response:
+            with stream_with_redirects(self._client, "GET", url, headers=headers) as response:
                 if response.status_code != 200:
                     logger.warning("image request for %s returned HTTP %s", host, response.status_code)
                     raise ImageUnavailable(f"HTTP {response.status_code} for {url}")
@@ -214,16 +215,15 @@ class ImageProxy:
                     logger.warning("image request for %s returned an SVG", host)
                     raise ImageUnavailable(f"SVG images are not proxied: {url}")
 
-                data = bytearray()
-                for chunk in response.iter_bytes():
-                    data.extend(chunk)
-                    if len(data) > max_bytes:
-                        logger.warning("image request for %s exceeded %s bytes", host, max_bytes)
-                        raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
+                try:
+                    data = read_bounded(response, max_bytes)
+                except BodyLimitExceeded:
+                    logger.warning("image request for %s exceeded %s bytes", host, max_bytes)
+                    raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}") from None
         except httpx.HTTPError as exc:
             logger.warning("image request for %s failed: %s", host, exc)
             raise ImageUnavailable(f"failed to fetch image {url}") from exc
-        return bytes(data), media_type
+        return data, media_type
 
     def _cache_key(self, url: str, width: int | None) -> str:
         token = f"{url}|{'' if width is None else width}"
@@ -247,6 +247,21 @@ class ImageProxy:
         with self._meta_lock:
             self._meta_cache.pop(key, None)
 
+    def _invalidate(self, key: str) -> None:
+        """Remove a cache entry (an SVG stored before the download-side rejection landed)."""
+        removed = 0
+        for suffix in (".bin", ".json"):
+            path = self.cache_dir / f"{key}{suffix}"
+            try:
+                removed += path.stat().st_size
+            except OSError:
+                pass
+            self._unlink(path)
+        self._forget_media_type(key)
+        if removed:
+            with self._cache_lock:
+                self._cache_bytes = max(0, self._cache_bytes - removed)
+
     def _read_cache(self, key: str) -> tuple[bytes, str] | None:
         try:
             content = (self.cache_dir / f"{key}.bin").read_bytes()
@@ -261,6 +276,11 @@ class ImageProxy:
             except (OSError, ValueError, KeyError, TypeError):
                 return None
             self._remember_media_type(key, media_type)
+        if media_type.lower().startswith("image/svg"):
+            # A pre-upgrade cache may still hold an SVG; drop it instead of serving it.
+            logger.warning("dropping cached SVG image %s", key)
+            self._invalidate(key)
+            return None
         logger.debug("image cache hit for %s", key)
         return content, media_type
 

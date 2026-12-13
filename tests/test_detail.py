@@ -215,3 +215,36 @@ def test_fetch_detail_caps_the_response_size(settings):
     with httpx.Client(transport=transport) as client:
         with pytest.raises(DetailFetchError, match="exceeds"):
             fetch_detail("https://example.com/imovel/1", settings, client=client)
+
+
+class _RecordingStream(httpx.SyncByteStream):
+    """Yield fixed chunks and record how many the reader actually consumed."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+        self.consumed = 0
+        self.closed = False
+
+    def __iter__(self):
+        for chunk in self._chunks:
+            self.consumed += 1
+            yield chunk
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_fetch_detail_stops_reading_at_the_cap(settings):
+    """The cap must abort the read, not buffer everything and then complain."""
+    stream = _RecordingStream([b"x" * DETAIL_MAX_BYTES, b"overflow", b"never-read"])
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, headers={"Content-Type": "text/html"}, stream=stream
+        )
+    )
+    with httpx.Client(transport=transport) as client:
+        with pytest.raises(DetailFetchError, match="exceeds"):
+            fetch_detail("https://example.com/imovel/1", settings, client=client)
+
+    assert stream.consumed == 2
+    assert stream.closed

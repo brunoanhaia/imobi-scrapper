@@ -15,9 +15,13 @@ def test_loopback_detection():
     assert not _is_loopback("192.168.1.10")
 
 
-def test_serve_refuses_public_bind_with_default_credentials(monkeypatch):
-    for name in ("ADMIN_PASSWORD", "ADMIN_SECRET_KEY", "ALLOWED_HOSTS", "ALLOW_INSECURE_DEFAULTS"):
+def test_serve_refuses_public_bind_with_default_credentials(monkeypatch, tmp_path):
+    # A developer .env would supply strong secrets and let ``serve`` start a real server.
+    monkeypatch.chdir(tmp_path)
+    for name in ("ALLOWED_HOSTS", "ALLOW_INSECURE_DEFAULTS"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin")
+    monkeypatch.setenv("ADMIN_SECRET_KEY", "insecure-development-key")
 
     result = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "0"])
 
@@ -25,9 +29,11 @@ def test_serve_refuses_public_bind_with_default_credentials(monkeypatch):
     assert "development credentials" in result.output
 
 
-def test_serve_refuses_empty_secrets_even_on_loopback(monkeypatch):
+def test_serve_refuses_empty_secrets_even_on_loopback(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ADMIN_PASSWORD", "")
     monkeypatch.setenv("ADMIN_SECRET_KEY", "")
+    monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
     monkeypatch.delenv("ALLOW_INSECURE_DEFAULTS", raising=False)
 
     result = CliRunner().invoke(app, ["serve", "--host", "127.0.0.1", "--port", "0"])

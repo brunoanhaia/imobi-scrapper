@@ -12,7 +12,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ..sessions import SessionEpoch
+from ..sessions import SessionEpoch, session_active
 
 SESSION_TOUCH_SECONDS = 60.0
 ADMIN_CSRF_COOKIE = "admin_csrf"
@@ -24,42 +24,40 @@ ADMIN_BODY_LIMIT = 2 * 1024 * 1024
 
 
 class SessionIdleMiddleware(BaseHTTPMiddleware):
-    """Enforce the idle timeout and the server-side session epoch."""
+    """Enforce the idle/absolute lifetimes and the server-side session epoch."""
 
-    SKIP_PREFIXES = ("/static", "/img", "/healthz", "/readyz", "/admin/statics")
+    SKIP_PREFIXES = ("/static", "/healthz", "/readyz", "/admin/statics")
+    # Images must still be revoked, but a long gallery must not keep the session alive.
+    NO_REFRESH_PREFIXES = ("/img",)
 
     def __init__(
         self,
         app: ASGIApp,
         epoch: SessionEpoch,
         idle_seconds: int,
+        max_age_seconds: int,
         touch_seconds: float = SESSION_TOUCH_SECONDS,
     ) -> None:
         """Store the epoch store and timeouts."""
         super().__init__(app)
         self.epoch = epoch
         self.idle_seconds = idle_seconds
+        self.max_age_seconds = max_age_seconds
         self.touch_seconds = touch_seconds
 
     async def dispatch(self, request: Request, call_next):
         """Clear a session that is expired, from another epoch, or inactive too long."""
         session = request.session
-        if session.get("authenticated") and not request.url.path.startswith(self.SKIP_PREFIXES):
-            now = time.time()
-            current = self.epoch.current()
-            try:
-                seen = float(session.get("last_seen", 0))
-            except (TypeError, ValueError):
-                seen = 0
-            if session.get("epoch") is None or "last_seen" not in session:
-                # Sessions created before this middleware was deployed are upgraded once.
-                session["epoch"] = current
-                session["last_seen"] = now
-            elif session["epoch"] != current:
-                session.clear()
-            elif now - seen > self.idle_seconds:
-                session.clear()
-            elif now - seen > self.touch_seconds:
+        path = request.url.path
+        if not session.get("authenticated") or path.startswith(self.SKIP_PREFIXES):
+            return await call_next(request)
+        now = time.time()
+        if not session_active(
+            session, self.epoch.current(), self.idle_seconds, self.max_age_seconds, now
+        ):
+            session.clear()
+        elif not path.startswith(self.NO_REFRESH_PREFIXES):
+            if now - float(session["last_seen"]) > self.touch_seconds:
                 session["last_seen"] = now
         return await call_next(request)
 
@@ -116,7 +114,13 @@ class RequestGuardMiddleware:
                 replayed = True
                 return {"type": "http.request", "body": body, "more_body": False}
 
-            await self.app(scope, replay, send)
+            if path.startswith("/admin"):
+                # A failed admin login returns a 400 form; inject the token there too so the
+                # user can retry without reloading.
+                token = Request(scope).cookies.get(self.cookie_name) or ""
+                await self.app(scope, replay, self._injecting_send(send, token, False))
+            else:
+                await self.app(scope, replay, send)
             return
         if method == "GET" and path == "/admin/logout":
             query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
@@ -162,7 +166,12 @@ class RequestGuardMiddleware:
         return secrets.compare_digest(expected.encode("utf-8"), submitted.encode("utf-8"))
 
     def _admin_token_ok(self, scope: Scope, body: bytes) -> bool:
+        # Header (AJAX/DELETE), query string (multipart forms, whose body is not parsed here)
+        # and the urlencoded field are all accepted.
         submitted = self._header(scope, "x-csrf-token")
+        if not submitted:
+            query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+            submitted = (query.get("csrf") or [""])[0]
         if not submitted:
             content_type = self._header(scope, "content-type").split(";", 1)[0].strip().lower()
             if content_type == "application/x-www-form-urlencoded":
@@ -183,7 +192,9 @@ class RequestGuardMiddleware:
                 headers = list(message.get("headers", []))
                 content_type = _header_bytes(headers, b"content-type")
                 encoding = _header_bytes(headers, b"content-encoding")
-                if message["status"] != 200 or not content_type.startswith(b"text/html") or encoding:
+                # Inject at any status: sqladmin renders validation failures (including a
+                # wrong password) as 400/422 HTML forms.
+                if not content_type.startswith(b"text/html") or encoding:
                     state["passthrough"] = True
                     await send(message)
                     return
@@ -217,7 +228,13 @@ class RequestGuardMiddleware:
                 if self.secure:
                     cookie += "; Secure"
                 headers.append((b"set-cookie", cookie.encode("latin-1")))
-            await send({"type": "http.response.start", "status": 200, "headers": headers})
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": start.get("status", 200),
+                    "headers": headers,
+                }
+            )
             await send({"type": "http.response.body", "body": data, "more_body": False})
 
         return wrapper
@@ -236,14 +253,24 @@ ADMIN_SCRIPT = """
 (function () {
   var meta = document.querySelector('meta[name="admin-csrf-token"]');
   if (!meta) return;
+  var token = meta.content;
   function add(form) {
     if (!form || form.tagName !== 'FORM') return;
-    if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+    if ((form.getAttribute('method') || 'get').toLowerCase() === 'get') return;
+    var enctype = (form.getAttribute('enctype') || '').toLowerCase();
+    if (enctype.indexOf('multipart/form-data') !== -1) {
+      try {
+        var url = new URL(form.getAttribute('action') || location.href, location.origin);
+        url.searchParams.set('csrf', token);
+        form.action = url.toString();
+      } catch (e) {}
+      return;
+    }
     if (form.querySelector('input[name="csrf"]')) return;
     var input = document.createElement('input');
     input.type = 'hidden';
     input.name = 'csrf';
-    input.value = meta.content;
+    input.value = token;
     form.appendChild(input);
   }
   document.addEventListener('submit', function (event) { add(event.target); }, true);
@@ -251,10 +278,42 @@ ADMIN_SCRIPT = """
   document.querySelectorAll('a[href*="/logout"]').forEach(function (link) {
     try {
       var url = new URL(link.href, location.origin);
-      url.searchParams.set('csrf', meta.content);
+      url.searchParams.set('csrf', token);
       link.href = url.toString();
     } catch (e) {}
   });
+  function risky(method) {
+    method = (method || 'GET').toUpperCase();
+    return method !== 'GET' && method !== 'HEAD';
+  }
+  if (window.fetch) {
+    var originalFetch = window.fetch;
+    window.fetch = function (input, init) {
+      init = init || {};
+      var method = init.method || (input && input.method) || 'GET';
+      if (risky(method)) {
+        try {
+          var headers = new Headers(init.headers || (input && input.headers) || undefined);
+          headers.set('X-CSRF-Token', token);
+          init = Object.assign({}, init, { headers: headers });
+          if (input && input.method && !init.method) init.method = input.method;
+        } catch (e) {}
+      }
+      return originalFetch.call(this, input, init);
+    };
+  }
+  var originalOpen = XMLHttpRequest.prototype.open;
+  var originalSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method) {
+    this.__csrfMethod = method;
+    return originalOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function () {
+    if (risky(this.__csrfMethod)) {
+      try { this.setRequestHeader('X-CSRF-Token', token); } catch (e) {}
+    }
+    return originalSend.apply(this, arguments);
+  };
 })();
 </script>
 """

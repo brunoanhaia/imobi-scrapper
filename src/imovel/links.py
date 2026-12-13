@@ -130,7 +130,8 @@ def check_links(
     targets = _targets(settings, limit, source_id)
     result = LinkCheckResult()
     own_client = client is None
-    client = client or HttpClient(settings)
+    # Reuse one keep-alive pool, but keep the SSRF guard on every redirect hop.
+    client = client or HttpClient(settings, validate_outbound=True)
     statuses: list[tuple[int, int | None]] = []
 
     try:

@@ -169,6 +169,24 @@ def test_caches_downloaded_image(tmp_path: Path) -> None:
     assert len(list(cache_dir.glob("*.json"))) == 1
 
 
+def test_cached_svg_is_rejected_and_invalidated(tmp_path: Path) -> None:
+    """A pre-upgrade cache entry must not bypass the SVG rejection on a cache hit."""
+    cache_dir = tmp_path / "cache"
+    transport = make_image_transport(content=b"<svg/>", content_type="image/svg+xml")
+    with ImageProxy(make_settings(), cache_dir=cache_dir, transport=transport) as proxy:
+        key = proxy._cache_key("https://cdn.example.com/photo.svg", None)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (cache_dir / f"{key}.bin").write_bytes(b"<svg/>")
+        (cache_dir / f"{key}.json").write_text(
+            json.dumps({"content_type": "image/svg+xml"}), encoding="utf-8"
+        )
+
+        with pytest.raises(ImageUnavailable):
+            proxy.fetch("https://cdn.example.com/photo.svg")
+
+        assert not (cache_dir / f"{key}.bin").exists()
+
+
 def test_existing_dimension_is_upscaled(tmp_path: Path) -> None:
     """A CDN rejects appended params but accepts a replaced dimension (bigger image)."""
     calls: list[httpx.Request] = []

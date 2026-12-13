@@ -30,10 +30,10 @@ def _is_public(address: str) -> bool:
         return False
 
 
-def resolve_outbound_address(host: str, port: int) -> str:
-    """Resolve a host and return one public address, rejecting private space.
+def resolve_outbound_addresses(host: str, port: int) -> list[str]:
+    """Resolve a host to every public address, rejecting any private answer.
 
-    Returning the address (instead of only validating the name) lets the transport connect
+    Returning the addresses (instead of only validating the name) lets the transport connect
     to exactly what was checked, so a second DNS answer cannot redirect the connection.
     """
     try:
@@ -51,7 +51,12 @@ def resolve_outbound_address(host: str, port: int) -> str:
         raise OutboundURLRejected(f"{host} did not resolve")
     if not all(_is_public(address) for address in addresses):
         raise OutboundURLRejected(f"{host} resolves to a non-public address")
-    return addresses[0]
+    return addresses
+
+
+def resolve_outbound_address(host: str, port: int) -> str:
+    """Return one public address; kept for callers that only need a validation probe."""
+    return resolve_outbound_addresses(host, port)[0]
 
 
 def validate_outbound_url(url: str) -> str:
@@ -60,7 +65,11 @@ def validate_outbound_url(url: str) -> str:
     The check is applied before every request driven by a listing URL. It also runs on each
     redirect hop when the HTTP client is created through :func:`guarded_event_hooks`.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as error:
+        # ``urlsplit`` raises on malformed scraped values such as ``https://[``.
+        raise OutboundURLRejected("URL could not be parsed") from error
     scheme = parts.scheme.lower()
     if scheme not in DEFAULT_PORTS:
         raise OutboundURLRejected(f"unsupported URL scheme: {scheme or '(empty)'}")
@@ -98,10 +107,18 @@ class PinnedSyncBackend(httpcore.SyncBackend):
         socket_options: list[tuple[int, int, int]] | None = None,
     ) -> httpcore.NetworkStream:
         try:
-            address = resolve_outbound_address(host, port)
+            addresses = resolve_outbound_addresses(host, port)
         except OutboundURLRejected as error:
             raise httpcore.ConnectError(str(error)) from error
-        return super().connect_tcp(address, port, timeout, local_address, socket_options)
+        last_error: Exception | None = None
+        for address in addresses:
+            try:
+                return super().connect_tcp(address, port, timeout, local_address, socket_options)
+            except (httpcore.ConnectError, OSError) as error:
+                # A record may be unreachable even when its sibling is fine; keep trying the
+                # validated addresses instead of failing the whole fetch.
+                last_error = error
+        raise httpcore.ConnectError(f"could not connect to {host}") from last_error
 
 
 class PinnedTransport(httpx.HTTPTransport):

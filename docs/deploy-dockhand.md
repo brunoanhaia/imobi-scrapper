@@ -142,15 +142,48 @@ keep that file next to `deploy.compose.yaml`).
 superuser, connected to the `imovel` database:
 
 ```sql
-CREATE ROLE imovel_app LOGIN PASSWORD '<url-safe random value>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE imovel_app LOGIN PASSWORD '<random value>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT pg_signal_backend TO imovel_app;      -- used to stop sessions before a restore
 ALTER DATABASE imovel OWNER TO imovel_app;
 ALTER SCHEMA public OWNER TO imovel_app;
-REASSIGN OWNED BY imovel TO imovel_app;     -- existing objects
+
+-- Transfer existing objects explicitly. PostgreSQL 16 rejects REASSIGN OWNED for the
+-- bootstrap role that initdb created, so change the owner per relation instead.
+DO $$
+DECLARE obj record;
+BEGIN
+    FOR obj IN
+        SELECT c.relkind, n.nspname AS schema_name, c.relname AS relation_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relowner = 'imovel'::regrole
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg\_%'
+    LOOP
+        IF obj.relkind = 'S' THEN
+            EXECUTE format('ALTER SEQUENCE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        ELSIF obj.relkind = 'm' THEN
+            EXECUTE format('ALTER MATERIALIZED VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        ELSIF obj.relkind = 'v' THEN
+            EXECUTE format('ALTER VIEW %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        ELSIF obj.relkind IN ('r', 'p', 'f') THEN
+            EXECUTE format('ALTER TABLE %I.%I OWNER TO imovel_app', obj.schema_name, obj.relation_name);
+        END IF;
+    END LOOP;
+END
+$$;
+
+-- Verify the transfer before switching credentials; this must return no rows.
+SELECT n.nspname, c.relname
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relowner = 'imovel'::regrole
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema');
 ```
 
 Then set `APP_DB_USER=imovel_app` and `APP_DB_PASSWORD=<the same value>` and recreate the app
-and scraper containers. Run the migration on a maintenance window: a restore or a schema change
+and scraper containers. Keep the password raw in `APP_DB_PASSWORD`: the entrypoint percent-encodes
+it only when building `DATABASE_URL`, so a value such as `p%40ss` stays literal in both places.
+Run the migration on a maintenance window: a restore or a schema change
 performed while the old role still owns objects will need the superuser. Dumps stay compatible
 because both roles use `--no-owner --no-privileges`, and the app role can still dump and restore
 its own database.

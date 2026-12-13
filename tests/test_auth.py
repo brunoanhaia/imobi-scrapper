@@ -46,6 +46,33 @@ def test_the_table_is_capped():
     assert len(limiter._last_seen) <= 2
 
 
+def test_capacity_pruning_keeps_an_active_lockout():
+    """Flooding usernames must not evict the locked ``user:admin`` bucket."""
+    limiter = LoginLimiter(attempts=5, max_keys=2)
+    for _ in range(5):
+        limiter.register_failure("user:admin")
+    assert limiter.locked_for("user:admin") > 0
+
+    for index in range(10):
+        limiter.register_failure(f"ip:10.0.0.{index}")
+
+    assert limiter.locked_for("user:admin") > 0
+
+
+def test_capacity_pruning_keeps_a_shared_lockout(tmp_path):
+    from imovel.auth import SharedLoginLimiter
+
+    limiter = SharedLoginLimiter(tmp_path / "limiter.json", attempts=5, max_keys=2)
+    for _ in range(5):
+        limiter.register_failure("user:admin")
+    assert limiter.locked_for("user:admin") > 0
+
+    for index in range(10):
+        limiter.register_failure(f"ip:10.0.0.{index}")
+
+    assert limiter.locked_for("user:admin") > 0
+
+
 def test_shared_limiter_is_visible_across_instances(tmp_path):
     from imovel.auth import SharedLoginLimiter
 

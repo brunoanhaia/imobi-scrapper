@@ -2,11 +2,30 @@
 
 from __future__ import annotations
 
+import gzip
+
 import httpx
 import pytest
 
 from imovel.http import HttpClient, HttpError
 from imovel.netguard import OutboundURLRejected
+
+
+class _RecordingStream(httpx.SyncByteStream):
+    """A stream that counts how many chunks a reader actually consumes."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+        self.consumed = 0
+        self.closed = False
+
+    def __iter__(self):
+        for chunk in self._chunks:
+            self.consumed += 1
+            yield chunk
+
+    def close(self) -> None:
+        self.closed = True
 
 
 def test_guarded_client_rejects_a_private_initial_url(settings):
@@ -61,6 +80,50 @@ def test_response_size_is_capped(settings):
     with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(HttpError):
             client.get("https://public.example/listing")
+
+
+def test_compressed_response_is_capped_before_the_next_chunk(settings):
+    """A gzip bomb must be stopped while decoding, not after a huge chunk is allocated."""
+    stream = _RecordingStream([gzip.compress(b"x" * 4096), b"never-read"])
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            headers={"Content-Encoding": "gzip"},
+            stream=stream,
+        )
+
+    capped = settings.model_copy(update={"max_response_bytes": 1024})
+    with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(HttpError):
+            client.get("https://public.example/listing")
+
+    assert stream.consumed == 1
+    assert stream.closed
+
+
+def test_intermediate_redirect_body_is_not_read(settings):
+    """Automatic redirects used to consume a public 302 body before validating the target."""
+    stream = _RecordingStream([b"x" * 4096])
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        if str(request.url).endswith("/start"):
+            return httpx.Response(
+                302,
+                headers={"Location": "https://public.example/final"},
+                stream=stream,
+            )
+        return httpx.Response(200, content=b"ok")
+
+    capped = settings.model_copy(update={"max_response_bytes": 1024})
+    with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
+        response = client.get("https://public.example/start")
+
+    assert response.text == "ok"
+    assert stream.consumed == 0
+    assert calls == ["https://public.example/start", "https://public.example/final"]
 
 
 def test_streamed_response_keeps_text_and_url(settings):

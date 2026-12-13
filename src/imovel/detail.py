@@ -15,6 +15,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import Settings
 from .netguard import PinnedTransport, guarded_event_hooks, validate_outbound_url
 from .normalize import clean_text, parse_areas_from_text, parse_decimal, strip_html
@@ -301,33 +302,48 @@ def _fee(text: str, pattern: re.Pattern[str]) -> Decimal | None:
 def _one_shot_get(
     url: str, settings: Settings, transport: httpx.BaseTransport | None = None
 ) -> httpx.Response:
-    """Fetch without a caller-owned client, still validating every redirect hop."""
+    """Fetch without a caller-owned client, bounding the body while the client is open."""
     with httpx.Client(
         headers={
             "User-Agent": settings.user_agent,
             "Accept-Language": "pt-BR,pt;q=0.9",
         },
-        follow_redirects=True,
+        follow_redirects=False,
         timeout=getattr(settings, "request_timeout", 40.0),
         transport=transport if transport is not None else PinnedTransport(),
         event_hooks=guarded_event_hooks(),
     ) as client:
-        return client.get(url)
+        with stream_with_redirects(client, "GET", url) as response:
+            status = response.status_code
+            if status != 200:
+                return httpx.Response(status, request=response.request, content=b"")
+            try:
+                body = read_bounded(response, DETAIL_MAX_BYTES)
+            except BodyLimitExceeded:
+                raise DetailFetchError(
+                    f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}"
+                ) from None
+            headers = [
+                (key, value)
+                for key, value in response.headers.raw
+                if key.lower()
+                not in {b"content-encoding", b"content-length", b"transfer-encoding"}
+            ]
+            return httpx.Response(status, headers=headers, content=body, request=response.request)
 
 
 def _read_limited(client: httpx.Client, url: str) -> str:
     """Read a listing page with a hard byte cap, following redirects through the client."""
-    with client.stream("GET", url) as response:
+    with stream_with_redirects(client, "GET", url) as response:
         if response.status_code != 200:
             raise DetailFetchError(
                 f"HTTP {response.status_code} for {url}", status=response.status_code
             )
-        body = bytearray()
-        for chunk in response.iter_bytes():
-            body.extend(chunk)
-            if len(body) > DETAIL_MAX_BYTES:
-                raise DetailFetchError(f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}")
-        return bytes(body).decode(response.encoding or "utf-8", errors="replace")
+        try:
+            body = read_bounded(response, DETAIL_MAX_BYTES)
+        except BodyLimitExceeded:
+            raise DetailFetchError(f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}") from None
+        return body.decode(response.encoding or "utf-8", errors="replace")
 
 
 def fetch_detail(

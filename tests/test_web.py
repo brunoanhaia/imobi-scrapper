@@ -1339,3 +1339,96 @@ def test_admin_logout_requires_the_csrf_token(client):
     assert client.get("/admin/logout", follow_redirects=False).status_code == 403
     response = client.get(f"/admin/logout?csrf={token}", follow_redirects=False)
     assert response.status_code == 302
+
+
+def test_admin_rejects_a_copied_cookie_after_logout(client):
+    """sqladmin's nested SessionMiddleware must not resurrect a revoked cookie."""
+    _admin_csrf(client)
+    login = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        follow_redirects=False,
+    )
+    assert login.status_code == 302
+    copied = client.cookies.get("session")
+    assert copied
+
+    token = client.cookies.get("admin_csrf")
+    assert client.get(f"/admin/logout?csrf={token}", follow_redirects=False).status_code == 302
+
+    client.headers["cookie"] = f"session={copied}"
+    response = client.get("/admin/", follow_redirects=False)
+    assert response.status_code == 302
+
+
+def test_a_session_past_the_absolute_lifetime_is_rejected(client):
+    epoch = client.app.state.session_epoch.current()
+    now = __import__("time").time()
+    client.headers["cookie"] = (
+        "session="
+        + _forged_session(
+            {
+                "authenticated": True,
+                "epoch": epoch,
+                "issued_at": now - 8 * 24 * 3600,
+                "last_seen": now,
+            }
+        )
+    )
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_a_legacy_cookie_without_an_epoch_is_rejected(client):
+    client.headers["cookie"] = "session=" + _forged_session({"authenticated": True})
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_admin_login_failure_injects_the_csrf_token(client):
+    _admin_csrf(client)
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+    )
+    assert response.status_code == 400
+    assert 'name="admin-csrf-token"' in response.text
+
+
+def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
+    _admin_csrf(client)
+    client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+        follow_redirects=False,
+    )
+    token = client.cookies.get("admin_csrf")
+    assert token
+    client.headers.pop("X-CSRF-Token", None)
+
+    rejected = client.post(
+        "/admin/listing/create",
+        files={"file": ("note.txt", b"x", "text/plain")},
+    )
+    assert rejected.status_code == 403
+
+    accepted = client.post(
+        f"/admin/listing/create?csrf={token}",
+        files={"file": ("note.txt", b"x", "text/plain")},
+    )
+    assert accepted.status_code != 403
+
+
+def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
+    _login(client)
+    copied = client.cookies.get("session")
+    assert copied
+    client.post("/logout", follow_redirects=False)
+
+    client.headers["cookie"] = f"session={copied}"
+    response = client.get(
+        "/img",
+        params={"u": "http://insecure.example.com/a.jpg"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 403

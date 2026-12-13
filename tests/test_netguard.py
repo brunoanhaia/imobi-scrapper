@@ -42,6 +42,12 @@ def test_rejects_unsafe_shapes(url):
         validate_outbound_url(url)
 
 
+def test_rejects_a_url_that_cannot_be_parsed():
+    """Malformed scraped values must become OutboundURLRejected, not a bare ValueError."""
+    with pytest.raises(OutboundURLRejected):
+        validate_outbound_url("https://[")
+
+
 def test_rejects_a_hostname_that_resolves_to_a_private_address(monkeypatch):
     monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["10.1.2.3"])
     with pytest.raises(OutboundURLRejected):
@@ -94,6 +100,29 @@ def test_pinned_backend_uses_the_resolved_ip(monkeypatch):
     PinnedSyncBackend().connect_tcp("portal.example.com", 443)
 
     assert seen["host"] == "93.184.216.34"
+
+
+def test_pinned_backend_falls_back_to_a_working_address(monkeypatch):
+    import httpcore
+
+    from imovel.netguard import PinnedSyncBackend
+
+    monkeypatch.setattr(
+        "imovel.netguard.resolve_host",
+        lambda host, port: ["93.184.216.34", "93.184.216.35"],
+    )
+    calls: list[str] = []
+
+    def fake_connect(self, host, port, timeout=None, local_address=None, socket_options=None):
+        calls.append(host)
+        if host == "93.184.216.34":
+            raise httpcore.ConnectError("unreachable")
+        return object()
+
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_connect)
+    PinnedSyncBackend().connect_tcp("portal.example.com", 443)
+
+    assert calls == ["93.184.216.34", "93.184.216.35"]
 
 
 def test_pinned_backend_rejects_private_answers(monkeypatch):

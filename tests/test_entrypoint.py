@@ -38,6 +38,29 @@ def test_entrypoint_switches_to_the_app_role():
     assert url == "postgresql+psycopg://imovel_app:synthetic-password@db:5432/imovel"
 
 
+def test_entrypoint_preserves_a_custom_database_from_the_url():
+    url = _run_entrypoint(
+        {
+            "APP_DB_USER": "imovel_app",
+            "APP_DB_PASSWORD": "synthetic-password",  # nosec B105 - test fixture
+            "DATABASE_URL": "postgresql+psycopg://superuser:secret@db:5432/custom",
+        }
+    )
+    assert url == "postgresql+psycopg://imovel_app:synthetic-password@db:5432/custom"
+
+
+def test_entrypoint_url_encodes_only_the_connection_password():
+    url = _run_entrypoint(
+        {
+            "APP_DB_USER": "imovel_app",
+            "APP_DB_PASSWORD": "p%40ss/word",  # nosec B105 - test fixture
+            "POSTGRES_DB": "imovel",
+            "DATABASE_URL": "postgresql+psycopg://superuser:secret@db:5432/imovel",
+        }
+    )
+    assert url == "postgresql+psycopg://imovel_app:p%2540ss%2Fword@db:5432/imovel"
+
+
 def test_entrypoint_keeps_the_compose_url_without_an_app_role():
     url = _run_entrypoint({"DATABASE_URL": "sentinel"})
     assert url == "sentinel"

@@ -118,9 +118,11 @@ def login(
         for key in keys:
             limiter.reset(key)
         request.session.clear()
+        now = time.time()
         request.session["authenticated"] = True
         request.session["epoch"] = request.app.state.session_epoch.current()
-        request.session["last_seen"] = time.time()
+        request.session["issued_at"] = now
+        request.session["last_seen"] = now
         return RedirectResponse(HOME_PATH, status_code=303)
     for key in keys:
         limiter.register_failure(key)
@@ -870,6 +872,7 @@ def build_web(
         SessionIdleMiddleware,
         epoch=epoch,
         idle_seconds=settings.session_idle_seconds,
+        max_age_seconds=settings.session_max_age_seconds,
     )
     app.add_middleware(
         SessionMiddleware,

@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import Settings
 from .netguard import PinnedTransport, guarded_event_hooks
 
@@ -72,7 +73,7 @@ class HttpClient:
                 "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
                 "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.6",
             },
-            follow_redirects=True,
+            follow_redirects=False,
             timeout=settings.request_timeout,
             transport=client_transport,
             event_hooks=guarded_event_hooks() if validate_outbound else None,
@@ -100,15 +101,14 @@ class HttpClient:
     ) -> httpx.Response:
         """Buffer a response only up to the configured cap and rebuild it."""
         max_bytes = int(getattr(self.settings, "max_response_bytes", 10 * 1024 * 1024))
-        body = bytearray()
-        for chunk in response.iter_bytes():
-            body.extend(chunk)
-            if len(body) > max_bytes:
-                self.failed += 1
-                raise HttpError(
-                    f"{method} {url} exceeded {max_bytes} bytes",
-                    status=response.status_code,
-                )
+        try:
+            body = read_bounded(response, max_bytes)
+        except BodyLimitExceeded:
+            self.failed += 1
+            raise HttpError(
+                f"{method} {url} exceeded {max_bytes} bytes",
+                status=response.status_code,
+            ) from None
         headers = [
             (key, value)
             for key, value in response.headers.raw
@@ -117,7 +117,7 @@ class HttpClient:
         return httpx.Response(
             response.status_code,
             headers=headers,
-            content=bytes(body),
+            content=body,
             request=response.request,
         )
 
@@ -127,7 +127,7 @@ class HttpClient:
             self._throttle(url)
             self.requests += 1
             try:
-                with self._client.stream(method, url, **kwargs) as response:
+                with stream_with_redirects(self._client, method, url, **kwargs) as response:
                     if response.status_code in RETRY_STATUS:
                         last_error = HttpError(
                             f"{method} {url} -> HTTP {response.status_code}"
@@ -153,7 +153,7 @@ class HttpClient:
         self._throttle(url)
         self.requests += 1
         try:
-            with self._client.stream("GET", url) as response:
+            with stream_with_redirects(self._client, "GET", url) as response:
                 status = response.status_code
         except httpx.HTTPError as exc:
             self.failed += 1

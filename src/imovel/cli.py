@@ -244,8 +244,8 @@ def serve(
 
     settings = get_settings()
     insecure = settings.uses_insecure_defaults and not settings.allow_insecure_defaults
-    # Placeholder credentials are tolerated on loopback for convenience, but an empty secret
-    # is never safe: an empty signing key would make the session cookie forgeable.
+    # Placeholder credentials are tolerated on loopback for convenience. Empty secrets are
+    # refused unless ALLOW_INSECURE_DEFAULTS=true, which is meant for throwaway local use only.
     if insecure and (not _is_loopback(host) or settings.has_empty_secrets):
         typer.secho(
             "Refusing to serve on a public interface with development credentials. "

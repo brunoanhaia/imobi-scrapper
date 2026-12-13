@@ -18,7 +18,7 @@ from .auth import LoginLimiter, login_keys, secret_matches
 from .config import Settings, get_settings
 from .export import csv_from_rows, json_from_rows, listing_row
 from .models import Criteria, Listing, Run, Source, Triage
-from .sessions import SessionEpoch
+from .sessions import SessionEpoch, session_active
 
 DEFAULT_COLUMNS = ("id",)
 TZ = ZoneInfo(get_settings().tz)
@@ -92,12 +92,14 @@ class AdminAuth(AuthenticationBackend):
         if user_ok and password_ok:
             for key in keys:
                 self.limiter.reset(key)
+            now = time.time()
             request.session.clear()
             request.session.update(
                 {
                     "authenticated": True,
                     "epoch": self.session_epoch.current(),
-                    "last_seen": time.time(),
+                    "issued_at": now,
+                    "last_seen": now,
                 }
             )
             return True
@@ -111,7 +113,14 @@ class AdminAuth(AuthenticationBackend):
         return True
 
     async def authenticate(self, request: Request) -> bool:
-        return bool(request.session.get("authenticated"))
+        # sqladmin has its own nested SessionMiddleware, so the outer middleware clearing a
+        # revoked cookie is not enough: apply the same epoch/idle/absolute rules here.
+        return session_active(
+            request.session,
+            self.session_epoch.current(),
+            self.settings.session_idle_seconds,
+            self.settings.session_max_age_seconds,
+        )
 
 
 class ListingAdmin(ModelView, model=Listing):

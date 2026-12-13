@@ -5,9 +5,42 @@ from __future__ import annotations
 import os
 import secrets
 import threading
+import time
 from pathlib import Path
 
 EPOCH_FILENAME = "session_epoch"
+
+
+def session_active(
+    session,
+    current_epoch: str,
+    idle_seconds: float,
+    max_age_seconds: float,
+    now: float | None = None,
+) -> bool:
+    """Return whether a signed session is authenticated, current and within both lifetimes.
+
+    The web middleware and the sqladmin backend share this check so a stale cookie cannot be
+    accepted by one path after the other rejects it. ``issued_at`` bounds the absolute
+    lifetime even when activity keeps refreshing ``last_seen``.
+    """
+    if not session.get("authenticated"):
+        return False
+    if session.get("epoch") != current_epoch:
+        return False
+    try:
+        issued_at = float(session.get("issued_at", 0) or 0)
+        last_seen = float(session.get("last_seen", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    if issued_at <= 0 or last_seen <= 0:
+        return False
+    moment = time.time() if now is None else now
+    if moment - issued_at > max_age_seconds:
+        return False
+    if moment - last_seen > idle_seconds:
+        return False
+    return True
 
 
 class SessionEpoch:
