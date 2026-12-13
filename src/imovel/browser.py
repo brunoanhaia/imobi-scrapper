@@ -7,7 +7,17 @@ from __future__ import annotations
 import logging
 from types import TracebackType
 
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Route, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Page,
+    Playwright,
+    Route,
+    sync_playwright,
+)
+from playwright.sync_api import (
+    Error as PlaywrightError,
+)
 
 from .config import Settings
 from .http import HttpError, Throttle
@@ -42,17 +52,24 @@ class BrowserClient:
     def __enter__(self) -> BrowserClient:
         """Launch Chromium and return the client for ``with`` blocks."""
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(
-            headless=True,
-            args=[
-                "--disable-blink-features=AutomationControlled",
-                "--disable-gpu",
-                # The deploy stack drops all capabilities and sets no-new-privileges, so
-                # Chromium's setuid/user-namespace sandbox cannot initialize here.
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-            ],
-        )
+        args = [
+            "--disable-blink-features=AutomationControlled",
+            "--disable-gpu",
+            "--disable-dev-shm-usage",
+        ]
+        if self.settings.browser_no_sandbox:
+            args.append("--no-sandbox")
+        try:
+            self._browser = self._playwright.chromium.launch(headless=True, args=args)
+        except PlaywrightError as error:
+            if self.settings.browser_no_sandbox or "sandbox" not in str(error).lower():
+                raise
+            logger.warning(
+                "Chromium sandbox is unavailable in this container; retrying with --no-sandbox"
+            )
+            self._browser = self._playwright.chromium.launch(
+                headless=True, args=[*args, "--no-sandbox"]
+            )
         self._new_context()
         return self
 

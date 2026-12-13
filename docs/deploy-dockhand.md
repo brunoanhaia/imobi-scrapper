@@ -115,6 +115,9 @@ http:
 - The app always accepts the `localhost`/`127.0.0.1` Host headers so the container healthcheck
   works; `ALLOWED_HOSTS` still restricts the public domain.
 - Rotate the four secrets before the first deploy; never commit a real `.env`.
+- Chromium tries its sandbox first. If the host kernel blocks unprivileged user namespaces,
+  the scraper logs a warning and retries with `--no-sandbox`; set `BROWSER_NO_SANDBOX=true`
+  to skip the attempt (the container still runs non-root with all capabilities dropped).
 
 ## Least-privilege database role
 

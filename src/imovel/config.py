@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     session_max_age_seconds: int = 7 * 24 * 3600
     # Escape hatch for local development with the shipped placeholder credentials.
     allow_insecure_defaults: bool = False
+    # Chromium tries the sandbox first and falls back to --no-sandbox when the container
+    # cannot use it. Set true to skip the attempt on kernels that block user namespaces.
+    browser_no_sandbox: bool = False
 
     # On-demand backup page: dumps are downloaded by the browser and restores are uploaded.
     backup_enabled: bool = True
