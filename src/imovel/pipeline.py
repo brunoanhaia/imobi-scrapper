@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -29,6 +29,7 @@ from .sources import RawListing, Scraper, SourceSpec, get_scraper, load_all
 logger = logging.getLogger(__name__)
 
 MUTABLE_FIELDS = (
+    "url",
     "title",
     "description",
     "purpose",
@@ -174,6 +175,15 @@ def run_source(
         except Exception as exc:  # noqa: BLE001 - recorded in the run row
             logger.exception("source %s failed", source_id)
             error = exc
+            # A database error aborts the transaction; without this rollback the audit row
+            # cannot be updated (the next flush raises PendingRollbackError and is lost).
+            run_id = run.id
+            session.rollback()
+            persisted = session.get(Run, run_id) if run_id is not None else None
+            if persisted is None:
+                session.add(run)
+            else:
+                run = persisted
         finally:
             if scraper is not None:
                 run.requests = scraper.requests
@@ -187,7 +197,7 @@ def run_source(
             if error is None:
                 run.deactivated = (
                     _deactivate_missing(session, source_id, seen_ids)
-                    if _should_deactivate(scraper, error)
+                    if _should_deactivate(scraper, error, run.failed_requests)
                     else 0
                 )
                 if scraper is not None and not scraper.complete:
@@ -222,9 +232,16 @@ def run_source(
         return run
 
 
-def _should_deactivate(scraper: Scraper | None, error: Exception | None) -> bool:
+def _should_deactivate(
+    scraper: Scraper | None, error: Exception | None, failed_requests: int = 0
+) -> bool:
     """Only a clean, complete enumeration may mark the unseen listings as gone."""
-    return error is None and scraper is not None and scraper.complete
+    return (
+        error is None
+        and failed_requests == 0
+        and scraper is not None
+        and scraper.complete
+    )
 
 
 def _status_for(run: Run) -> str:
@@ -306,6 +323,11 @@ def _ingest(
     }
 
     for raw in scraper.fetch():
+        raw = _normalize_urls(raw, host)
+
+        # Deduplicate before the item cap so a repeated page cannot exhaust the budget.
+        if raw.external_id in seen_ids:
+            continue
         if run.fetched >= criteria.max_items_per_run:
             scraper.complete = False
             logger.warning(
@@ -316,10 +338,9 @@ def _ingest(
             break
 
         run.fetched += 1
-        raw = _normalize_urls(raw, host)
-
-        if raw.external_id in seen_ids:
-            continue
+        # Rejected items are still "seen": a second occurrence must not be counted again,
+        # and a filter edit must not deactivate an existing listing.
+        seen_ids.add(raw.external_id)
 
         rejection = scope.rejection(raw)
         if rejection == "invalid":
@@ -332,8 +353,23 @@ def _ingest(
             run.skipped_out_of_range += 1
             continue
 
-        seen_ids.add(raw.external_id)
-        _upsert(session, scraper.spec.id, raw, run, existing)
+        counters = (run.created, run.updated, run.kept)
+        try:
+            # One bad row (DataError/IntegrityError) must not abort the whole source.
+            with session.begin_nested():
+                _upsert(session, scraper.spec.id, raw, run, existing)
+        except (OperationalError, InterfaceError):
+            raise
+        except Exception as exc:  # noqa: BLE001 - per-item isolation
+            run.created, run.updated, run.kept = counters
+            run.skipped_invalid += 1
+            logger.warning(
+                "source %s: skipped invalid listing %s: %s",
+                scraper.spec.id,
+                raw.external_id,
+                exc,
+            )
+            continue
 
         if run.kept and run.kept % COMMIT_EVERY == 0:
             session.commit()
@@ -412,7 +448,6 @@ def _insert_listing(
     listing = Listing(
         source_id=source_id,
         external_id=raw.external_id,
-        url=raw.url,
         first_seen_at=now,
         last_seen_at=now,
         is_active=True,
@@ -427,15 +462,33 @@ def _insert_listing(
     return listing
 
 
+def _last_history_price(session: Session, listing_id: int) -> Decimal | None:
+    value = session.scalar(
+        select(PriceHistory.price)
+        .where(PriceHistory.listing_id == listing_id)
+        .order_by(PriceHistory.seen_at.desc(), PriceHistory.id.desc())
+        .limit(1)
+    )
+    return Decimal(value) if value is not None else None
+
+
 def _update_listing(session: Session, existing: Listing, raw: RawListing, now, run: Run) -> None:
     previous_price = existing.price
     for field in MUTABLE_FIELDS:
+        # A portal that omits the price in one run must not erase the last known value.
+        if field == "price" and raw.price is None:
+            continue
         setattr(existing, field, getattr(raw, field))
     _apply_derived(existing, raw)
     existing.last_seen_at = now
     existing.is_active = True
-    if raw.price is not None and Decimal(raw.price) != Decimal(previous_price or 0):
-        session.add(PriceHistory(listing_id=existing.id, price=raw.price, seen_at=now))
+    if raw.price is not None:
+        current = Decimal(raw.price)
+        changed = previous_price is None or Decimal(previous_price) != current
+        if changed and (
+            previous_price is not None or _last_history_price(session, existing.id) != current
+        ):
+            session.add(PriceHistory(listing_id=existing.id, price=raw.price, seen_at=now))
     run.updated += 1
     run.kept += 1
 

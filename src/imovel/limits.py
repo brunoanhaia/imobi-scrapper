@@ -9,6 +9,7 @@ domain at the boundary.
 
 from __future__ import annotations
 
+import hashlib
 from decimal import Decimal, InvalidOperation
 
 MONEY_MAX = Decimal("9999999999.99")  # Numeric(12, 2)
@@ -27,13 +28,14 @@ STRING_LIMITS = {
 
 
 def validate_external_id(value: object) -> str | None:
-    """Keep the full identity or reject it if it cannot fit in the database."""
+    """Keep a short id, or hash a long one so a single item cannot abort the source."""
     if value is None:
         return None
     identifier = str(value)
     limit = STRING_LIMITS["external_id"]
     if len(identifier) > limit:
-        raise ValueError(f"external_id must be at most {limit} characters")
+        digest = hashlib.sha1(identifier.encode("utf-8"), usedforsecurity=False).hexdigest()
+        return f"sha1:{digest}"
     return identifier
 
 

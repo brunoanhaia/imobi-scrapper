@@ -10,7 +10,6 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from selectolax.lexbor import LexborHTMLParser
 from sqlalchemy import select
 
@@ -1560,13 +1559,16 @@ def test_hostile_query_parameters_do_not_500(client, query):
 
 
 
-def test_external_id_must_fit_without_truncation():
+def test_long_external_ids_are_hashed_instead_of_raising():
+    """One oversized id must not abort the source; it maps to a stable short identity."""
     prefix = "a" * 120
-    for model, error in ((RawListing, ValidationError), (Listing, ValueError)):
+    long_id = prefix + "-1"
+    for model in (RawListing, Listing):
         assert model(external_id=prefix, url="https://example.com/1").external_id == prefix
-        for suffix in ("-1", "-2"):
-            with pytest.raises(error, match="external_id must be at most 120 characters"):
-                model(external_id=prefix + suffix, url="https://example.com/1")
+        hashed = model(external_id=long_id, url="https://example.com/1").external_id
+        assert hashed.startswith("sha1:")
+        assert len(hashed) == 45
+        assert hashed == model(external_id=long_id, url="https://example.com/1").external_id
 
 
 def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):

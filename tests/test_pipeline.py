@@ -21,11 +21,14 @@ from imovel.sources.base import RawListing, Scraper, SourceConfig, SourceSpec
 
 
 @pytest.fixture(autouse=True)
-def _pipeline_source(session):
+def _pipeline_source(settings):
     """SQLite now enforces FKs, so the fake scraper's source must exist."""
-    if session.get(Source, "test") is None:
-        session.add(Source(id="test", name="Test", type="json_ld", config={}, enabled=True))
-        session.flush()
+    from imovel.db import create_all, session_scope
+
+    create_all(settings)
+    with session_scope(settings) as db:
+        if db.get(Source, "test") is None:
+            db.add(Source(id="test", name="Test", type="json_ld", config={}, enabled=True))
 
 
 class FakeScraper(Scraper):
@@ -48,7 +51,7 @@ def _raw(external_id: str = "1", price: str = "400000", **overrides) -> RawListi
         "property_type": "house",
         "city": "Rio Claro",
         "neighborhood": "Centro",
-        "price": Decimal(price),
+        "price": Decimal(price) if price is not None else None,
         "area_usable": Decimal("100"),
         "area_land": Decimal("250"),
         "bedrooms": 3,
@@ -327,3 +330,78 @@ def test_price_overrides_use_a_transient_criteria_copy(criteria):
     assert effective.min_price == Decimal("200000")
     assert effective.max_price == Decimal("500000")
     assert (criteria.min_price, criteria.max_price) == original
+
+
+def test_run_source_records_a_failure_after_a_database_error(settings, monkeypatch):
+    """A failed transaction must still leave a persisted failed Run row."""
+    from sqlalchemy.exc import OperationalError
+
+    import imovel.pipeline as pipeline
+    from imovel.db import session_scope
+
+    def boom(*_args, **_kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("boom"))
+
+    monkeypatch.setattr(pipeline, "_ingest", boom)
+
+    config = {"host": "https://example.com", "sale_paths": ["venda"]}
+    run = pipeline.run_source(settings, ("test", "Test", "json_ld", config, True))
+
+    assert run.status == "failed"
+    assert run.finished_at is not None
+    assert "OperationalError" in run.error
+    with session_scope(settings) as db:
+        persisted = db.get(Run, run.id)
+        assert persisted.status == "failed"
+        assert persisted.finished_at is not None
+
+
+def test_repeated_listing_does_not_consume_the_item_budget(session, criteria, settings):
+    run = _new_run(session, criteria)
+    duplicate = _raw("1")
+    _ingest(
+        session,
+        _make_scraper([duplicate, duplicate], settings, criteria),
+        criteria,
+        run,
+        seen_ids=set(),
+    )
+
+    assert run.fetched == 1
+    assert run.kept == 1
+
+
+def test_url_changes_are_applied_to_existing_listings(session, criteria, settings):
+    first = _make_scraper([_raw("1")], settings, criteria)
+    _ingest(session, first, criteria, _new_run(session, criteria), seen_ids=set())
+    second = _make_scraper(
+        [_raw("1", url="https://example.com/imovel/novo")], settings, criteria
+    )
+    _ingest(session, second, criteria, _new_run(session, criteria), seen_ids=set())
+
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    assert listing.url == "https://example.com/imovel/novo"
+
+
+def test_a_transient_missing_price_keeps_the_value_and_the_history(session, criteria, settings):
+    for price in ("400000", None, "400000"):
+        scraper = _make_scraper([_raw("1", price=price)], settings, criteria)
+        _ingest(
+            session,
+            scraper,
+            criteria,
+            _new_run(session, criteria),
+            seen_ids=set(),
+        )
+
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    history = session.scalars(select(PriceHistory).where(PriceHistory.listing_id == listing.id)).all()
+    assert listing.price == Decimal("400000")
+    assert len(history) == 1
+
+
+def test_deactivation_requires_a_clean_request_log(session, criteria, settings):
+    scraper = _make_scraper([], settings, criteria)
+    assert _should_deactivate(scraper, None, 0) is True
+    assert _should_deactivate(scraper, None, 1) is False
+    assert _should_deactivate(scraper, RuntimeError("x"), 0) is False

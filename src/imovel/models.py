@@ -188,7 +188,7 @@ class Listing(Base):
     @property
     def price_per_sqm(self) -> Decimal | None:
         area = self.area_usable or self.area_land or self.area_total
-        if not self.price or not area or area == 0:
+        if not self.price or not area or area <= 0:
             return None
         return (Decimal(self.price) / Decimal(area)).quantize(Decimal("0.01"))
 
