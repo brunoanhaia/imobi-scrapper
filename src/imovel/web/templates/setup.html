@@ -86,8 +86,8 @@
         <input id="token" name="token" type="password" required
                autocomplete="off" spellcheck="false">
         <p class="hint">
-          O token aparece no log do container na primeira inicialização
-          (<code>docker compose logs app</code>).
+          O token fica em <code>/app/data/setup_token</code> no volume de estado.
+          No container: <code>docker compose exec app cat /app/data/setup_token</code>.
         </p>
         <button type="submit">Criar administrador</button>
       </form>

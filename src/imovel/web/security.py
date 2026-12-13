@@ -19,7 +19,8 @@ SESSION_TOUCH_SECONDS = 60.0
 ADMIN_CSRF_COOKIE = "admin_csrf"
 ADMIN_CSRF_HOST_COOKIE = "__Host-admin_csrf"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-ADMIN_SKIP_PARTS = ("/admin/statics", "/export", "/ajax/", "/file/")
+ADMIN_STATICS_PATH = "/admin/statics"
+ADMIN_SKIP_PARTS = (ADMIN_STATICS_PATH, "/export", "/ajax/", "/file/")
 WEB_BODY_LIMIT = 128 * 1024
 ADMIN_BODY_LIMIT = 2 * 1024 * 1024
 
@@ -27,7 +28,7 @@ ADMIN_BODY_LIMIT = 2 * 1024 * 1024
 class SessionIdleMiddleware(BaseHTTPMiddleware):
     """Enforce the idle/absolute lifetimes and the server-side session epoch."""
 
-    SKIP_PREFIXES = ("/static", "/healthz", "/readyz", "/admin/statics")
+    SKIP_PREFIXES = ("/static", "/healthz", "/readyz", ADMIN_STATICS_PATH)
     # Images must still be revoked, but a long gallery must not keep the session alive.
     NO_REFRESH_PREFIXES = ("/img",)
 
@@ -73,7 +74,7 @@ class SetupGuardMiddleware(BaseHTTPMiddleware):
         "/readyz",
         "/version",
         "/favicon.ico",
-        "/admin/statics",
+        ADMIN_STATICS_PATH,
     )
 
     def __init__(self, app: ASGIApp, state: SetupState) -> None:

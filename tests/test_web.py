@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import sqlite3
 from contextlib import closing
 from decimal import Decimal
@@ -23,7 +24,9 @@ from imovel.server import create_app
 from imovel.sources.base import RawListing
 
 ADMIN_USER = "admin"
-ADMIN_PASSWORD = "test-admin-password"  # nosec B105 - test fixture
+ADMIN_PASSWORD = secrets.token_urlsafe(18)
+SESSION_SECRET = secrets.token_urlsafe(16)
+OTHER_SECRET = secrets.token_urlsafe(16)
 
 
 class _BodyEndRecorder:
@@ -48,7 +51,7 @@ def settings(tmp_path) -> Settings:
         _env_file=None,
         database_url=f"sqlite:///{tmp_path / 'web.db'}",
         rate_limit_seconds=0.0,
-        admin_secret_key="insecure-development-key",
+        admin_secret_key=SESSION_SECRET,
         backup_dir=str(tmp_path / "backups"),
         state_dir=str(tmp_path),
     )
@@ -1181,7 +1184,7 @@ def test_openapi_is_disabled_for_a_public_host(settings):
     public = settings.model_copy(
         update={
             "allowed_hosts": "imoveis.example.com",
-            "admin_secret_key": "synthetic-secret-key",  # nosec B105 - test fixture
+            "admin_secret_key": SESSION_SECRET,
         }
     )
     app = create_app(public, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
@@ -1250,7 +1253,7 @@ def test_a_cookie_signed_with_another_key_is_rejected(client):
     from itsdangerous import TimestampSigner
 
     data = b64encode(json.dumps({"authenticated": True}).encode())
-    forged = TimestampSigner("change-me-too").sign(data).decode()
+    forged = TimestampSigner(OTHER_SECRET).sign(data).decode()
     response = client.get(
         "/novos", headers={"cookie": f"session={forged}"}, follow_redirects=False
     )
@@ -1358,7 +1361,7 @@ def _forged_session(value: dict) -> str:
     from itsdangerous import TimestampSigner
 
     data = b64encode(json.dumps(value).encode())
-    return TimestampSigner("insecure-development-key").sign(data).decode()
+    return TimestampSigner(SESSION_SECRET).sign(data).decode()
 
 
 def test_logout_invalidates_a_copied_cookie(client):

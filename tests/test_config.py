@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import secrets
+
 from sqlalchemy.engine import make_url
 
 from imovel.config import Settings
@@ -17,8 +19,8 @@ def test_session_cookie_uses_the_host_prefix_only_on_https():
 
 def test_admin_secrets_are_optional_and_generated_elsewhere():
     settings = Settings(_env_file=None)
-    assert settings.admin_secret_key == ""
-    assert settings.setup_token == ""
+    assert not settings.admin_secret_key
+    assert not settings.setup_token
 
 
 def test_allowed_hosts_accepts_the_container_healthcheck_names():
@@ -28,7 +30,8 @@ def test_allowed_hosts_accepts_the_container_healthcheck_names():
 
 def test_database_url_injects_the_generated_password_file(tmp_path, monkeypatch):
     secret = tmp_path / "app_db_password"
-    secret.write_text("synthetic-password\n", encoding="utf-8")  # nosec B105
+    password = secrets.token_urlsafe(12)
+    secret.write_text(f"{password}\n", encoding="utf-8")
     monkeypatch.setenv("APP_DB_PASSWORD_FILE", str(secret))
     settings = Settings(
         _env_file=None,
@@ -38,16 +41,17 @@ def test_database_url_injects_the_generated_password_file(tmp_path, monkeypatch)
     parsed = make_url(_database_url_with_password(settings))
 
     assert parsed.username == "imovel_app"
-    assert parsed.password == "synthetic-password"  # nosec B105
+    assert parsed.password == password
 
 
 def test_database_url_keeps_an_existing_password(tmp_path, monkeypatch):
     secret = tmp_path / "app_db_password"
-    secret.write_text("generated\n", encoding="utf-8")
+    explicit = secrets.token_urlsafe(12)
+    secret.write_text(f"{explicit}\n", encoding="utf-8")
     monkeypatch.setenv("APP_DB_PASSWORD_FILE", str(secret))
     settings = Settings(
         _env_file=None,
-        database_url="postgresql+psycopg://imovel_app:explicit@db:5432/imovel",
+        database_url=f"postgresql+psycopg://imovel_app:{explicit}@db:5432/imovel",
     )
 
-    assert make_url(_database_url_with_password(settings)).password == "explicit"
+    assert make_url(_database_url_with_password(settings)).password == explicit

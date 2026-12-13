@@ -23,7 +23,7 @@ pip install -e ".[dev]"
 imovel seed          # tables + default criteria + starter sources
 imovel scrape        # collect
 imovel serve --host 127.0.0.1
-# http://localhost:8000/setup — the one-time token is printed in the server log.
+# http://localhost:8000/setup — read the one-time token from data/setup_token.
 # Or create/reset the admin directly: imovel admin reset --username admin
 ```
 
@@ -42,7 +42,7 @@ DATABASE_URL=sqlite:///data/imovel.db imovel scrape
 ```bash
 cp .env.example .env
 docker compose up -d          # or: podman-compose up -d
-docker compose logs -f app    # find the one-time setup token
+docker compose exec app cat /app/data/setup_token
 # open http://localhost:8080/setup and create the administrator
 ```
 

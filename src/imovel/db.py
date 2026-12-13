@@ -53,7 +53,7 @@ def _database_url_with_password(settings: Settings) -> str:
     if not password:
         return url
     try:
-        parsed = make_url(url, keep_blank_values=True)
+        parsed = make_url(url)
     except ArgumentError:
         return url
     if parsed.password or not parsed.username:

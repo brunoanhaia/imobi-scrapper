@@ -18,6 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPExce
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -32,7 +33,7 @@ from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
 from ..netguard import PinnedTransport, guarded_event_hooks
-from ..passwords import MIN_PASSWORD_LENGTH, PasswordTooShort
+from ..passwords import MIN_PASSWORD_LENGTH
 from ..querying import _apply_filters, _unseen
 from ..secrets import SETUP_TOKEN_FILENAME, remove_secret
 from ..sessions import EPOCH_FILENAME, SessionEpoch
@@ -66,6 +67,7 @@ BULK_ACTIONS = {"yes": "Aprovar", "no": "Remover", "maybe": "Marcar como talvez"
 INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
+LOGIN_PATH = "/login"
 MAX_BULK = 5000
 SETUP_TEMPLATE = "setup.html"
 SETUP_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
@@ -147,7 +149,7 @@ def _setup_error(
 def setup_page(request: Request) -> Response:
     """Render the one-time administrator setup form."""
     if request.app.state.setup_state.configured():
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(LOGIN_PATH, status_code=303)
     response = templates.TemplateResponse(
         request,
         SETUP_TEMPLATE,
@@ -162,19 +164,49 @@ def setup_page(request: Request) -> Response:
     return response
 
 
-@router.post("/setup", response_class=HTMLResponse)
-def setup(
+def _setup_values(form) -> tuple[str, str, str, str, str]:
+    """Extract the setup form values without trusting their types."""
+    return (
+        str(form.get("csrf") or ""),
+        str(form.get("username") or ""),
+        str(form.get("password") or ""),
+        str(form.get("confirmation") or ""),
+        str(form.get("token") or ""),
+    )
+
+
+def _setup_token_valid(request: Request, token: str) -> bool:
+    expected = request.app.state.setup_token
+    return bool(expected) and stdlib_secrets.compare_digest(
+        token.encode("utf-8"), expected.encode("utf-8")
+    )
+
+
+def _setup_complete(
     request: Request,
-    username: str = Form(...),
-    password: str = Form(...),
-    confirmation: str = Form(...),
-    token: str = Form(...),
-    csrf: str = Form(...),
-) -> Response:
+    settings: Settings,
+    username: str,
+    keys: tuple[str, ...],
+    limiter: LoginLimiter,
+) -> None:
+    for key in keys:
+        limiter.reset(key)
+    request.app.state.setup_state.mark_configured()
+    request.app.state.setup_token = None
+    remove_secret(Path(settings.state_dir) / SETUP_TOKEN_FILENAME)
+    request.app.state.session_epoch.rotate()
+    request.session.clear()
+    logger.warning("administrator account %s created through the setup screen", username)
+
+
+@router.post("/setup", response_class=HTMLResponse)
+async def setup(request: Request) -> Response:
     """Create the administrator account and leave setup mode."""
+    form = await request.form()
+    csrf, username, password, confirmation, token = _setup_values(form)
     verify_csrf(request, csrf)
     if request.app.state.setup_state.configured():
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(LOGIN_PATH, status_code=303)
 
     settings = _settings(request)
     limiter: LoginLimiter = request.app.state.login_limiter
@@ -192,43 +224,31 @@ def setup(
     validation_error = _setup_validation_error(username, password, confirmation)
     if validation_error is not None:
         return _setup_error(request, validation_error, username)
-
-    expected = request.app.state.setup_token
-    if not expected or not stdlib_secrets.compare_digest(
-        token.encode("utf-8"), expected.encode("utf-8")
-    ):
+    if not _setup_token_valid(request, token):
         for key in keys:
             limiter.register_failure(key)
         return _setup_error(request, "Token de configuração inválido.", username)
 
     try:
-        created = create_admin(settings, username, password)
-    except (PasswordTooShort, ValueError):
+        created = await run_in_threadpool(create_admin, settings, username, password)
+    except ValueError:
         return _setup_error(request, "Senha inválida.", username)
-
     if not created:
         request.app.state.setup_state.mark_configured()
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(LOGIN_PATH, status_code=303)
 
-    for key in keys:
-        limiter.reset(key)
-    request.app.state.setup_state.mark_configured()
-    request.app.state.setup_token = None
-    remove_secret(Path(settings.state_dir) / SETUP_TOKEN_FILENAME)
-    request.app.state.session_epoch.rotate()
-    request.session.clear()
-    logger.warning("administrator account %s created through the setup screen", username)
-    return RedirectResponse("/login", status_code=303)
+    _setup_complete(request, settings, username, keys, limiter)
+    return RedirectResponse(LOGIN_PATH, status_code=303)
 
 
-@router.get("/login", response_class=HTMLResponse)
+@router.get(LOGIN_PATH, response_class=HTMLResponse)
 def login_page(request: Request) -> Response:
     if request.session.get("authenticated"):
         return RedirectResponse(HOME_PATH, status_code=303)
     return templates.TemplateResponse(request, LOGIN_TEMPLATE, {"error": None})
 
 
-@router.post("/login", response_class=HTMLResponse)
+@router.post(LOGIN_PATH, response_class=HTMLResponse)
 def login(
     request: Request,
     username: str = Form(...),
@@ -266,7 +286,7 @@ def login(
 def logout(request: Request, _csrf: None = Depends(require_csrf)) -> Response:
     request.app.state.session_epoch.rotate()
     request.session.clear()
-    return RedirectResponse("/login", status_code=303)
+    return RedirectResponse(LOGIN_PATH, status_code=303)
 
 
 # --------------------------------------------------------------------------- listings

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from imovel.admin_account import admin_configured
 from imovel.config import Settings
 from imovel.server import create_app
 
-PASSWORD = "a-long-admin-password"  # nosec B105 - test fixture
+PASSWORD = secrets.token_urlsafe(18)
 
 
 @pytest.fixture
@@ -23,7 +24,7 @@ def settings(tmp_path) -> Settings:
         rate_limit_seconds=0.0,
         state_dir=str(tmp_path),
         backup_dir=str(tmp_path / "backups"),
-        admin_secret_key="setup-test-secret-key",
+        admin_secret_key=secrets.token_urlsafe(16),
     )
 
 
@@ -94,7 +95,7 @@ def test_setup_creates_the_admin_and_removes_the_token(client, settings):
 
 def test_setup_rejects_a_wrong_token(client, settings):
     response = client.post(
-        "/setup", data=_payload(client, token="wrong-token"), follow_redirects=False
+        "/setup", data=_payload(client, token=secrets.token_urlsafe(12)), follow_redirects=False
     )
 
     assert response.status_code == 400
@@ -105,7 +106,7 @@ def test_setup_rejects_a_wrong_token(client, settings):
 def test_setup_rejects_a_weak_password(client, settings):
     response = client.post(
         "/setup",
-        data=_payload(client, password="short", confirmation="short"),
+        data=_payload(client, password="x" * 8, confirmation="x" * 8),
         follow_redirects=False,
     )
 
@@ -117,7 +118,7 @@ def test_setup_rejects_a_weak_password(client, settings):
 def test_setup_rejects_a_mismatched_confirmation(client, settings):
     response = client.post(
         "/setup",
-        data=_payload(client, confirmation="another-long-password"),
+        data=_payload(client, confirmation=secrets.token_urlsafe(18)),
         follow_redirects=False,
     )
 

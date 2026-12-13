@@ -91,13 +91,16 @@ def create_app(
     if setup_state.configured():
         app.state.setup_token = None
     else:
-        token = settings.setup_token or load_or_create_secret(
-            Path(settings.state_dir) / SETUP_TOKEN_FILENAME
-        )
-        app.state.setup_token = token
-        logger.warning(
-            "Admin setup required. Open /setup and enter this setup token: %s", token
-        )
+        token_path = Path(settings.state_dir) / SETUP_TOKEN_FILENAME
+        if settings.setup_token:
+            app.state.setup_token = settings.setup_token
+            logger.warning("Admin setup required. Use the configured SETUP_TOKEN value.")
+        else:
+            app.state.setup_token = load_or_create_secret(token_path)
+            logger.warning(
+                "Admin setup required. Read the one-time token from the setup_token file "
+                "in STATE_DIR."
+            )
     build_admin(app, engine, settings, rate_limiter, session_epoch)
     build_web(app, settings, rate_limiter, session_epoch, setup_state)
 

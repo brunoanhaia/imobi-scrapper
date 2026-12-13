@@ -19,7 +19,6 @@ from .config import get_settings
 from .db import ensure_schema, session_scope
 from .http import HttpError
 from .models import Listing, Run, Source, Triage
-from .passwords import PasswordTooShort
 from .pipeline import run_all
 from .probe import probe as run_probe
 from .secrets import SETUP_TOKEN_FILENAME, remove_secret
@@ -68,7 +67,7 @@ def admin_reset(username: str = typer.Option("admin", "--username")) -> None:
     password = typer.prompt("Nova senha do administrador", hide_input=True, confirmation_prompt=True)
     try:
         update_admin_credentials(settings, username, password)
-    except (PasswordTooShort, ValueError) as error:
+    except ValueError as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from error
     mark_setup_complete(settings)

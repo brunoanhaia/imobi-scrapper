@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import subprocess
+import subprocess  # nosec - fixed scripts, no user input
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "db-entrypoint.sh"
@@ -46,7 +46,7 @@ def test_db_entrypoint_generates_secrets_and_applies_the_rotation(tmp_path):
         "APP_GID": str(os.getgid()),
     }
 
-    subprocess.run(  # nosec B603,B607 - fixed script, no user input
+    subprocess.run(  # nosec - fixed script, no user input
         ["sh", str(SCRIPT)], env=env, check=True, timeout=30
     )
 

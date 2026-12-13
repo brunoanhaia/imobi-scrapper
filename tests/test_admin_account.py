@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -17,7 +18,8 @@ from imovel.cli import app
 from imovel.config import Settings
 from imovel.db import ensure_schema
 
-PASSWORD = "a-long-admin-password"  # nosec B105 - test fixture
+PASSWORD = secrets.token_urlsafe(18)
+NEW_PASSWORD = secrets.token_urlsafe(18)
 
 
 def _settings(tmp_path) -> Settings:
@@ -34,10 +36,10 @@ def test_create_and_verify_admin(tmp_path):
     settings = _settings(tmp_path)
 
     assert create_admin(settings, "admin", PASSWORD) is True
-    assert create_admin(settings, "other", "another-long-password") is False
+    assert create_admin(settings, "other", NEW_PASSWORD) is False
     assert admin_configured(settings) is True
     assert verify_admin(settings, "admin", PASSWORD) is True
-    assert verify_admin(settings, "admin", "wrong-password") is False
+    assert verify_admin(settings, "admin", NEW_PASSWORD) is False
     assert verify_admin(settings, "other", PASSWORD) is False
     assert verify_admin_password(settings, PASSWORD) is True
 
@@ -46,9 +48,9 @@ def test_update_admin_credentials_replaces_the_hash(tmp_path):
     settings = _settings(tmp_path)
     create_admin(settings, "admin", PASSWORD)
 
-    update_admin_credentials(settings, "admin", "another-long-password")
+    update_admin_credentials(settings, "admin", NEW_PASSWORD)
 
-    assert verify_admin(settings, "admin", "another-long-password") is True
+    assert verify_admin(settings, "admin", NEW_PASSWORD) is True
     assert verify_admin(settings, "admin", PASSWORD) is False
 
 

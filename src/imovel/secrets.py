@@ -6,8 +6,8 @@ import os
 import secrets
 from pathlib import Path
 
-SETUP_TOKEN_FILENAME = "setup_token"
-ADMIN_SECRET_FILENAME = "admin_secret_key"
+SETUP_TOKEN_FILENAME = "setup_token"  # nosec - filename, not a secret
+ADMIN_SECRET_FILENAME = "admin_secret_key"  # nosec - filename, not a secret
 
 
 def load_or_create_secret(path: Path, nbytes: int = 32) -> str:

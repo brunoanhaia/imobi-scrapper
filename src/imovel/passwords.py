@@ -69,6 +69,6 @@ def verify_password(password: str, encoded: str) -> bool:
             p=int(p),
             dklen=len(expected),
         )
-    except (ValueError, TypeError, UnicodeError):
+    except (ValueError, TypeError):
         return False
     return hmac.compare_digest(actual, expected)

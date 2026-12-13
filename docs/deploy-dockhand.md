@@ -37,7 +37,8 @@ roles, and only then publishes the readiness marker used by the app.
 - The admin account is created at `/setup` and stored as a salted hash in the `admin_account`
   table (so it is included in database backups).
 - The session signing key and the one-time setup token are generated in the `imovel_state`
-  volume; the token is printed in the app logs on first start.
+  volume; read the token with `docker compose exec app cat /app/data/setup_token` on first
+  start (it is never written to the logs).
 - If the `imovel_secrets` volume is lost, the next start generates new passwords and rotates
   the roles through the local Postgres socket. No manual SQL is required.
 
@@ -79,10 +80,10 @@ http:
 
 1. Deploy the stack. `db` generates the database secrets and rotates the roles, `app` runs the
    Alembic migrations (including `admin_account`), and `scraper` seeds the criteria/sources.
-2. Read the one-time setup token from the app logs:
+2. Read the one-time setup token from the state volume:
 
    ```bash
-   docker logs imovel-app 2>&1 | grep -i "setup token"
+   docker compose exec app cat /app/data/setup_token
    ```
 
    The app stays in setup mode until the administrator is created.
