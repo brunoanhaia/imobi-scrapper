@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.4.0...v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **deps:** migrate the HTTP stack to httpx2 ([#36](https://github.com/brunoanhaia/imobi-scrapper/issues/36)) ([5e4b252](https://github.com/brunoanhaia/imobi-scrapper/commit/5e4b252ad6ded68d8c8678e26f4e0ab134a30a55))
+
 ## [0.4.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.3.0...v0.4.0) (2026-12-13)
 
 
