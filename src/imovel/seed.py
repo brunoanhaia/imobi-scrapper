@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from decimal import Decimal
 
 from sqlalchemy import select
 
@@ -14,15 +13,17 @@ from .models import Criteria, Source
 logger = logging.getLogger(__name__)
 CITY = "Rio Claro"
 
-DEFAULT_CRITERIA = {
-    "purpose": "sale",
-    "min_price": Decimal("100000"),
-    "max_price": Decimal("600000"),
-    "property_types": ["house", "apartment"],
-    "neighborhoods": [],
-    "max_pages_per_source": 90,
-    "max_items_per_run": 1500,
-}
+def _default_criteria(settings: Settings) -> dict[str, object]:
+    """Criteria for a brand-new database, using the deployment's configured defaults."""
+    return {
+        "purpose": "sale",
+        "min_price": settings.default_min_price,
+        "max_price": settings.default_max_price,
+        "property_types": ["house", "apartment"],
+        "neighborhoods": [],
+        "max_pages_per_source": settings.max_pages_per_source,
+        "max_items_per_run": settings.max_items_per_run,
+    }
 
 DEFAULT_SOURCES: tuple[dict, ...] = (
     {
@@ -126,12 +127,13 @@ def seed(settings: Settings) -> dict[str, int]:
     with session_scope(settings) as session:
         criteria = session.get(Criteria, 1)
         if criteria is None:
-            session.add(Criteria(id=1, **DEFAULT_CRITERIA))
+            defaults = _default_criteria(settings)
+            session.add(Criteria(id=1, **defaults))
             stats["criteria_created"] = 1
             logger.info(
                 "created default criteria %s-%s",
-                DEFAULT_CRITERIA["min_price"],
-                DEFAULT_CRITERIA["max_price"],
+                defaults["min_price"],
+                defaults["max_price"],
             )
 
         existing_ids = set(session.scalars(select(Source.id)).all())

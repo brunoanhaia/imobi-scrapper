@@ -100,6 +100,9 @@ def scrape(
         if value is not None and not 0 <= value <= limit:
             typer.echo(f"{name} must be between 0 and {limit}", err=True)
             raise typer.Exit(2)
+    if min_price is not None and max_price is not None and min_price > max_price:
+        typer.echo("--min-price must be <= --max-price", err=True)
+        raise typer.Exit(2)
     _setup_logging()
     settings = get_settings()
     only = set(source) if source else None

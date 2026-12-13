@@ -86,29 +86,26 @@ def run_all(
     ensure_schema(settings)
     load_all()
 
-    selected, skipped = _select_sources(_snapshot(settings, min_price, max_price), only)
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise ValueError("min_price must be <= max_price")
+    selected, skipped = _select_sources(_snapshot(settings), only)
     for source_id in skipped:
         logger.info("skipping source %s (disabled or not selected)", source_id)
 
     results: list[Run] = []
     for row in selected:
         try:
-            results.append(run_source(settings, row))
+            results.append(
+                run_source(settings, row, min_price=min_price, max_price=max_price)
+            )
         except Exception:  # noqa: BLE001 - one broken source must not stop the others
             logger.exception("source %s crashed outside the run recorder", row[0])
     return results
 
 
-def _snapshot(
-    settings: Settings, min_price: int | None, max_price: int | None
-) -> list[tuple[str, str, str, dict, bool]]:
-    """Read the sources and apply the optional price overrides to the criteria row."""
+def _snapshot(settings: Settings) -> list[tuple[str, str, str, dict, bool]]:
+    """Read the sources once; price overrides are applied to a transient criteria copy."""
     with session_scope(settings) as session:
-        criteria = load_criteria(session, settings)
-        if min_price is not None:
-            criteria.min_price = Decimal(min_price)
-        if max_price is not None:
-            criteria.max_price = Decimal(max_price)
         sources = session.scalars(select(Source).order_by(Source.id)).all()
         return [(s.id, s.name, s.type, dict(s.config or {}), s.enabled) for s in sources]
 
@@ -123,12 +120,37 @@ def _is_selected(row: tuple[str, str, str, dict, bool], only: set[str] | None) -
     return row[4] and (only is None or row[0] in only)
 
 
-def run_source(settings: Settings, row: tuple[str, str, str, dict, bool]) -> Run:
+def _criteria_with_overrides(
+    criteria: Criteria, min_price: int | None, max_price: int | None
+) -> Criteria:
+    """Apply one-off CLI price limits without writing them to the criteria row."""
+    if min_price is None and max_price is None:
+        return criteria
+    return Criteria(
+        id=criteria.id,
+        purpose=criteria.purpose,
+        min_price=Decimal(min_price) if min_price is not None else criteria.min_price,
+        max_price=Decimal(max_price) if max_price is not None else criteria.max_price,
+        property_types=list(criteria.property_types or []),
+        neighborhoods=list(criteria.neighborhoods or []),
+        max_pages_per_source=criteria.max_pages_per_source,
+        max_items_per_run=criteria.max_items_per_run,
+    )
+
+
+def run_source(
+    settings: Settings,
+    row: tuple[str, str, str, dict, bool],
+    min_price: int | None = None,
+    max_price: int | None = None,
+) -> Run:
     source_id, name, type_name, config, _enabled = row
     logger.info("starting source %s (%s)", source_id, name)
 
     with session_scope(settings) as session:
-        criteria = load_criteria(session, settings)
+        criteria = _criteria_with_overrides(
+            load_criteria(session, settings), min_price, max_price
+        )
         run = Run(
             source_id=source_id,
             started_at=utcnow(),

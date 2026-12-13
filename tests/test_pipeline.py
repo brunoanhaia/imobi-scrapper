@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from imovel.models import Listing, PriceHistory, Run, Source, Triage
 from imovel.pipeline import (
+    _criteria_with_overrides,
     _deactivate_missing,
     _ingest,
     _is_unique_violation,
@@ -17,6 +18,14 @@ from imovel.pipeline import (
     _upsert,
 )
 from imovel.sources.base import RawListing, Scraper, SourceConfig, SourceSpec
+
+
+@pytest.fixture(autouse=True)
+def _pipeline_source(session):
+    """SQLite now enforces FKs, so the fake scraper's source must exist."""
+    if session.get(Source, "test") is None:
+        session.add(Source(id="test", name="Test", type="json_ld", config={}, enabled=True))
+        session.flush()
 
 
 class FakeScraper(Scraper):
@@ -276,9 +285,6 @@ def test_deactivate_missing_marks_absent_listings(session, criteria, settings):
 
 
 def test_source_row_is_not_touched_by_ingest(session, criteria, settings):
-    session.add(Source(id="test", name="Test", type="json_ld", config={}, enabled=True))
-    session.flush()
-
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -309,3 +315,15 @@ def test_photo_large_prefers_explicit_value(session, criteria, settings):
 
     listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
     assert listing.photo_large == "https://example.com/large.jpg"
+
+
+def test_price_overrides_use_a_transient_criteria_copy(criteria):
+    """--min-price/--max-price must not be persisted by a one-off scrape."""
+    original = (criteria.min_price, criteria.max_price)
+
+    effective = _criteria_with_overrides(criteria, 200_000, 500_000)
+
+    assert effective is not criteria
+    assert effective.min_price == Decimal("200000")
+    assert effective.max_price == Decimal("500000")
+    assert (criteria.min_price, criteria.max_price) == original

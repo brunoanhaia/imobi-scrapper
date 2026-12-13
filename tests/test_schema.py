@@ -11,7 +11,14 @@ from alembic.config import Config
 from sqlalchemy import inspect
 
 from imovel.config import Settings
-from imovel.db import SchemaError, create_all, ensure_schema, find_migrations_dir, init_engine
+from imovel.db import (
+    SchemaError,
+    create_all,
+    ensure_schema,
+    find_migrations_dir,
+    init_engine,
+    session_scope,
+)
 from imovel.models import Criteria, Source
 from imovel.seed import seed
 
@@ -143,3 +150,37 @@ def test_offline_migrations_use_the_injected_url(tmp_path, monkeypatch, capsys):
     sql = capsys.readouterr().out
 
     assert "CREATE TABLE listing" in sql or "create table listing" in sql.lower()
+
+
+def test_seed_uses_the_configured_criteria_defaults(tmp_path):
+    """New installs must honour CRITERIA_MIN_PRICE/MAX_PRICE and the page/item budgets."""
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'seed.db'}",
+        criteria_min_price=250_000,
+        criteria_max_price=750_000,
+        max_pages_per_source=7,
+        max_items_per_run=42,
+    )
+
+    seed(settings)
+
+    with session_scope(settings) as session:
+        criteria = session.get(Criteria, 1)
+        assert criteria.min_price == Decimal("250000")
+        assert criteria.max_price == Decimal("750000")
+        assert criteria.max_pages_per_source == 7
+        assert criteria.max_items_per_run == 42
+
+
+def test_sqlite_enables_foreign_keys_and_accepts_driver_urls(tmp_path):
+    """CASCADE deletes need the pragma, and sqlite+pysqlite URLs must create the parent dir."""
+    nested = tmp_path / "a" / "b" / "db.sqlite"
+    settings = Settings(_env_file=None, database_url=f"sqlite+pysqlite:///{nested}")
+
+    engine = init_engine(settings)
+
+    assert nested.parent.is_dir()
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+        assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
