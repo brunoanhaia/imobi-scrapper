@@ -34,7 +34,7 @@ RUN apt-get update \
         brotli==1.2.1 \
         fastapi==0.165.0 \
         httpcore==1.0.9 \
-        httpx==0.28.1 \
+        httpx==0.29.0 \
         itsdangerous==2.2.0 \
         jinja2==3.1.6 \
         playwright==1.65.2 \
