@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     rate_limit_seconds: float = 3.0
     max_pages_per_source: int = 90
     max_items_per_run: int = 1500
+    # Hard cap for a scraped page/API body (10 MB by default).
+    max_response_bytes: int = 10 * 1024 * 1024
     request_timeout: float = 40.0
     max_retries: int = 3
     # How long Chromium waits for late rendering after the DOM is ready (browser scrapers).
@@ -44,6 +46,8 @@ class Settings(BaseSettings):
     # Signing-cookie lifetime. Short enough that a copied cookie expires, long enough for a
     # daily-use triage UI.
     session_max_age_seconds: int = 7 * 24 * 3600
+    # Idle timeout; every authenticated page request refreshes the session timestamp.
+    session_idle_seconds: int = 12 * 3600
     # Escape hatch for local development with the shipped placeholder credentials.
     allow_insecure_defaults: bool = False
     # Chromium tries the sandbox first and falls back to --no-sandbox when the container

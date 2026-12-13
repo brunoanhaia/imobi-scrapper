@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from .config import Settings
-from .netguard import guarded_event_hooks, validate_outbound_url
+from .netguard import PinnedTransport, guarded_event_hooks, validate_outbound_url
 from .normalize import clean_text, parse_areas_from_text, parse_decimal, strip_html
 from .sources.json_ld import extract_ld_blocks
 
@@ -309,7 +309,7 @@ def _one_shot_get(
         },
         follow_redirects=True,
         timeout=getattr(settings, "request_timeout", 40.0),
-        transport=transport,
+        transport=transport if transport is not None else PinnedTransport(),
         event_hooks=guarded_event_hooks(),
     ) as client:
         return client.get(url)

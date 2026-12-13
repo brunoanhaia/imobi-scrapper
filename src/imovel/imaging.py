@@ -17,7 +17,7 @@ from urllib.parse import urlparse, urlsplit
 import httpx
 
 from .config import PROJECT_ROOT, Settings
-from .netguard import OutboundURLRejected, validate_outbound_url
+from .netguard import OutboundURLRejected, PinnedTransport, validate_outbound_url
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ class ImageProxy:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._user_agent = getattr(settings, "user_agent", "imovel-image-proxy/0.1")
         self._client = httpx.Client(
-            transport=transport,
+            transport=transport if transport is not None else PinnedTransport(),
             follow_redirects=True,
             event_hooks={"request": [self._validate_request]},
             timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),

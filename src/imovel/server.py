@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -11,9 +12,10 @@ from sqlalchemy import text
 
 from . import __version__
 from .admin import build_admin
-from .auth import LoginLimiter
+from .auth import SharedLoginLimiter
 from .config import Settings, get_settings
 from .db import ensure_schema, init_engine, session_scope
+from .sessions import EPOCH_FILENAME, SessionEpoch
 from .web import build_web
 
 logger = logging.getLogger(__name__)
@@ -66,10 +68,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None if public else "/redoc",
         openapi_url=None if public else "/openapi.json",
     )
-    rate_limiter = LoginLimiter()
+    rate_limiter = SharedLoginLimiter(Path(settings.state_dir) / "login_limiter.json")
+    session_epoch = SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
     app.state.login_limiter = rate_limiter
-    build_admin(app, engine, settings, rate_limiter)
-    build_web(app, settings, rate_limiter)
+    app.state.session_epoch = session_epoch
+    build_admin(app, engine, settings, rate_limiter, session_epoch)
+    build_web(app, settings, rate_limiter, session_epoch)
 
     @app.get("/version", tags=["ops"])
     def version() -> dict[str, str]:

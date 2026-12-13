@@ -107,6 +107,9 @@ http:
   cache first.
 - `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure` and switches its name to
   `__Host-session` (so sibling subdomains cannot set it); `ALLOWED_HOSTS` is the public hostname.
+- Sessions expire after 7 days or 12 hours without activity, and logout rotates the shared
+  epoch in `STATE_DIR`, revoking every signed cookie. `SESSION_IDLE_SECONDS` adjusts the idle
+  window.
 - `FORWARDED_ALLOW_IPS` defaults to `*`, which trusts `X-Forwarded-For` from any peer. The app
   is not published outside the Docker network, but any container on the Traefik network could
   spoof the header. When the Traefik network CIDR is known, set it here (for example

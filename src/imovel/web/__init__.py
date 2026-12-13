@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -27,11 +28,13 @@ from ..export import SCOPES, iter_csv, iter_json
 from ..imaging import ImageError, ImageProxy, ImageURLRejected
 from ..links import apply_probe, link_is_fresh, probe_status
 from ..models import Listing, ListingDetail, PriceHistory, Triage, TriageEvent, utcnow
-from ..netguard import guarded_event_hooks
+from ..netguard import PinnedTransport, guarded_event_hooks
 from ..querying import _apply_filters, _unseen
+from ..sessions import EPOCH_FILENAME, SessionEpoch
 from .backup_routes import router as backup_router
 from .common import BASE_DIR, ensure_auth, require_csrf, settings_of, templates
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
+from .security import RequestGuardMiddleware, SessionIdleMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +119,8 @@ def login(
             limiter.reset(key)
         request.session.clear()
         request.session["authenticated"] = True
+        request.session["epoch"] = request.app.state.session_epoch.current()
+        request.session["last_seen"] = time.time()
         return RedirectResponse(HOME_PATH, status_code=303)
     for key in keys:
         limiter.register_failure(key)
@@ -126,6 +131,7 @@ def login(
 
 @router.post("/logout")
 def logout(request: Request, _csrf: None = Depends(require_csrf)) -> Response:
+    request.app.state.session_epoch.rotate()
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
@@ -857,7 +863,14 @@ def build_web(
     app: FastAPI,
     settings: Settings,
     login_limiter: LoginLimiter | None = None,
+    session_epoch: SessionEpoch | None = None,
 ) -> None:
+    epoch = session_epoch or SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
+    app.add_middleware(
+        SessionIdleMiddleware,
+        epoch=epoch,
+        idle_seconds=settings.session_idle_seconds,
+    )
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.admin_secret_key,
@@ -866,11 +879,13 @@ def build_web(
         same_site="lax",
         https_only=settings.session_https_only,
     )
+    app.add_middleware(RequestGuardMiddleware, secure=settings.session_https_only)
     if settings.allowed_host_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list)
     manager = BackupManager(settings)
     app.state.settings = settings
     app.state.backup = manager
+    app.state.session_epoch = epoch
     app.state.login_limiter = login_limiter or LoginLimiter()
     app.state.detail_client = httpx.Client(
         headers={
@@ -879,6 +894,7 @@ def build_web(
         },
         follow_redirects=True,
         timeout=settings.request_timeout,
+        transport=PinnedTransport(),
         event_hooks=guarded_event_hooks(),
     )
     app.include_router(backup_router)

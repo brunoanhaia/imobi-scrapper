@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from imovel.http import HttpClient
+from imovel.http import HttpClient, HttpError
 from imovel.netguard import OutboundURLRejected
 
 
@@ -51,3 +51,28 @@ def test_status_returns_the_final_code(settings):
     with HttpClient(settings, transport=httpx.MockTransport(handler)) as client:
         assert client.status("https://public.example/listing") == 404
     assert calls == ["https://public.example/listing"]
+
+
+def test_response_size_is_capped(settings):
+    def handler(request):
+        return httpx.Response(200, content=b"x" * 2048)
+
+    capped = settings.model_copy(update={"max_response_bytes": 1024})
+    with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(HttpError):
+            client.get("https://public.example/listing")
+
+
+def test_streamed_response_keeps_text_and_url(settings):
+    def handler(request):
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            content=b"<h1>ok</h1>",
+        )
+
+    with HttpClient(settings, transport=httpx.MockTransport(handler)) as client:
+        response = client.get("https://public.example/listing")
+
+    assert response.text == "<h1>ok</h1>"
+    assert str(response.url) == "https://public.example/listing"

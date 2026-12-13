@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import os
 import secrets
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+try:  # POSIX; the deployment is Linux, keep a process-local fallback.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
 
 # A single user owns the app, so the admin username is the only account worth defending.
 MAX_FIELD_LENGTH = 64
@@ -100,3 +110,123 @@ class LoginLimiter:
             self._failures.pop(key, None)
             self._locked_until.pop(key, None)
             self._last_seen.pop(key, None)
+
+
+class SharedLoginLimiter:
+    """File-backed login throttle shared by every worker process.
+
+    The state file lives in ``STATE_DIR`` (the shared volume), is owner-readable only, and is
+    protected by an ``flock`` around every read/modify/write.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        attempts: int = 5,
+        window: float = 300.0,
+        lockout: float = 300.0,
+        max_keys: int = 4096,
+    ) -> None:
+        """Create the state file and configure the budget."""
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.attempts = attempts
+        self.window = window
+        self.lockout = lockout
+        self.max_keys = max_keys
+        handle = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        os.close(handle)
+        try:
+            self.path.chmod(0o600)
+        except OSError:  # pragma: no cover - filesystems without chmod
+            pass
+
+    @contextmanager
+    def _locked(self) -> Iterator[object]:
+        handle = os.fdopen(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf-8")
+        try:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            yield handle
+        finally:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            handle.close()
+
+    @staticmethod
+    def _load(handle) -> dict:
+        handle.seek(0)
+        raw = handle.read()
+        try:
+            state = json.loads(raw) if raw.strip() else {}
+        except (TypeError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        state.setdefault("failures", {})
+        state.setdefault("locked", {})
+        state.setdefault("seen", {})
+        return state
+
+    @staticmethod
+    def _save(handle, state: dict) -> None:
+        handle.seek(0)
+        handle.truncate()
+        json.dump(state, handle, separators=(",", ":"))
+        handle.flush()
+
+    def _prune(self, state: dict, now: float) -> None:
+        failures = {
+            key: [seen for seen in values if now - seen < self.window]
+            for key, values in state["failures"].items()
+        }
+        state["failures"] = {key: values for key, values in failures.items() if values}
+        state["locked"] = {
+            key: until for key, until in state["locked"].items() if until > now
+        }
+        stale = self.window + self.lockout
+        state["seen"] = {
+            key: seen for key, seen in state["seen"].items() if now - seen <= stale
+        }
+        overflow = len(state["seen"]) - self.max_keys
+        if overflow > 0:
+            oldest = sorted(state["seen"].items(), key=lambda item: item[1])[:overflow]
+            for key, _seen in oldest:
+                state["seen"].pop(key, None)
+                state["failures"].pop(key, None)
+                state["locked"].pop(key, None)
+
+    def locked_for(self, key: str) -> float:
+        """Seconds remaining in the lockout (0 when free)."""
+        now = time.time()
+        with self._locked() as handle:
+            state = self._load(handle)
+            self._prune(state, now)
+            state["seen"][key] = now
+            until = float(state["locked"].get(key, 0))
+            self._save(handle, state)
+        return max(0.0, until - now)
+
+    def register_failure(self, key: str) -> None:
+        """Record a failure and arm the lockout when the budget is spent."""
+        now = time.time()
+        with self._locked() as handle:
+            state = self._load(handle)
+            self._prune(state, now)
+            state["seen"][key] = now
+            failures = state["failures"].get(key, [])
+            failures.append(now)
+            if len(failures) >= self.attempts:
+                state["locked"][key] = now + self.lockout
+                failures = []
+            state["failures"][key] = failures
+            self._save(handle, state)
+
+    def reset(self, key: str) -> None:
+        """Clear the failures after a successful login."""
+        with self._locked() as handle:
+            state = self._load(handle)
+            state["failures"].pop(key, None)
+            state["locked"].pop(key, None)
+            state["seen"].pop(key, None)
+            self._save(handle, state)

@@ -129,6 +129,14 @@ def _login(client: TestClient) -> None:
         client.headers["X-CSRF-Token"] = match.group(1)
 
 
+def _admin_csrf(client: TestClient) -> None:
+    """Fetch the admin login page, which sets the double-submit cookie and meta token."""
+    response = client.get("/admin/login")
+    match = re.search(r'name="admin-csrf-token" content="([^"]+)"', response.text)
+    assert match is not None
+    client.headers["X-CSRF-Token"] = match.group(1)
+
+
 def test_requires_login(client):
     response = client.get("/novos", follow_redirects=False)
     assert response.status_code == 307
@@ -994,6 +1002,7 @@ def test_login_rejects_non_ascii_credentials_without_crashing(client):
 
 
 def test_admin_login_uses_the_shared_limiter(client):
+    _admin_csrf(client)
     for _ in range(5):
         response = client.post("/admin/login", data={"username": "admin", "password": "wrong"})
         assert response.status_code == 400
@@ -1186,6 +1195,7 @@ def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
     secure = settings.model_copy(update={"session_https_only": True})
     app = create_app(secure)
     with TestClient(app, base_url="https://testserver") as secure_client:
+        _admin_csrf(secure_client)
         response = secure_client.post(
             "/admin/login",
             data={"username": "admin", "password": "secret"},  # nosec B105 - test only
@@ -1235,3 +1245,97 @@ def test_oversized_form_is_rejected(client):
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     assert response.status_code == 413
+
+
+def test_admin_login_requires_a_csrf_token(client):
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+    )
+    assert response.status_code == 403
+
+
+def test_admin_login_rejects_a_wrong_csrf_token(client):
+    _admin_csrf(client)
+    client.headers["X-CSRF-Token"] = "wrong"
+    response = client.post(
+        "/admin/login",
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
+    )
+    assert response.status_code == 403
+
+
+def test_admin_page_injects_the_csrf_token(client):
+    response = client.get("/admin/login")
+    assert 'name="admin-csrf-token"' in response.text
+    assert "admin-csrf-token" in response.text
+    assert any("admin_csrf=" in cookie for cookie in response.headers.get_list("set-cookie"))
+
+
+def test_oversized_chunked_form_is_rejected(client):
+    def chunks():
+        for _ in range(130):
+            yield b"x" * 1024
+
+    response = client.post(
+        "/login",
+        content=chunks(),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413
+
+
+def _forged_session(value: dict) -> str:
+    import json
+    from base64 import b64encode
+
+    from itsdangerous import TimestampSigner
+
+    data = b64encode(json.dumps(value).encode())
+    return TimestampSigner("insecure-development-key").sign(data).decode()
+
+
+def test_logout_invalidates_a_copied_cookie(client):
+    """Rotating the epoch on logout revokes signed cookies held by another client."""
+    _login(client)
+    old_epoch = client.app.state.session_epoch.current()
+    client.post("/logout", follow_redirects=False)
+
+    client.headers["cookie"] = (
+        "session="
+        + _forged_session(
+            {
+                "authenticated": True,
+                "epoch": old_epoch,
+                "last_seen": __import__("time").time(),
+            }
+        )
+    )
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_an_idle_session_is_rejected(client):
+    epoch = client.app.state.session_epoch.current()
+    client.headers["cookie"] = (
+        "session="
+        + _forged_session(
+            {
+                "authenticated": True,
+                "epoch": epoch,
+                "last_seen": __import__("time").time() - 13 * 3600,
+            }
+        )
+    )
+    response = client.get("/novos", follow_redirects=False)
+    assert response.status_code == 307
+
+
+def test_admin_logout_requires_the_csrf_token(client):
+    _admin_csrf(client)
+    token = client.cookies.get("admin_csrf")
+    assert token
+
+    assert client.get("/admin/logout", follow_redirects=False).status_code == 403
+    response = client.get(f"/admin/logout?csrf={token}", follow_redirects=False)
+    assert response.status_code == 302

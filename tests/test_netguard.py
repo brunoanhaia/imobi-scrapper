@@ -61,3 +61,46 @@ def test_accepts_a_public_host():
     assert validate_outbound_url("https://portal.example.com/imovel/1") == (
         "https://portal.example.com/imovel/1"
     )
+
+
+def test_resolve_outbound_address_returns_one_public_ip(monkeypatch):
+    from imovel.netguard import resolve_outbound_address
+
+    monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["93.184.216.34"])
+    assert resolve_outbound_address("portal.example.com", 443) == "93.184.216.34"
+
+
+def test_resolve_outbound_address_rejects_private(monkeypatch):
+    from imovel.netguard import resolve_outbound_address
+
+    monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["10.0.0.5"])
+    with pytest.raises(OutboundURLRejected):
+        resolve_outbound_address("portal.example.com", 443)
+
+
+def test_pinned_backend_uses_the_resolved_ip(monkeypatch):
+    import httpcore
+
+    from imovel.netguard import PinnedSyncBackend
+
+    seen: dict[str, str] = {}
+    monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["93.184.216.34"])
+
+    def fake_connect(self, host, port, timeout=None, local_address=None, socket_options=None):
+        seen["host"] = host
+        return object()
+
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_connect)
+    PinnedSyncBackend().connect_tcp("portal.example.com", 443)
+
+    assert seen["host"] == "93.184.216.34"
+
+
+def test_pinned_backend_rejects_private_answers(monkeypatch):
+    import httpcore
+
+    from imovel.netguard import PinnedSyncBackend
+
+    monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["10.0.0.5"])
+    with pytest.raises(httpcore.ConnectError):
+        PinnedSyncBackend().connect_tcp("portal.example.com", 443)

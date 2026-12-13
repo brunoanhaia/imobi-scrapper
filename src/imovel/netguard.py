@@ -6,6 +6,9 @@ import ipaddress
 import socket
 from urllib.parse import urlsplit
 
+import httpcore
+import httpx
+
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
@@ -27,6 +30,30 @@ def _is_public(address: str) -> bool:
         return False
 
 
+def resolve_outbound_address(host: str, port: int) -> str:
+    """Resolve a host and return one public address, rejecting private space.
+
+    Returning the address (instead of only validating the name) lets the transport connect
+    to exactly what was checked, so a second DNS answer cannot redirect the connection.
+    """
+    try:
+        # Literal addresses need no DNS lookup and must be checked even when tests stub the
+        # resolver.
+        literal = str(ipaddress.ip_address(host))
+    except ValueError:
+        try:
+            addresses = resolve_host(host, port)
+        except OSError as error:
+            raise OutboundURLRejected(f"could not resolve {host}") from error
+    else:
+        addresses = [literal]
+    if not addresses:
+        raise OutboundURLRejected(f"{host} did not resolve")
+    if not all(_is_public(address) for address in addresses):
+        raise OutboundURLRejected(f"{host} resolves to a non-public address")
+    return addresses[0]
+
+
 def validate_outbound_url(url: str) -> str:
     """Reject URLs that would make the server fetch a private or reserved address.
 
@@ -46,29 +73,58 @@ def validate_outbound_url(url: str) -> str:
         port = parts.port or DEFAULT_PORTS[scheme]
     except ValueError as error:
         raise OutboundURLRejected("URL has an invalid port") from error
-    try:
-        # Literal addresses need no DNS lookup and must be checked even when tests stub the
-        # resolver.
-        literal = str(ipaddress.ip_address(host))
-    except ValueError:
-        try:
-            addresses = resolve_host(host, port)
-        except OSError as error:
-            raise OutboundURLRejected(f"could not resolve {host}") from error
-    else:
-        addresses = [literal]
-    if not addresses:
-        raise OutboundURLRejected(f"{host} did not resolve")
-    if not all(_is_public(address) for address in addresses):
-        raise OutboundURLRejected(f"{host} resolves to a non-public address")
+    resolve_outbound_address(host, port)
     return url
 
 
 def guarded_event_hooks() -> dict[str, list]:
     """Return ``httpx`` event hooks that validate the initial request and every redirect."""
-    import httpx
 
     def validate_request(request: httpx.Request) -> None:
         validate_outbound_url(str(request.url))
 
     return {"request": [validate_request]}
+
+
+class PinnedSyncBackend(httpcore.SyncBackend):
+    """Connect to the checked IP instead of resolving the hostname a second time."""
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: list[tuple[int, int, int]] | None = None,
+    ) -> httpcore.NetworkStream:
+        try:
+            address = resolve_outbound_address(host, port)
+        except OutboundURLRejected as error:
+            raise httpcore.ConnectError(str(error)) from error
+        return super().connect_tcp(address, port, timeout, local_address, socket_options)
+
+
+class PinnedTransport(httpx.HTTPTransport):
+    """An ``httpx`` transport whose TCP connections are pinned to validated public IPs.
+
+    TLS still uses the original hostname for SNI and certificate verification because
+    httpcore keeps the origin host for ``server_hostname``.
+    """
+
+    def __init__(self, **kwargs: object) -> None:
+        super().__init__(**kwargs)
+        pool = self._pool
+        if not isinstance(pool, httpcore.ConnectionPool) or pool._proxy is not None:
+            raise RuntimeError("PinnedTransport does not support proxies")
+        self._pool = httpcore.ConnectionPool(
+            ssl_context=pool._ssl_context,
+            max_connections=pool._max_connections,
+            max_keepalive_connections=pool._max_keepalive_connections,
+            keepalive_expiry=pool._keepalive_expiry,
+            http1=pool._http1,
+            http2=pool._http2,
+            retries=pool._retries,
+            local_address=pool._local_address,
+            network_backend=PinnedSyncBackend(),
+            socket_options=pool._socket_options,
+        )

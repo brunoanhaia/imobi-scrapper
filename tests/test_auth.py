@@ -44,3 +44,18 @@ def test_the_table_is_capped():
         limiter.register_failure(f"ip:10.0.0.{index}")
 
     assert len(limiter._last_seen) <= 2
+
+
+def test_shared_limiter_is_visible_across_instances(tmp_path):
+    from imovel.auth import SharedLoginLimiter
+
+    path = tmp_path / "limiter.json"
+    first = SharedLoginLimiter(path, attempts=2, window=300, lockout=300)
+    second = SharedLoginLimiter(path, attempts=2, window=300, lockout=300)
+
+    first.register_failure("ip:10.0.0.1")
+    first.register_failure("ip:10.0.0.1")
+    assert second.locked_for("ip:10.0.0.1") > 0
+
+    second.reset("ip:10.0.0.1")
+    assert first.locked_for("ip:10.0.0.1") == 0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -17,6 +18,7 @@ from .auth import LoginLimiter, login_keys, secret_matches
 from .config import Settings, get_settings
 from .export import csv_from_rows, json_from_rows, listing_row
 from .models import Criteria, Listing, Run, Source, Triage
+from .sessions import SessionEpoch
 
 DEFAULT_COLUMNS = ("id",)
 TZ = ZoneInfo(get_settings().tz)
@@ -58,7 +60,9 @@ def _fmt_int(model: object, attr: object) -> str:
 class AdminAuth(AuthenticationBackend):
     """Session cookie auth driven by ADMIN_USER / ADMIN_PASSWORD."""
 
-    def __init__(self, settings: Settings, limiter: LoginLimiter) -> None:
+    def __init__(
+        self, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
+    ) -> None:
         """Keep the settings used to validate the session cookie and the shared throttle."""
         super().__init__(
             secret_key=settings.admin_secret_key,
@@ -69,6 +73,7 @@ class AdminAuth(AuthenticationBackend):
         )
         self.settings = settings
         self.limiter = limiter
+        self.session_epoch = session_epoch
 
     async def login(self, request: Request) -> Response | bool:
         form = await request.form()
@@ -88,13 +93,20 @@ class AdminAuth(AuthenticationBackend):
             for key in keys:
                 self.limiter.reset(key)
             request.session.clear()
-            request.session.update({"authenticated": True})
+            request.session.update(
+                {
+                    "authenticated": True,
+                    "epoch": self.session_epoch.current(),
+                    "last_seen": time.time(),
+                }
+            )
             return True
         for key in keys:
             self.limiter.register_failure(key)
         return False
 
     async def logout(self, request: Request) -> bool:
+        self.session_epoch.rotate()
         request.session.clear()
         return True
 
@@ -265,11 +277,13 @@ class RunAdmin(ModelView, model=Run):
 MODEL_VIEWS = (ListingAdmin, TriageAdmin, SourceAdmin, CriteriaAdmin, RunAdmin)
 
 
-def build_admin(app, engine, settings: Settings, limiter: LoginLimiter) -> Admin:
+def build_admin(
+    app, engine, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
+) -> Admin:
     admin = Admin(
         app,
         engine=engine,
-        authentication_backend=AdminAuth(settings, limiter),
+        authentication_backend=AdminAuth(settings, limiter, session_epoch),
         title="Imovel Scrapper",
         base_url="/admin",
     )
