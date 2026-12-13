@@ -34,16 +34,16 @@ RUN apt-get update \
         brotli==1.2.1 \
         fastapi==0.165.0 \
         httpcore==1.0.9 \
-        httpx==0.28.1 \
+        httpx==0.29.0 \
         itsdangerous==2.2.0 \
         jinja2==3.1.6 \
-        playwright==1.65.2 \
+        playwright==1.65.3 \
         psycopg[binary]==3.3.10 \
-        pydantic-settings==2.16.3 \
+        pydantic-settings==2.16.4 \
         pydantic==2.14.4 \
         python-multipart==0.0.34 \
         selectolax==1.0.2 \
-        sqladmin==0.32.0 \
+        sqladmin==0.33.0 \
         sqlalchemy[asyncio]==2.1.9 \
         tenacity==9.2.1 \
         typer==0.29.2 \
