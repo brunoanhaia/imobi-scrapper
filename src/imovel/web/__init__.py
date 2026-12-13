@@ -8,31 +8,28 @@ import hashlib
 import logging
 import re
 import secrets as stdlib_secrets
-import time
-from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 import httpx2
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ..admin_account import SetupState, create_admin, initialize_setup, verify_admin
+from ..admin_account import SetupState, create_admin, initialize_setup
 from ..auth import LoginLimiter, login_keys
 from ..backup import BackupManager
 from ..config import Settings
-from ..db import session_scope, streaming_session
+from ..db import session_scope
 from ..detail import DetailFetchError, fetch_detail
-from ..export import SCOPES, iter_csv, iter_json
 from ..health import banner_message, source_health
-from ..imaging import ImageError, ImageProxy, ImageURLRejected
+from ..imaging import ImageProxy
 from ..insights import for_listing as insights_for_listing
 from ..links import PLAIN_HTTP_TYPES, apply_probe, link_is_fresh, probe_status
 from ..market import for_listing as market_for_listing
@@ -42,6 +39,8 @@ from ..passwords import MIN_PASSWORD_LENGTH
 from ..querying import _apply_filters, _unseen, effective_group_key
 from ..secrets import SETUP_TOKEN_FILENAME, remove_secret
 from ..sessions import EPOCH_FILENAME, SessionEpoch
+from .auth_routes import HOME_PATH, LOGIN_PATH
+from .auth_routes import router as auth_router
 from .backup_routes import router as backup_router
 from .common import (
     BASE_DIR,
@@ -52,8 +51,10 @@ from .common import (
     templates,
     verify_csrf,
 )
+from .export_routes import router as export_router
 from .groups import merge_targets
 from .groups import router as groups_router
+from .image_routes import router as image_router
 from .notes import router as notes_router
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
 from .saved_filters import default_query, list_saved
@@ -78,14 +79,11 @@ BULK_DECISIONS = {"yes", "no", "maybe"}
 BULK_ACTIONS = {"yes": "Aprovar", "no": "Remover", "maybe": "Marcar como talvez"}
 INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
-HOME_PATH = "/novos"
-LOGIN_PATH = "/login"
 MAX_BULK = 5000
 SETUP_TEMPLATE = "setup.html"
 SETUP_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 MAX_PAGE = 10000
 BULK_TOO_MANY = "muitos imóveis ({limit}+); refine os filtros antes de aplicar em lote"
-LOGIN_TEMPLATE = "login.html"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
 
@@ -253,52 +251,6 @@ async def setup(request: Request) -> Response:
     return RedirectResponse(LOGIN_PATH, status_code=303)
 
 
-@router.get(LOGIN_PATH, response_class=HTMLResponse)
-def login_page(request: Request) -> Response:
-    if request.session.get("authenticated"):
-        return RedirectResponse(HOME_PATH, status_code=303)
-    return templates.TemplateResponse(request, LOGIN_TEMPLATE, {"error": None})
-
-
-@router.post(LOGIN_PATH, response_class=HTMLResponse)
-def login(
-    request: Request,
-    username: str = Form(...),
-    password: str = Form(...),
-) -> Response:
-    settings = _settings(request)
-    limiter: LoginLimiter = request.app.state.login_limiter
-    keys = login_keys(request.client.host if request.client else None, username)
-    wait = max(limiter.locked_for(key) for key in keys)
-    if wait > 0:
-        return templates.TemplateResponse(
-            request,
-            LOGIN_TEMPLATE,
-            {"error": f"Muitas tentativas. Tente novamente em {int(wait) + 1}s."},
-            status_code=429,
-        )
-    if verify_admin(settings, username, password):
-        for key in keys:
-            limiter.reset(key)
-        request.session.clear()
-        now = time.time()
-        request.session["authenticated"] = True
-        request.session["epoch"] = request.app.state.session_epoch.current()
-        request.session["issued_at"] = now
-        request.session["last_seen"] = now
-        return RedirectResponse(HOME_PATH, status_code=303)
-    for key in keys:
-        limiter.register_failure(key)
-    return templates.TemplateResponse(
-        request, LOGIN_TEMPLATE, {"error": "Usuário ou senha inválidos"}, status_code=401
-    )
-
-
-@router.post("/logout")
-def logout(request: Request, _csrf: None = Depends(require_csrf)) -> Response:
-    request.app.state.session_epoch.rotate()
-    request.session.clear()
-    return RedirectResponse(LOGIN_PATH, status_code=303)
 
 
 # --------------------------------------------------------------------------- listings
@@ -1079,91 +1031,8 @@ def detail_extra(listing_id: int, request: Request) -> Response:
 # --------------------------------------------------------------------------- images
 
 
-def _export_scope(request: Request) -> str:
-    scope = request.query_params.get("scope") or "todos"
-    return scope if scope in SCOPES else "todos"
 
 
-def _csv_stream(settings: Settings, filters: Filters, scope: str) -> Iterator[str]:
-    with streaming_session(settings) as session:
-        yield "\ufeff"
-        yield from iter_csv(session, filters, scope)
-
-
-def _json_stream(settings: Settings, filters: Filters, scope: str) -> Iterator[str]:
-    with streaming_session(settings) as session:
-        yield from iter_json(session, filters, scope)
-
-
-@router.get("/export.csv")
-def export_csv(request: Request) -> Response:
-    """Every field of every matching listing, as CSV (pt-BR friendly: ';' + BOM)."""
-    ensure_auth(request)
-    settings = _settings(request)
-    filters = Filters.from_params(request.query_params)
-    return StreamingResponse(
-        _csv_stream(settings, filters, _export_scope(request)),
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": 'attachment; filename="imoveis.csv"',
-            "Cache-Control": "no-store",
-        },
-    )
-
-
-@router.get("/export.json")
-def export_json(request: Request) -> Response:
-    """Same data as the CSV, as JSON."""
-    ensure_auth(request)
-    settings = _settings(request)
-    filters = Filters.from_params(request.query_params)
-    return StreamingResponse(
-        _json_stream(settings, filters, _export_scope(request)),
-        media_type="application/json; charset=utf-8",
-        headers={
-            "Content-Disposition": 'attachment; filename="imoveis.json"',
-            "Cache-Control": "no-store",
-        },
-    )
-
-
-IMAGE_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "default-src 'none'; sandbox",
-}
-
-
-@router.get("/img", responses={403: {"description": "not authenticated"}})
-def image(
-    request: Request,
-    u: str,
-    w: int | None = Query(default=None, ge=1, le=4096),
-) -> Response:
-    if not request.session.get("authenticated"):
-        raise HTTPException(status_code=403, detail="not authenticated")
-    proxy: ImageProxy = request.app.state.image_proxy
-    try:
-        content, media_type = proxy.fetch(u, width=w)
-    except ImageURLRejected:
-        # Do not log the request URL (untrusted input): the browser network panel shows it.
-        logger.warning("image proxy rejected a URL: host or scheme not allowed")
-        return Response(
-            PLACEHOLDER_SVG,
-            media_type="image/svg+xml",
-            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
-        )
-    except ImageError as exc:
-        logger.debug("image proxy unavailable: %s", type(exc).__name__)
-        return Response(
-            PLACEHOLDER_SVG,
-            media_type="image/svg+xml",
-            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
-        )
-    return Response(
-        content,
-        media_type=media_type,
-        headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=2592000, immutable"},
-    )
 
 
 SECURITY_HEADERS = {
@@ -1318,7 +1187,10 @@ def build_web(
         transport=PinnedTransport(),
         event_hooks=guarded_event_hooks(),
     )
+    app.include_router(auth_router)
     app.include_router(backup_router)
+    app.include_router(export_router)
+    app.include_router(image_router)
     app.include_router(status_router)
     app.include_router(telegram_router)
     app.include_router(notes_router)
