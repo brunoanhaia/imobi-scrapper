@@ -101,9 +101,10 @@ services:
     <<: *app
     container_name: imovel-migrate
     restart: "no"
-    environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}@db:5432/${POSTGRES_DB:-imovel}"
-      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+    # Run migrations as the application role. It owns the database and the public schema
+    # (scripts/db-rotate.sql), so new tables, sequences and alembic_version stay usable by
+    # the runtime containers instead of being owned by the bootstrap superuser.
+    environment: *app-env
     volumes:
       - imovel_secrets:/run/secrets:ro
     pids_limit: 64

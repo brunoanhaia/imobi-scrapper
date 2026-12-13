@@ -129,10 +129,10 @@ http:
 
 - `app` and `db` publish **no** host ports. The only entry point is Traefik, gated by TinyAuth.
 - `notifier` joins `imovel_db` and `imovel_egress`; it only talks to the database and Telegram.
-- `migrate` joins only `imovel_db`, runs once and exits. It uses the bootstrap-superuser
-  `DATABASE_URL` (not `APP_DB_*`), because schema changes need DDL rights. If it fails, `app`,
-  `scraper` and `notifier` do not start, so a broken migration cannot leave a half-deployed
-  stack serving traffic.
+- `migrate` joins only `imovel_db`, runs once and exits. It connects as the application role,
+  which owns the database and the `public` schema (`scripts/db-rotate.sql`), so the tables it
+  creates remain usable by the runtime containers. If it fails, `app`, `scraper` and `notifier`
+  do not start, so a broken migration cannot leave a half-deployed stack serving traffic.
 - `notifier` receives the same environment mapping as `app` (database, encryption key, Telegram
   and digest settings).
 - `app` joins three networks: `imovel_db` (internal, database only), `imovel_egress` (outbound,
