@@ -759,6 +759,17 @@ def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypat
         assert listing.link_checked_at is None
 
 
+def test_link_revalidation_locks_only_the_listing_table():
+    """Postgres rejects FOR UPDATE on the nullable side of the triage outer join."""
+    from sqlalchemy.dialects import postgresql
+
+    import imovel.web as web
+
+    sql = str(web._listing_lock(1).compile(dialect=postgresql.dialect()))
+    assert "LEFT OUTER JOIN triage" in sql
+    assert "FOR UPDATE OF listing" in sql
+
+
 def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
     """Transport errors must never hide a property."""
     _login(client)
