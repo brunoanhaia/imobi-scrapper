@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
 
-from imovel.config import PROJECT_ROOT, Settings
+from imovel.config import Settings
 from imovel.db import SchemaError, create_all, ensure_schema, find_migrations_dir, init_engine
 from imovel.seed import seed
 
@@ -80,8 +82,9 @@ def test_legacy_schema_with_missing_columns_is_rejected(tmp_path):
 def test_alembic_first_seed_works_on_an_empty_database(tmp_path):
     """The deploy migrate container runs Alembic before seed inserts the criteria row."""
     settings = _settings(tmp_path)
-    config = Config(str(PROJECT_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(PROJECT_ROOT / "migrations"))
+    repo = Path(__file__).resolve().parents[1]
+    config = Config(str(repo / "alembic.ini"))
+    config.set_main_option("script_location", str(repo / "migrations"))
     config.set_main_option("sqlalchemy.url", settings.database_url)
 
     command.upgrade(config, "head")
