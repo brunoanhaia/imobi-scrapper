@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.6.0...v0.7.0) (2026-12-13)
+
+
+### Features
+
+* product insights, Telegram settings and triage improvements ([#41](https://github.com/brunoanhaia/imobi-scrapper/issues/41)) ([44475fa](https://github.com/brunoanhaia/imobi-scrapper/commit/44475fa9276da723e1c6456c77b32fac2934c762))
+
 ## [0.6.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.5.1...v0.6.0) (2026-12-13)
 
 
