@@ -64,7 +64,29 @@
     if (banner) banner.hidden = online || document.getElementById('deck') !== null;
   }
 
-  /* eslint-disable complexity */
+  function isAuthLoss(response) {
+    return response.type === 'opaqueredirect' || response.status === 401 || response.status === 403;
+  }
+
+  async function sendQueued(item, csrf) {
+    var body = new URLSearchParams({ decision: item.decision, mode: 'queue', csrf: csrf });
+    try {
+      var response = await window.fetch('/triagem/' + item.id, {
+        method: 'POST',
+        body: body,
+        credentials: 'same-origin',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      });
+    } catch {
+      return 'retry';
+    }
+    if (isAuthLoss(response)) return 'auth';
+    if (response.ok) return 'sent';
+    if (response.status >= 400 && response.status < 500) return 'rejected';
+    return 'retry'; // 5xx: keep this and the following decisions for the next flush
+  }
+
   async function flushQueue() {
     if (flushing) return;
     var queue = readQueue();
@@ -74,49 +96,25 @@
     setOnlineState(true);
     var sent = 0;
     var rejected = 0;
-    var authLost = false;
-
     var csrfMeta = document.querySelector('meta[name="csrf-token"]');
     var csrf = csrfMeta ? csrfMeta.getAttribute('content') : '';
 
     while (queue.length) {
-      var item = queue[0];
-      var body = new URLSearchParams({ decision: item.decision, mode: 'queue', csrf: csrf });
-      try {
-        var response = await window.fetch('/triagem/' + item.id, {
-          method: 'POST',
-          body: body,
-          credentials: 'same-origin',
-          redirect: 'manual',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        });
-        if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
-          authLost = true;
-          break;
-        }
-        if (response.ok) {
-          sent += 1;
-          queue.shift();
-          writeQueue(queue);
-          var card = document.getElementById('card-' + item.id);
-          if (card) card.remove();
-          continue;
-        }
-        if (response.status >= 400 && response.status < 500) {
-          // A stale CSRF token or an invalid decision will never succeed on retry.
-          rejected += 1;
-          queue.shift();
-          writeQueue(queue);
-          continue;
-        }
-        break; // 5xx/network: keep this and the following decisions for the next flush
-      } catch {
-        break;
+      var result = await sendQueued(queue[0], csrf);
+      if (result === 'auth' || result === 'retry') break;
+      if (result === 'sent') {
+        sent += 1;
+        var card = document.getElementById('card-' + queue[0].id);
+        if (card) card.remove();
+      } else {
+        rejected += 1;
       }
+      queue.shift();
+      writeQueue(queue);
     }
 
     flushing = false;
-    if (authLost) {
+    if (result === 'auth') {
       window.location.assign('/login');
       return;
     }
@@ -125,7 +123,6 @@
     if (rejected > 0) parts.push(rejected + ' decisão(ões) não puderam ser salvas');
     if (parts.length) toast(parts.join(' · '));
   }
-  /* eslint-enable complexity */
 
   function retryTriage(event) {
     var elt = event?.detail?.elt;

@@ -140,7 +140,66 @@ def _criteria_with_overrides(
     )
 
 
-def run_source(  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
+def _recover_run(session: Session, run: Run) -> Run:
+    """Roll back an aborted transaction and return a row that can be updated."""
+    run_id = run.id
+    session.rollback()
+    persisted = session.get(Run, run_id) if run_id is not None else None
+    if persisted is None:
+        session.add(run)
+        return run
+    return persisted
+
+
+def _copy_client_counters(run: Run, scraper: Scraper | None, client: HttpClient | None) -> None:
+    if scraper is not None:
+        scraper.close()
+        run.requests = scraper.requests
+        run.failed_requests = scraper.failed_requests
+    elif client is not None:
+        run.requests = client.requests
+        run.failed_requests = client.failed
+
+
+def _finish_successful_run(
+    session: Session,
+    run: Run,
+    scraper: Scraper | None,
+    source_id: str,
+    seen_ids: set[str],
+) -> None:
+    if _should_deactivate(scraper, None, run.failed_requests):
+        run.deactivated = _deactivate_missing(session, source_id, seen_ids)
+    if scraper is not None and not scraper.complete:
+        logger.info(
+            "source %s: partial enumeration, keeping unseen listings active",
+            source_id,
+        )
+    run.status = _status_for(run)
+
+
+def _finalize_run(
+    session: Session,
+    run: Run,
+    scraper: Scraper | None,
+    client: HttpClient | None,
+    error: Exception | None,
+    source_id: str,
+    seen_ids: set[str],
+) -> None:
+    _copy_client_counters(run, scraper, client)
+    if client is not None:
+        client.close()
+    if error is None:
+        _finish_successful_run(session, run, scraper, source_id, seen_ids)
+    else:
+        run.status = RunStatus.failed.value
+        run.error = f"{type(error).__name__}: {error}"[:2000]
+    run.finished_at = utcnow()
+    session.flush()
+
+
+def run_source(
     settings: Settings,
     row: tuple[str, str, str, dict, bool],
     min_price: int | None = None,
@@ -168,53 +227,17 @@ def run_source(  # pylint: disable=too-many-locals,too-many-branches,too-many-st
         scraper: Scraper | None = None
         seen_ids: set[str] = set()
         error: Exception | None = None
-
         try:
             spec = build_spec(source_id, name, type_name, config)
-            scraper_cls = get_scraper(type_name)
             client = HttpClient(settings)
-            scraper = scraper_cls(spec, criteria, settings, client)
+            scraper = get_scraper(type_name)(spec, criteria, settings, client)
             _ingest(session, scraper, criteria, run, seen_ids)
         except Exception as exc:  # noqa: BLE001 - recorded in the run row
             logger.exception("source %s failed", source_id)
             error = exc
-            # A database error aborts the transaction; without this rollback the audit row
-            # cannot be updated (the next flush raises PendingRollbackError and is lost).
-            run_id = run.id
-            session.rollback()
-            persisted = session.get(Run, run_id) if run_id is not None else None
-            if persisted is None:
-                session.add(run)
-            else:
-                run = persisted
+            run = _recover_run(session, run)
         finally:
-            if scraper is not None:
-                scraper.close()
-                run.requests = scraper.requests
-                run.failed_requests = scraper.failed_requests
-            elif client is not None:
-                run.requests = client.requests
-                run.failed_requests = client.failed
-            if client:
-                client.close()
-
-            if error is None:
-                run.deactivated = (
-                    _deactivate_missing(session, source_id, seen_ids)
-                    if _should_deactivate(scraper, error, run.failed_requests)
-                    else 0
-                )
-                if scraper is not None and not scraper.complete:
-                    logger.info(
-                        "source %s: partial enumeration, keeping unseen listings active",
-                        source_id,
-                    )
-                run.status = _status_for(run)
-            else:
-                run.status = RunStatus.failed.value
-                run.error = f"{type(error).__name__}: {error}"[:2000]
-            run.finished_at = utcnow()
-            session.flush()
+            _finalize_run(session, run, scraper, client, error, source_id, seen_ids)
 
         logger.info(
             "source %s: status=%s fetched=%s kept=%s created=%s updated=%s "
