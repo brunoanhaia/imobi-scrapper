@@ -118,22 +118,30 @@ http:
 
 ## Least-privilege database role
 
-`POSTGRES_USER` is the cluster superuser created by the Postgres image, and the application
-uses it for dumps and restores. A `.dump` is executable SQL, so a compromised superuser role
-turns "restore a backup" into arbitrary command execution inside the database container. For a
-new deployment, create an application role during the Postgres bootstrap (or manually before
-the first `imovel seed`) and point `DATABASE_URL` at it:
+`POSTGRES_USER` is the cluster superuser created by the Postgres image, and by default the
+application uses it for dumps and restores. A `.dump` is executable SQL, so a superuser role
+turns "restore a backup" into arbitrary command execution inside the database container.
+
+**New deployment (fresh `imovel_pgdata` volume):** set both `APP_DB_USER` and
+`APP_DB_PASSWORD` (Dockhand Secrets or the stack environment) before the first start. The
+`scripts/postgres-init.sh` init script creates a non-superuser role that owns the database and
+the `public` schema, and `/app/app-entrypoint.sh` switches `DATABASE_URL` to it automatically.
+The role is granted `pg_signal_backend` so the web restore can stop stale sessions. If the
+variables are empty, nothing changes and the bootstrap superuser is used.
+
+**Existing deployment:** init scripts only run on an empty volume, so migrate manually as the
+superuser, connected to the `imovel` database:
 
 ```sql
-CREATE ROLE imovel_app LOGIN PASSWORD '<same value as POSTGRES_PASSWORD>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE imovel_app LOGIN PASSWORD '<url-safe random value>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT pg_signal_backend TO imovel_app;      -- used to stop sessions before a restore
-ALTER DATABASE imovel OWNER TO imovel_app;  -- connect to the database before the next two lines
+ALTER DATABASE imovel OWNER TO imovel_app;
 ALTER SCHEMA public OWNER TO imovel_app;
--- Existing data only (run as the superuser, connected to the imovel database):
-REASSIGN OWNED BY imovel TO imovel_app;
+REASSIGN OWNED BY imovel TO imovel_app;     -- existing objects
 ```
 
-Then use `postgresql+psycopg://imovel_app:<password>@db:5432/imovel` in `DATABASE_URL`. Run the
-migration on a maintenance window: a restore or a schema change performed while the old role
-still owns objects will need the superuser. Dumps stay compatible because both roles use
-`--no-owner --no-privileges`.
+Then set `APP_DB_USER=imovel_app` and `APP_DB_PASSWORD=<the same value>` and recreate the app
+and scraper containers. Run the migration on a maintenance window: a restore or a schema change
+performed while the old role still owns objects will need the superuser. Dumps stay compatible
+because both roles use `--no-owner --no-privileges`, and the app role can still dump and restore
+its own database.

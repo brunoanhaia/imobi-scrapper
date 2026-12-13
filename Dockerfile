@@ -59,18 +59,22 @@ RUN apt-get update \
 COPY pyproject.toml README.md LICENSE alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
+COPY scripts/app-entrypoint.sh /app/app-entrypoint.sh
 RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && pip install --only-binary :all: /tmp/wheels/imovel_scrapper-*.whl \
     && rm -rf /tmp/wheels /app/src /app/build /app/*.egg-info \
     && rm -rf /app/.venv/lib/python3.13/site-packages/pip \
               /app/.venv/lib/python3.13/site-packages/pip-*.dist-info \
               /app/.venv/bin/pip /app/.venv/bin/pip3 /app/.venv/bin/pip3.13 \
+    && chmod 755 /app/app-entrypoint.sh \
     && useradd --create-home --uid 10001 imovel \
     && mkdir -p /app/data /app/.cache/img \
     && chown -R imovel:imovel /app
 USER 10001
 
 EXPOSE 8000
+
+ENTRYPOINT ["/app/app-entrypoint.sh"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["curl", "-fsS", "http://localhost:8000/healthz"]

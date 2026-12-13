@@ -25,8 +25,11 @@ services:
       POSTGRES_USER: "${POSTGRES_USER:-imovel}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
       POSTGRES_DB: "${POSTGRES_DB:-imovel}"
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
     volumes:
       - imovel_pgdata:/var/lib/postgresql/data
+      - ./scripts/postgres-init.sh:/docker-entrypoint-initdb.d/10-imovel-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-imovel} -d ${POSTGRES_DB:-imovel}"]
       interval: 5s
@@ -46,6 +49,8 @@ services:
       DB_MAX_OVERFLOW: "${DB_MAX_OVERFLOW:-10}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
       ADMIN_SECRET_KEY: "${ADMIN_SECRET_KEY:?Set ADMIN_SECRET_KEY}"
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
       CRITERIA_MIN_PRICE: "${CRITERIA_MIN_PRICE:-100000}"
       CRITERIA_MAX_PRICE: "${CRITERIA_MAX_PRICE:-600000}"
       RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-3.0}"
@@ -105,6 +110,8 @@ services:
     mem_limit: 1536m
     environment:
       DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-imovel}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-imovel}"
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
       CRITERIA_MIN_PRICE: "${CRITERIA_MIN_PRICE:-100000}"
       CRITERIA_MAX_PRICE: "${CRITERIA_MAX_PRICE:-600000}"
       RATE_LIMIT_SECONDS: "${RATE_LIMIT_SECONDS:-3.0}"
