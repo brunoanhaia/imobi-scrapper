@@ -4,20 +4,27 @@
 services:
   db:
     image: postgres:16-alpine
+    entrypoint: ["/usr/local/bin/imovel-db-entrypoint.sh"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-      APP_DB_USER: ${APP_DB_USER:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      APP_UID: "10001"
+      APP_GID: "10001"
     ports:
       # Only for local development (running `imovel serve` outside the container).
       - "127.0.0.1:5432:5432"
     volumes:
       - ./data/pgdata:/var/lib/postgresql/data
-      - ./scripts/postgres-init.sh:/docker-entrypoint-initdb.d/10-imovel-app-role.sh:ro
+      - imovel_secrets:/run/secrets
+      - ./scripts/db-entrypoint.sh:/usr/local/bin/imovel-db-entrypoint.sh:ro
+      - ./scripts/db-rotate.sql:/app/db-rotate.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB} && test -f /run/secrets/db_ready
       interval: 5s
       timeout: 3s
       retries: 30
@@ -27,20 +34,14 @@ services:
     build: .
     image: imovel-scrapper:latest
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}@db:5432/${POSTGRES_DB}"
-      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
-      # deliberately carries no password so special characters cannot break it.
-      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+      DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB}"
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
-      APP_DB_USER: ${APP_DB_USER:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
       POSTGRES_DB: ${POSTGRES_DB}
       DB_HOST: ${DB_HOST:-db}
       DB_PORT: ${DB_PORT:-5432}
-      ADMIN_USER: ${ADMIN_USER}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
-      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:?Set ADMIN_SECRET_KEY}
       SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
       SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-604800}
       SESSION_IDLE_SECONDS: ${SESSION_IDLE_SECONDS:-43200}
@@ -55,8 +56,11 @@ services:
       IMAGES_TIMEOUT: ${IMAGES_TIMEOUT:-10.0}
     ports:
       - "${APP_PORT}:8000"
+    volumes:
+      - imovel_secrets:/run/secrets:ro
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   # Daily backup, executed by the official postgres:16 image so pg_dump/pg_restore always
@@ -66,25 +70,25 @@ services:
     environment:
       PGHOST: db
       PGPORT: "5432"
-      PGUSER: ${POSTGRES_USER}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: ${POSTGRES_DB}
-      # Dump/restore as the least-privilege role when it exists: --no-owner keeps the
-      # ownership of the role that runs pg_restore.
-      APP_DB_USER: ${APP_DB_USER:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      # Dump/restore as the least-privilege role: --no-owner keeps the ownership of the role
+      # that runs pg_restore.
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
       BACKUP_DIR: /backups
       BACKUP_KEEP: 7
       BACKUP_INTERVAL_SECONDS: 86400
       TZ: America/Sao_Paulo
     volumes:
       - ./backups:/backups
+      - imovel_secrets:/run/secrets:ro
       - ./scripts/backup.sh:/scripts/backup.sh:ro
     entrypoint: ["/bin/sh", "/scripts/backup.sh"]
     command: ["loop"]
     user: "0"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   # Scheduled collector: seeds on start, then scrapes every SCRAPE_INTERVAL_SECONDS.
@@ -92,12 +96,9 @@ services:
     image: imovel-scrapper:latest
     build: .
     environment:
-      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}@db:5432/${POSTGRES_DB}"
-      # Injected (and percent-encoded) by scripts/app-entrypoint.sh; the URL above
-      # deliberately carries no password so special characters cannot break it.
-      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
-      APP_DB_USER: ${APP_DB_USER:-}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      DATABASE_URL: "postgresql+psycopg://imovel_app@db:5432/${POSTGRES_DB}"
+      APP_DB_USER: imovel_app
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
       POSTGRES_DB: ${POSTGRES_DB}
       DB_HOST: ${DB_HOST:-db}
       DB_PORT: ${DB_PORT:-5432}
@@ -111,10 +112,17 @@ services:
       BROWSER_NO_SANDBOX: ${BROWSER_NO_SANDBOX:-false}
       TZ: ${TZ}
       LOG_LEVEL: ${LOG_LEVEL}
+    volumes:
+      - imovel_secrets:/run/secrets:ro
     command:
       - sh
       - -c
       - imovel seed && while true; do imovel scrape || true; imovel check-links --limit 30 || true; sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}"; done
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  imovel_secrets:
+    name: imovel_secrets

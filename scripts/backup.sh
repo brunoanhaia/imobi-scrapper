@@ -12,6 +12,9 @@ set -eu
 # objects created by pg_restore belong to the role that runs it, so restoring as the bootstrap
 # superuser would leave the app role without access. Both variables are required, exactly like
 # the app entrypoint; deployments without the app role keep using the current PGUSER.
+if [ -n "${APP_DB_PASSWORD_FILE:-}" ] && [ -r "$APP_DB_PASSWORD_FILE" ]; then
+    APP_DB_PASSWORD=$(cat "$APP_DB_PASSWORD_FILE")
+fi
 if [ -n "${APP_DB_USER:-}" ] && [ -n "${APP_DB_PASSWORD:-}" ]; then
     PGUSER="$APP_DB_USER"
     PGPASSWORD="$APP_DB_PASSWORD"

@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import argparse
 import os
-import secrets
 import sys
+import tempfile
 from decimal import Decimal
 from pathlib import Path
 
@@ -115,8 +115,7 @@ def main() -> None:
         raise SystemExit(f"refusing to run: {database_url} is not the sandbox database")
 
     os.environ["DATABASE_URL"] = database_url
-    os.environ.setdefault("ADMIN_PASSWORD", "e2e")
-    os.environ.setdefault("ADMIN_SECRET_KEY", secrets.token_hex(32))
+    os.environ.setdefault("STATE_DIR", tempfile.mkdtemp(prefix="imovel-e2e-"))
 
     from imovel.config import get_settings
 
@@ -134,7 +133,13 @@ def main() -> None:
 
     from imovel.server import create_app
 
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(
+        # e2e sandbox credentials; the database is a throwaway sibling database.
+        create_app(settings, bootstrap_admin=("admin", "e2e-admin-password")),  # nosec B105
+        host="127.0.0.1",
+        port=args.port,
+        log_level="warning",
+    )
 
 
 if __name__ == "__main__":

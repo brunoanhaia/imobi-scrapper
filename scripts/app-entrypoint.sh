@@ -1,8 +1,17 @@
 #!/bin/sh
-# Container entrypoint: use the least-privilege database role when APP_DB_* is configured.
-# Existing deployments that do not set APP_DB_USER/APP_DB_PASSWORD keep the DATABASE_URL
-# supplied by Compose (the bootstrap superuser), so the upgrade is backward compatible.
+# Container entrypoint: use the least-privilege database role from the generated secret file.
+# APP_DB_PASSWORD_FILE is written by the db entrypoint; the legacy APP_DB_USER/APP_DB_PASSWORD
+# pair and DATABASE_PASSWORD/DATABASE_URL fallbacks keep local and older setups working.
 set -eu
+
+# The container secrets are generated on first boot; read them without exporting the values
+# into the Compose environment (which ``docker inspect`` would expose).
+if [ -n "${APP_DB_PASSWORD_FILE:-}" ] && [ -r "$APP_DB_PASSWORD_FILE" ]; then
+    APP_DB_PASSWORD=$(cat "$APP_DB_PASSWORD_FILE")
+fi
+if [ -n "${DATABASE_PASSWORD_FILE:-}" ] && [ -r "$DATABASE_PASSWORD_FILE" ]; then
+    DATABASE_PASSWORD=$(cat "$DATABASE_PASSWORD_FILE")
+fi
 
 if [ -n "${APP_DB_USER:-}" ] && [ -n "${APP_DB_PASSWORD:-}" ]; then
     # Keep the database name Compose already targets (POSTGRES_DB may be custom); only the
@@ -17,8 +26,8 @@ if [ -n "${APP_DB_USER:-}" ] && [ -n "${APP_DB_PASSWORD:-}" ]; then
     esac
     [ -n "$db_name" ] || db_name="imovel"
 
-    # APP_DB_PASSWORD stays raw for the init script; only the URL component is percent-encoded
-    # so a password like ``p%40ss`` means the same value in both places.
+    # Keep the file's value raw for callers that read the environment; only the URL component
+    # is percent-encoded so ``p%40ss`` means the same value in both places.
     encoded_password=$(
         python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' \
             "$APP_DB_PASSWORD"

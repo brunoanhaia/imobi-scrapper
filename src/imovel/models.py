@@ -320,6 +320,20 @@ class ListingDetail(Base):
     listing: Mapped[Listing] = relationship(back_populates="detail")
 
 
+class AdminAccount(Base):
+    """The single administrator login created by the first-run setup screen."""
+
+    __tablename__ = "admin_account"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class TriageEvent(Base):
     """Append-only log of triage decisions, powering undo and simple statistics."""
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 from decimal import Decimal
 from pathlib import Path
 
-from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -20,9 +19,10 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     db_max_overflow: int = 10
 
-    admin_user: str = "admin"
-    admin_password: str = "admin"
-    admin_secret_key: str = "insecure-development-key"
+    # Optional override for tests/ops; otherwise a random key is stored in STATE_DIR.
+    admin_secret_key: str = ""
+    # Optional override for the one-time setup token; otherwise it is generated in STATE_DIR.
+    setup_token: str = ""
 
     criteria_min_price: int = 100_000
     criteria_max_price: int = 600_000
@@ -48,8 +48,6 @@ class Settings(BaseSettings):
     session_max_age_seconds: int = 7 * 24 * 3600
     # Idle timeout; every authenticated page request refreshes the session timestamp.
     session_idle_seconds: int = 12 * 3600
-    # Escape hatch for local development with the shipped placeholder credentials.
-    allow_insecure_defaults: bool = False
     # Chromium tries the sandbox first and falls back to --no-sandbox when the container
     # cannot use it. Set true to skip the attempt on kernels that block user namespaces.
     browser_no_sandbox: bool = False
@@ -102,32 +100,6 @@ class Settings(BaseSettings):
     def session_cookie(self) -> str:
         """Use the ``__Host-`` prefix on HTTPS so sibling subdomains cannot set the cookie."""
         return "__Host-session" if self.session_https_only else "session"
-
-    @property
-    def has_empty_secrets(self) -> bool:
-        """True when a secret was left blank (an empty password or signing key is unusable)."""
-        return not self.admin_password or not self.admin_secret_key
-
-    @property
-    def uses_insecure_defaults(self) -> bool:
-        """True when the shipped placeholder credentials or an empty secret is in use."""
-        return (
-            self.admin_password in {"admin", "change-me"}
-            or self.admin_secret_key in {"insecure-development-key", "change-me-too"}
-            or self.has_empty_secrets
-        )
-
-    @model_validator(mode="after")
-    def _reject_development_secrets(self) -> Settings:
-        """Refuse the shipped development secrets once a public host is configured."""
-        if not self.allowed_hosts or self.allow_insecure_defaults:
-            return self
-        if self.uses_insecure_defaults:
-            raise ValueError(
-                "ADMIN_PASSWORD/ADMIN_SECRET_KEY are still development defaults; "
-                "set strong values or ALLOW_INSECURE_DEFAULTS=true for local development"
-            )
-        return self
 
     @property
     def allowed_image_hosts(self) -> tuple[str, ...]:

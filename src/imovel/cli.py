@@ -7,28 +7,28 @@ import logging
 import os
 import sys
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import typer
 from sqlalchemy import select
 
 from . import __version__
+from .admin_account import mark_setup_complete, update_admin_credentials
 from .config import get_settings
-from .db import session_scope
+from .db import ensure_schema, session_scope
 from .http import HttpError
 from .models import Listing, Run, Source, Triage
 from .pipeline import run_all
 from .probe import probe as run_probe
+from .secrets import SETUP_TOKEN_FILENAME, remove_secret
 from .seed import seed as run_seed
+from .sessions import EPOCH_FILENAME, SessionEpoch
 from .sources import describe_types, load_all
 
 app = typer.Typer(help="Aggregate for-sale real estate listings in Rio Claro/SP.", no_args_is_help=True)
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-def _is_loopback(host: str) -> bool:
-    """Whether the bind address is only reachable from this machine."""
-    return host in LOOPBACK_HOSTS
+admin_app = typer.Typer(help="Manutenção da conta de administrador.")
+app.add_typer(admin_app, name="admin")
 
 
 @app.callback(invoke_without_command=True)
@@ -56,6 +56,24 @@ def _setup_logging() -> None:
 def version() -> None:
     """Print the application version."""
     typer.echo(__version__)
+
+
+@admin_app.command("reset")
+def admin_reset(username: str = typer.Option("admin", "--username")) -> None:
+    """Create or reset the administrator password (recovery path)."""
+    _setup_logging()
+    settings = get_settings()
+    ensure_schema(settings)
+    password = typer.prompt("Nova senha do administrador", hide_input=True, confirmation_prompt=True)
+    try:
+        update_admin_credentials(settings, username, password)
+    except ValueError as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from error
+    mark_setup_complete(settings)
+    remove_secret(Path(settings.state_dir) / SETUP_TOKEN_FILENAME)
+    SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME).rotate()
+    typer.echo("Senha do administrador atualizada.")
 
 
 @app.command()
@@ -262,18 +280,6 @@ def serve(
     from .server import create_app
 
     settings = get_settings()
-    insecure = settings.uses_insecure_defaults and not settings.allow_insecure_defaults
-    # Placeholder credentials are tolerated on loopback for convenience. Empty secrets are
-    # refused unless ALLOW_INSECURE_DEFAULTS=true, which is meant for throwaway local use only.
-    if insecure and (not _is_loopback(host) or settings.has_empty_secrets):
-        typer.secho(
-            "Refusing to serve on a public interface with development credentials. "
-            "Set ADMIN_PASSWORD and ADMIN_SECRET_KEY (or ALLOW_INSECURE_DEFAULTS=true "
-            "for local development).",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(code=2)
 
     uvicorn.run(
         create_app(settings),
