@@ -13,7 +13,7 @@ from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-import httpx
+import httpx2
 
 from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import Settings
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 MAX_PHOTOS = 30
 MAX_DESCRIPTION = 4000
 # A listing page is HTML; anything much larger is either a mistake or a resource-exhaustion
-# attempt. The cap is enforced while streaming when the caller supplies an ``httpx.Client``.
+# attempt. The cap is enforced while streaming when the caller supplies an ``httpx2.Client``.
 DETAIL_MAX_BYTES = 5 * 1024 * 1024
 
 CONDO_RE = re.compile(r"(?i)condom[ií]nio\s*(?:R\$\s*)?([\d.]+(?:,\d{2})?)")
@@ -300,10 +300,10 @@ def _fee(text: str, pattern: re.Pattern[str]) -> Decimal | None:
 
 
 def _one_shot_get(
-    url: str, settings: Settings, transport: httpx.BaseTransport | None = None
-) -> httpx.Response:
+    url: str, settings: Settings, transport: httpx2.BaseTransport | None = None
+) -> httpx2.Response:
     """Fetch without a caller-owned client, bounding the body while the client is open."""
-    with httpx.Client(
+    with httpx2.Client(
         headers={
             "User-Agent": settings.user_agent,
             "Accept-Language": "pt-BR,pt;q=0.9",
@@ -316,7 +316,7 @@ def _one_shot_get(
         with stream_with_redirects(client, "GET", url) as response:
             status = response.status_code
             if status != 200:
-                return httpx.Response(status, request=response.request, content=b"")
+                return httpx2.Response(status, request=response.request, content=b"")
             try:
                 body = read_bounded(response, DETAIL_MAX_BYTES)
             except BodyLimitExceeded:
@@ -329,10 +329,10 @@ def _one_shot_get(
                 if key.lower()
                 not in {b"content-encoding", b"content-length", b"transfer-encoding"}
             ]
-            return httpx.Response(status, headers=headers, content=body, request=response.request)
+            return httpx2.Response(status, headers=headers, content=body, request=response.request)
 
 
-def _read_limited(client: httpx.Client, url: str) -> str:
+def _read_limited(client: httpx2.Client, url: str) -> str:
     """Read a listing page with a hard byte cap, following redirects through the client."""
     with stream_with_redirects(client, "GET", url) as response:
         if response.status_code != 200:
@@ -347,7 +347,7 @@ def _read_limited(client: httpx.Client, url: str) -> str:
 
 
 def fetch_detail(
-    url: str, settings: Settings, client: httpx.Client | None = None
+    url: str, settings: Settings, client: httpx2.Client | None = None
 ) -> ListingDetail:
     """Fetch ``url`` and return its :class:`ListingDetail`."""
     # Listing URLs come from scraped markup: refuse private/reserved targets even before the

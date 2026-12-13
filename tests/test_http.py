@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import gzip
 
-import httpx
+import httpx2
 import pytest
 
 from imovel.http import HttpClient, HttpError
 from imovel.netguard import OutboundURLRejected
 
 
-class _RecordingStream(httpx.SyncByteStream):
+class _RecordingStream(httpx2.SyncByteStream):
     """A stream that counts how many chunks a reader actually consumes."""
 
     def __init__(self, chunks: list[bytes]) -> None:
@@ -34,7 +34,7 @@ def test_guarded_client_rejects_a_private_initial_url(settings):
 
     with HttpClient(
         settings,
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
         validate_outbound=True,
     ) as client:
         with pytest.raises(OutboundURLRejected):
@@ -46,11 +46,11 @@ def test_guarded_client_rejects_a_redirect_to_a_private_address(settings):
 
     def handler(request):
         calls.append(str(request.url))
-        return httpx.Response(302, headers={"Location": "http://127.0.0.1:9101/secret"})
+        return httpx2.Response(302, headers={"Location": "http://127.0.0.1:9101/secret"})
 
     with HttpClient(
         settings,
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
         validate_outbound=True,
     ) as client:
         with pytest.raises(OutboundURLRejected):
@@ -65,19 +65,19 @@ def test_status_returns_the_final_code(settings):
 
     def handler(request):
         calls.append(str(request.url))
-        return httpx.Response(404, content=b"missing")
+        return httpx2.Response(404, content=b"missing")
 
-    with HttpClient(settings, transport=httpx.MockTransport(handler)) as client:
+    with HttpClient(settings, transport=httpx2.MockTransport(handler)) as client:
         assert client.status("https://public.example/listing") == 404
     assert calls == ["https://public.example/listing"]
 
 
 def test_response_size_is_capped(settings):
     def handler(request):
-        return httpx.Response(200, content=b"x" * 2048)
+        return httpx2.Response(200, content=b"x" * 2048)
 
     capped = settings.model_copy(update={"max_response_bytes": 1024})
-    with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
+    with HttpClient(capped, transport=httpx2.MockTransport(handler)) as client:
         with pytest.raises(HttpError):
             client.get("https://public.example/listing")
 
@@ -87,14 +87,14 @@ def test_compressed_response_is_capped_before_the_next_chunk(settings):
     stream = _RecordingStream([gzip.compress(b"x" * 4096), b"never-read"])
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             headers={"Content-Encoding": "gzip"},
             stream=stream,
         )
 
     capped = settings.model_copy(update={"max_response_bytes": 1024})
-    with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
+    with HttpClient(capped, transport=httpx2.MockTransport(handler)) as client:
         with pytest.raises(HttpError):
             client.get("https://public.example/listing")
 
@@ -110,15 +110,15 @@ def test_intermediate_redirect_body_is_not_read(settings):
     def handler(request):
         calls.append(str(request.url))
         if str(request.url).endswith("/start"):
-            return httpx.Response(
+            return httpx2.Response(
                 302,
                 headers={"Location": "https://public.example/final"},
                 stream=stream,
             )
-        return httpx.Response(200, content=b"ok")
+        return httpx2.Response(200, content=b"ok")
 
     capped = settings.model_copy(update={"max_response_bytes": 1024})
-    with HttpClient(capped, transport=httpx.MockTransport(handler)) as client:
+    with HttpClient(capped, transport=httpx2.MockTransport(handler)) as client:
         response = client.get("https://public.example/start")
 
     assert response.text == "ok"
@@ -128,13 +128,13 @@ def test_intermediate_redirect_body_is_not_read(settings):
 
 def test_streamed_response_keeps_text_and_url(settings):
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             headers={"content-type": "text/html; charset=utf-8"},
             content=b"<h1>ok</h1>",
         )
 
-    with HttpClient(settings, transport=httpx.MockTransport(handler)) as client:
+    with HttpClient(settings, transport=httpx2.MockTransport(handler)) as client:
         response = client.get("https://public.example/listing")
 
     assert response.text == "<h1>ok</h1>"

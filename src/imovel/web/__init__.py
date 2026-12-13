@@ -11,7 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
-import httpx
+import httpx2
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -535,7 +535,7 @@ def _cached_verdict(session, listing: Listing, current: ListingDetail | None) ->
     return not listing.is_active
 
 
-def _fetch_detail_safely(url: str, settings: Settings, listing_id: int, client: httpx.Client):
+def _fetch_detail_safely(url: str, settings: Settings, listing_id: int, client: httpx2.Client):
     try:
         return fetch_detail(url, settings, client=client), None, False
     except DetailFetchError as exc:
@@ -578,7 +578,7 @@ def _store_detail(settings: Settings, listing_id: int, info, error: str | None, 
                 listing.is_active = False
 
 
-def _ensure_detail(settings: Settings, listing_id: int, client: httpx.Client) -> bool:
+def _ensure_detail(settings: Settings, listing_id: int, client: httpx2.Client) -> bool:
     """Fetch the listing page once (7-day TTL); return True when the listing is gone."""
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
@@ -912,7 +912,7 @@ def build_web(
     app.state.backup = manager
     app.state.session_epoch = epoch
     app.state.login_limiter = login_limiter or LoginLimiter()
-    app.state.detail_client = httpx.Client(
+    app.state.detail_client = httpx2.Client(
         headers={
             "User-Agent": settings.user_agent,
             "Accept-Language": "pt-BR,pt;q=0.9",

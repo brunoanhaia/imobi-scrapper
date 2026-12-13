@@ -1,7 +1,7 @@
 """Bounded response reading and manual redirect handling.
 
 Both guards exist for scraped, untrusted URLs: a response must not exhaust memory even when
-it is compressed, and automatic redirects must not read intermediate bodies (httpx does that
+it is compressed, and automatic redirects must not read intermediate bodies (httpx2 does that
 before ``stream()`` returns) nor skip the SSRF check on a hop.
 """
 
@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from urllib.parse import urljoin
 
 import brotli
-import httpx
+import httpx2
 
 GZIP = frozenset({"gzip", "x-gzip"})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
@@ -24,7 +24,7 @@ class BodyLimitExceeded(RuntimeError):
     """The decoded response body grew past the configured allowance."""
 
 
-class TooManyRedirects(httpx.HTTPError):
+class TooManyRedirects(httpx2.HTTPError):
     """The response kept redirecting past the hop budget."""
 
 
@@ -67,7 +67,7 @@ def _decoder(encoding: str):
         return _DeflateDecoder()
     if name == "br":
         return brotli.Decompressor()
-    # Unknown or stacked encodings: let httpx decode them, but still count decoded bytes.
+    # Unknown or stacked encodings: let httpx2 decode them, but still count decoded bytes.
     return False
 
 
@@ -111,7 +111,7 @@ def _flush_decoder(decoder) -> bytes:
     return decoder.flush()
 
 
-def _iter_httpx_decoded(response: httpx.Response, max_bytes: int) -> Iterator[bytes]:
+def _iter_httpx2_decoded(response: httpx2.Response, max_bytes: int) -> Iterator[bytes]:
     """Fallback for encodings we cannot decode incrementally; still count decoded bytes."""
     total = 0
     for chunk in response.iter_bytes():
@@ -121,7 +121,7 @@ def _iter_httpx_decoded(response: httpx.Response, max_bytes: int) -> Iterator[by
         yield chunk
 
 
-def _iter_stream(response: httpx.Response, decoder, max_bytes: int) -> Iterator[bytes]:
+def _iter_stream(response: httpx2.Response, decoder, max_bytes: int) -> Iterator[bytes]:
     """Decode the raw stream chunk by chunk, checking the running total."""
     total = 0
     try:
@@ -143,7 +143,7 @@ def _iter_stream(response: httpx.Response, decoder, max_bytes: int) -> Iterator[
         raise BodyLimitExceeded from exc
 
 
-def iter_bounded(response: httpx.Response, max_bytes: int) -> Iterator[bytes]:
+def iter_bounded(response: httpx2.Response, max_bytes: int) -> Iterator[bytes]:
     """Yield decoded body chunks, raising as soon as ``max_bytes`` is exceeded."""
     if response.is_stream_consumed:
         # Transports built on ``Response(content=...)`` (MockTransport, tests) hand back an
@@ -156,12 +156,12 @@ def iter_bounded(response: httpx.Response, max_bytes: int) -> Iterator[bytes]:
         return
     decoder = _decoder(response.headers.get("content-encoding", ""))
     if decoder is False:
-        yield from _iter_httpx_decoded(response, max_bytes)
+        yield from _iter_httpx2_decoded(response, max_bytes)
     else:
         yield from _iter_stream(response, decoder, max_bytes)
 
 
-def read_bounded(response: httpx.Response, max_bytes: int) -> bytes:
+def read_bounded(response: httpx2.Response, max_bytes: int) -> bytes:
     """Return the decoded body, raising :class:`BodyLimitExceeded` past the cap."""
     body = bytearray()
     for chunk in iter_bounded(response, max_bytes):
@@ -171,11 +171,11 @@ def read_bounded(response: httpx.Response, max_bytes: int) -> bytes:
 
 @contextmanager
 def stream_with_redirects(
-    client: httpx.Client,
+    client: httpx2.Client,
     method: str,
     url: str,
     **kwargs: object,
-) -> Iterator[httpx.Response]:
+) -> Iterator[httpx2.Response]:
     """Open a stream and follow redirects without reading the intermediate bodies.
 
     Each hop is an independent ``send`` so request hooks (the SSRF guard) run per hop. The

@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 
 from imovel import detail
@@ -161,10 +161,10 @@ def test_one_shot_get_sends_the_expected_headers(settings):
     def handler(request):
         seen["user_agent"] = request.headers["User-Agent"]
         seen["language"] = request.headers["Accept-Language"]
-        return httpx.Response(200, text="ok")
+        return httpx2.Response(200, text="ok")
 
     response = detail._one_shot_get(
-        DETAIL_URL, settings, transport=httpx.MockTransport(handler)
+        DETAIL_URL, settings, transport=httpx2.MockTransport(handler)
     )
 
     assert response.text == "ok"
@@ -173,7 +173,7 @@ def test_one_shot_get_sends_the_expected_headers(settings):
 
 
 def test_fetch_detail_reuses_the_provided_client(settings, detail_html):
-    """When a client is given, fetch_detail must use it instead of httpx.get."""
+    """When a client is given, fetch_detail must use it instead of httpx2.get."""
     class FakeClient:
         def __init__(self) -> None:
             self.urls: list[str] = []
@@ -209,15 +209,15 @@ def test_fetch_detail_rejects_private_urls(settings):
 def test_fetch_detail_caps_the_response_size(settings):
     """A huge page must not be buffered in memory when the web client streams it."""
     payload = b"x" * (DETAIL_MAX_BYTES + 1)
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(200, headers={"Content-Type": "text/html"}, content=payload)
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(200, headers={"Content-Type": "text/html"}, content=payload)
     )
-    with httpx.Client(transport=transport) as client:
+    with httpx2.Client(transport=transport) as client:
         with pytest.raises(DetailFetchError, match="exceeds"):
             fetch_detail("https://example.com/imovel/1", settings, client=client)
 
 
-class _RecordingStream(httpx.SyncByteStream):
+class _RecordingStream(httpx2.SyncByteStream):
     """Yield fixed chunks and record how many the reader actually consumed."""
 
     def __init__(self, chunks: list[bytes]) -> None:
@@ -237,12 +237,12 @@ class _RecordingStream(httpx.SyncByteStream):
 def test_fetch_detail_stops_reading_at_the_cap(settings):
     """The cap must abort the read, not buffer everything and then complain."""
     stream = _RecordingStream([b"x" * DETAIL_MAX_BYTES, b"overflow", b"never-read"])
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(
             200, headers={"Content-Type": "text/html"}, stream=stream
         )
     )
-    with httpx.Client(transport=transport) as client:
+    with httpx2.Client(transport=transport) as client:
         with pytest.raises(DetailFetchError, match="exceeds"):
             fetch_detail("https://example.com/imovel/1", settings, client=client)
 

@@ -85,7 +85,7 @@ def test_resolve_outbound_address_rejects_private(monkeypatch):
 
 
 def test_pinned_backend_uses_the_resolved_ip(monkeypatch):
-    import httpcore
+    import httpcore2
 
     from imovel.netguard import PinnedSyncBackend
 
@@ -96,14 +96,28 @@ def test_pinned_backend_uses_the_resolved_ip(monkeypatch):
         seen["host"] = host
         return object()
 
-    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_connect)
+    monkeypatch.setattr(httpcore2.SyncBackend, "connect_tcp", fake_connect)
     PinnedSyncBackend().connect_tcp("portal.example.com", 443)
 
     assert seen["host"] == "93.184.216.34"
 
 
+def test_pinned_transport_rebuilds_its_pool_with_the_guarded_backend():
+    """The httpx2/httpcore2 internals we rebuild must expose the pinned network backend."""
+    import httpcore2
+
+    from imovel.netguard import PinnedSyncBackend, PinnedTransport
+
+    transport = PinnedTransport()
+    try:
+        assert isinstance(transport._pool, httpcore2.ConnectionPool)
+        assert isinstance(transport._pool._network_backend, PinnedSyncBackend)
+    finally:
+        transport.close()
+
+
 def test_pinned_backend_falls_back_to_a_working_address(monkeypatch):
-    import httpcore
+    import httpcore2
 
     from imovel.netguard import PinnedSyncBackend
 
@@ -116,20 +130,20 @@ def test_pinned_backend_falls_back_to_a_working_address(monkeypatch):
     def fake_connect(self, host, port, timeout=None, local_address=None, socket_options=None):
         calls.append(host)
         if host == "93.184.216.34":
-            raise httpcore.ConnectError("unreachable")
+            raise httpcore2.ConnectError("unreachable")
         return object()
 
-    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_connect)
+    monkeypatch.setattr(httpcore2.SyncBackend, "connect_tcp", fake_connect)
     PinnedSyncBackend().connect_tcp("portal.example.com", 443)
 
     assert calls == ["93.184.216.34", "93.184.216.35"]
 
 
 def test_pinned_backend_rejects_private_answers(monkeypatch):
-    import httpcore
+    import httpcore2
 
     from imovel.netguard import PinnedSyncBackend
 
     monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["10.0.0.5"])
-    with pytest.raises(httpcore.ConnectError):
+    with pytest.raises(httpcore2.ConnectError):
         PinnedSyncBackend().connect_tcp("portal.example.com", 443)
