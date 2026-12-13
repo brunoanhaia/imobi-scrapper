@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 from selectolax.lexbor import LexborHTMLParser
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from imovel import __version__
 from imovel.config import Settings
@@ -1900,3 +1900,23 @@ def test_price_keyset_does_not_repeat_equal_prices(client, settings):
     assert len(first) == 20
     assert len(second) >= 5
     assert {card["id"] for card in first}.isdisjoint({card["id"] for card in second})
+
+
+def test_bulk_apply_rejects_a_changed_preview(client):
+    _login(client)
+    preview = client.post(
+        "/triagem/lote/preview", data={"decision": "no", "q": ""}
+    )
+    match = re.search(r'name="token" value="([^"]+)"', preview.text)
+    assert match is not None
+
+    response = client.post(
+        "/triagem/lote/aplicar",
+        data={"decision": "no", "q": "", "token": "wrong-token"},
+    )
+
+    assert response.status_code == 409
+    with session_scope(client.app.state.settings) as session:
+        assert session.scalar(
+            select(func.count()).select_from(TriageEvent).where(TriageEvent.decision == "no")
+        ) == 0

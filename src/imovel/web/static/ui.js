@@ -162,10 +162,22 @@
   document.addEventListener('htmx:sendError', retryTriage);
   document.addEventListener('htmx:responseError', retryTriage);
   document.addEventListener('htmx:afterRequest', (event) => {
-    if (event.detail.elt?.dataset?.decision) {
-      event.detail.elt.classList.add('is-sent');
+    if (!event.detail.successful) return;
+    var elt = event.detail.elt;
+    if (elt?.dataset?.decision) {
+      elt.classList.add('is-sent');
+      adjustListingCount(-1);
+    } else if (elt?.dataset?.undo) {
+      adjustListingCount(1);
     }
   });
+
+  function adjustListingCount(delta) {
+    var count = document.getElementById('listing-count');
+    if (!count) return;
+    var current = parseInt(count.textContent || '0', 10);
+    count.textContent = String(Math.max(0, current + delta));
+  }
 
   // Tapping the card (not a button or link) opens the listing page.
   document.addEventListener('click', (event) => {

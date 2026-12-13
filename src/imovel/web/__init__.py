@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import secrets as stdlib_secrets
@@ -673,6 +674,11 @@ def undo(
 # --------------------------------------------------------------------------- bulk triage
 
 
+def _bulk_token(listings: list[Listing]) -> str:
+    """Stable fingerprint of the previewed ids, so apply refuses a changed set."""
+    return hashlib.sha256(",".join(str(listing.id) for listing in listings).encode()).hexdigest()[:16]
+
+
 @router.post(
     "/triagem/lote/preview",
     response_class=HTMLResponse,
@@ -692,10 +698,8 @@ def bulk_preview(
     settings = _settings(request)
     filters = Filters.from_query_string(q)
     with session_scope(settings) as session:
-        count = (
-            session.scalar(select(func.count()).select_from(_bulk_statement(filters).subquery()))
-            or 0
-        )
+        listings = list(session.scalars(_bulk_statement(filters).limit(MAX_BULK + 1)))
+    count = len(listings)
     too_many = count > MAX_BULK
     return templates.TemplateResponse(
         request,
@@ -709,6 +713,7 @@ def bulk_preview(
             "next_url": _safe_next(next_url) or HOME_PATH,
             "filters": filters,
             "too_many": too_many,
+            "token": _bulk_token(listings),
             "error": BULK_TOO_MANY.format(limit=MAX_BULK) if too_many else None,
         },
     )
@@ -721,6 +726,7 @@ def bulk_preview(
 def bulk_apply(
     request: Request,
     q: str = Form(""),
+    token: str = Form(""),
     decision: str = Form(...),
     next_url: str = Form("", alias="next"),
     _csrf: None = Depends(require_csrf),
@@ -735,6 +741,24 @@ def bulk_apply(
     batch_id = uuid4().hex
     with session_scope(settings) as session:
         listings = list(session.scalars(_bulk_statement(filters).limit(MAX_BULK + 1)))
+        if token and token != _bulk_token(listings):
+            return templates.TemplateResponse(
+                request,
+                "bulk_confirm.html",
+                {
+                    "request": request,
+                    "count": len(listings),
+                    "decision": decision,
+                    "decision_label": BULK_ACTIONS[decision],
+                    "q": q,
+                    "next_url": _safe_next(next_url) or HOME_PATH,
+                    "filters": filters,
+                    "too_many": False,
+                    "token": _bulk_token(listings),
+                    "error": "A lista mudou desde a prévia. Confirme novamente.",
+                },
+                status_code=409,
+            )
         if len(listings) > MAX_BULK:
             return templates.TemplateResponse(
                 request,
@@ -748,6 +772,7 @@ def bulk_apply(
                     "next_url": _safe_next(next_url) or HOME_PATH,
                     "filters": filters,
                     "too_many": True,
+                    "token": _bulk_token(listings),
                     "error": BULK_TOO_MANY.format(limit=MAX_BULK),
                 },
                 status_code=400,
