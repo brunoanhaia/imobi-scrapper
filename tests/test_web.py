@@ -773,7 +773,7 @@ def test_link_revalidation_locks_only_the_listing_table():
     import imovel.web as web
 
     sql = str(web._listing_lock(1).compile(dialect=postgresql.dialect()))
-    assert "LEFT OUTER JOIN triage" in sql
+    assert "LEFT OUTER JOIN triage" not in sql
     assert "FOR UPDATE OF listing" in sql
 
 

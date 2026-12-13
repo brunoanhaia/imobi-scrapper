@@ -6,6 +6,7 @@ import io
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from sqladmin import Admin, ModelView
@@ -22,7 +23,9 @@ from .models import Criteria, Listing, Run, Source, Triage
 from .sessions import SessionEpoch, session_active
 
 DEFAULT_COLUMNS = ("id",)
-TZ = ZoneInfo(get_settings().tz)
+@lru_cache(maxsize=1)
+def _tz() -> ZoneInfo:
+    return ZoneInfo(get_settings().tz)
 
 
 def _attr_key(attr: object) -> str:
@@ -36,7 +39,7 @@ def _fmt_datetime(model: object, attr: object) -> str:
         return "-"
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(TZ).strftime("%d/%m/%Y %H:%M")
+    return value.astimezone(_tz()).strftime("%d/%m/%Y %H:%M")
 
 
 def _fmt_brl(model: object, attr: object) -> str:

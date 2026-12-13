@@ -741,8 +741,14 @@ def bulk_apply(
                 },
                 status_code=400,
             )
+        existing_triage = {
+            row.listing_id: row
+            for row in session.scalars(
+                select(Triage).where(Triage.listing_id.in_([listing.id for listing in listings]))
+            )
+        }
         for listing in listings:
-            row = session.get(Triage, listing.id)
+            row = existing_triage.get(listing.id)
             if row is None:
                 row = Triage(listing_id=listing.id)
                 session.add(row)
@@ -987,7 +993,7 @@ def detail_extra(listing_id: int, request: Request) -> Response:
             session.scalars(
                 select(PriceHistory)
                 .where(PriceHistory.listing_id == listing_id)
-                .order_by(PriceHistory.seen_at)
+                .order_by(PriceHistory.seen_at, PriceHistory.id)
             )
         )
 

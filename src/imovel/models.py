@@ -154,7 +154,7 @@ class Listing(Base):
 
     source: Mapped[Source] = relationship(back_populates="listings")
     triage: Mapped[Triage | None] = relationship(
-        back_populates="listing", uselist=False, cascade=CASCADE_ALL, lazy="joined"
+        back_populates="listing", uselist=False, cascade=CASCADE_ALL, lazy="selectin"
     )
     detail: Mapped[ListingDetail | None] = relationship(
         back_populates="listing", uselist=False, cascade=CASCADE_ALL

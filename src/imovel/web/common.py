@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,7 +21,10 @@ BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.auto_reload = False
 templates.env.globals["app_version"] = __version__
-_DISPLAY_TZ = ZoneInfo(get_settings().tz)
+@lru_cache(maxsize=1)
+def _display_tz() -> ZoneInfo:
+    """Resolve the configured timezone on first use, not at import time."""
+    return ZoneInfo(get_settings().tz)
 
 CSRF_SESSION_KEY = "csrf"
 CSRF_HEADER = "X-CSRF-Token"
@@ -96,7 +100,7 @@ def _date(value: object) -> str:
         return "—"
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(_DISPLAY_TZ).strftime("%d/%m/%Y")
+    return value.astimezone(_display_tz()).strftime("%d/%m/%Y")
 
 
 def _datetime(value: object) -> str:
@@ -105,7 +109,7 @@ def _datetime(value: object) -> str:
         return "—"
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(_DISPLAY_TZ).strftime("%d/%m/%Y %H:%M")
+    return value.astimezone(_display_tz()).strftime("%d/%m/%Y %H:%M")
 
 
 templates.env.filters["brl"] = _brl
