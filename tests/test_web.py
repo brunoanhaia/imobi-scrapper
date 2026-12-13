@@ -1910,7 +1910,7 @@ def test_bulk_apply_rejects_a_changed_preview(client):
 
     response = client.post(
         "/triagem/lote/aplicar",
-        data={"decision": "no", "q": "", "token": "stale-preview"},
+        data={"decision": "no", "q": "", "token": secrets.token_hex(8)},
     )
 
     assert response.status_code == 409
