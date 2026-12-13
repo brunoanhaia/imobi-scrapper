@@ -548,7 +548,7 @@ def test_novos_counter_matches_the_rendered_cards(client):
     list_body = client.get("/novos").text
     deck_body = client.get("/deck").text
 
-    assert 'class="count">2</span>' in list_body  # two listings, even in one group
+    assert 'id="listing-count">2</span>' in list_body  # two listings, even in one group
     assert 'id="deck-progress">1</span>' in deck_body
 
 
