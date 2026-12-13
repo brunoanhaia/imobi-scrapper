@@ -787,6 +787,7 @@ def _cached_verdict(session, listing: Listing, current: ListingDetail | None) ->
         return None
     if _error_means_gone(current.error) and listing.is_active:
         listing.is_active = False
+        listing.deactivated_reason = "http_gone"
         session.flush()
     return not listing.is_active
 
@@ -829,9 +830,13 @@ def _store_detail(settings: Settings, listing_id: int, info, error: str | None, 
 
         listing = session.get(Listing, listing_id)
         if listing is not None:
-            listing.link_checked_at = utcnow()
             if gone:
                 listing.is_active = False
+                listing.deactivated_reason = "http_gone"
+                listing.link_checked_at = utcnow()
+            elif info is not None:
+                listing.is_active = True
+                listing.deactivated_reason = None
 
 
 def _ensure_detail(settings: Settings, listing_id: int, client: httpx2.Client) -> bool:

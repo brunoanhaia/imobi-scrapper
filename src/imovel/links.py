@@ -75,15 +75,24 @@ def probe_status(url: str, settings: Settings, client=None) -> int | None:
             client.close()
 
 
+def _conclusive(status: int | None) -> bool:
+    """Only a definitive answer rotates the link-check queue."""
+    return status is not None and (200 <= status < 400 or status in DEAD_STATUS)
+
+
 def apply_probe(session, listing, status: int | None) -> bool:
     """Store a probe result; 404/410 deactivate the listing. Returns ``listing.is_active``."""
-    listing.link_checked_at = utcnow()
     if status in DEAD_STATUS:
         listing.is_active = False
-        session.flush()
-        return False
+        listing.deactivated_reason = "http_gone"
+        listing.link_checked_at = utcnow()
+    elif status is not None and 200 <= status < 400:
+        listing.is_active = True
+        listing.deactivated_reason = None
+        listing.link_checked_at = utcnow()
+    # ``None``/5xx/429 are transient: keep the old state and retry on the next sweep.
     session.flush()
-    return True
+    return listing.is_active
 
 
 def validate_listing(session, settings: Settings, listing, client=None, ttl=DEFAULT_TTL) -> bool:
@@ -132,14 +141,18 @@ def check_links(
     own_client = client is None
     # Reuse one keep-alive pool, but keep the SSRF guard on every redirect hop.
     client = client or HttpClient(settings, validate_outbound=True)
-    statuses: list[tuple[int, int | None]] = []
+    statuses: list[tuple[int, str, int | None]] = []
 
     try:
         for listing_id, url in targets:
             result.checked += 1
             status = probe_status(url, settings, client=client)
             _tally(result, status)
-            statuses.append((listing_id, status))
+            statuses.append((listing_id, url, status))
+            # Do not lose the whole sweep if the process stops after a batch of probes.
+            if len(statuses) >= 25:
+                _store_statuses(settings, statuses)
+                statuses.clear()
             if on_progress is not None:
                 on_progress(result)
     finally:
@@ -158,13 +171,18 @@ def _tally(result: LinkCheckResult, status: int | None) -> None:
         result.failed += 1
 
 
-def _store_statuses(settings: Settings, statuses: list[tuple[int, int | None]]) -> None:
+def _store_statuses(settings: Settings, statuses: list[tuple[int, str, int | None]]) -> None:
     """Persist the check timestamps and deactivate the listings whose page is gone."""
     with session_scope(settings) as session:
-        for listing_id, status in statuses:
+        for listing_id, tested_url, status in statuses:
             listing = session.get(Listing, listing_id)
-            if listing is None:
+            if listing is None or listing.url != tested_url:
                 continue
-            listing.link_checked_at = utcnow()
             if status in DEAD_STATUS:
                 listing.is_active = False
+                listing.deactivated_reason = "http_gone"
+                listing.link_checked_at = utcnow()
+            elif _conclusive(status):
+                listing.is_active = True
+                listing.deactivated_reason = None
+                listing.link_checked_at = utcnow()

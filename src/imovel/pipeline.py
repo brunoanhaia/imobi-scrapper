@@ -474,6 +474,7 @@ def _last_history_price(session: Session, listing_id: int) -> Decimal | None:
 
 def _update_listing(session: Session, existing: Listing, raw: RawListing, now, run: Run) -> None:
     previous_price = existing.price
+    previous_url = existing.url
     for field in MUTABLE_FIELDS:
         # A portal that omits the price in one run must not erase the last known value.
         if field == "price" and raw.price is None:
@@ -481,7 +482,14 @@ def _update_listing(session: Session, existing: Listing, raw: RawListing, now, r
         setattr(existing, field, getattr(raw, field))
     _apply_derived(existing, raw)
     existing.last_seen_at = now
-    existing.is_active = True
+    if existing.deactivated_reason == "http_gone" and raw.url == previous_url:
+        # The catalog API still returns a page that answered 404/410: do not resurrect it.
+        existing.is_active = False
+    else:
+        if raw.url != previous_url:
+            existing.deactivated_reason = None
+            existing.link_checked_at = None
+        existing.is_active = True
     if raw.price is not None:
         current = Decimal(raw.price)
         changed = previous_price is None or Decimal(previous_price) != current

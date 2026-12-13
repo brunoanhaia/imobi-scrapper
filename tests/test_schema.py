@@ -43,7 +43,7 @@ def test_ensure_schema_creates_and_stamps(tmp_path):
     assert inspector.has_table("alembic_version")
 
     columns = {column["name"] for column in inspector.get_columns("listing")}
-    assert {"group_key", "area_land", "area_usable", "price"} <= columns
+    assert {"group_key", "area_land", "area_usable", "price", "deactivated_reason"} <= columns
 
     triage_columns = {column["name"] for column in inspector.get_columns("triage")}
     assert "classified_at" in triage_columns

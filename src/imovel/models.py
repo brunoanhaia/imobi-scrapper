@@ -149,6 +149,8 @@ class Listing(Base):
     )
     link_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # ``http_gone`` keeps a 404/410 listing inactive when the catalog API still returns it.
+    deactivated_reason: Mapped[str | None] = mapped_column(String(32))
 
     source: Mapped[Source] = relationship(back_populates="listings")
     triage: Mapped[Triage | None] = relationship(

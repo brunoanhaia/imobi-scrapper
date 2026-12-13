@@ -405,3 +405,38 @@ def test_deactivation_requires_a_clean_request_log(session, criteria, settings):
     assert _should_deactivate(scraper, None, 0) is True
     assert _should_deactivate(scraper, None, 1) is False
     assert _should_deactivate(scraper, RuntimeError("x"), 0) is False
+
+
+def test_http_gone_listing_is_not_resurrected_by_the_catalog(session, criteria, settings):
+    _ingest(
+        session,
+        _make_scraper([_raw("1")], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    listing.is_active = False
+    listing.deactivated_reason = "http_gone"
+    session.flush()
+
+    _ingest(
+        session,
+        _make_scraper([_raw("1")], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+    assert listing.is_active is False
+    assert listing.deactivated_reason == "http_gone"
+
+    _ingest(
+        session,
+        _make_scraper([_raw("1", url="https://example.com/imovel/republicado")], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+    assert listing.is_active is True
+    assert listing.deactivated_reason is None
+    assert listing.link_checked_at is None

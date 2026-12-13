@@ -137,3 +137,37 @@ def test_probe_status_prefers_the_bodyless_status_method(settings):
     assert probe_status("https://agency.example.com/imovel/1", settings, client=client) == 404
     assert client.status_calls == ["https://agency.example.com/imovel/1"]
     assert client.get_calls == []
+
+
+def test_dead_link_records_http_gone(db):
+    client = FakeClient(dead_url="https://agency.example.com/imovel/1")
+
+    check_links(db, limit=10, client=client)  # type: ignore[arg-type]
+
+    with session_scope(db) as session:
+        dead = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    assert dead.deactivated_reason == "http_gone"
+
+
+class TransientClient:
+    """Every probe fails with a 503, which must not rotate the check queue."""
+
+    def get(self, url: str, **_kwargs):
+        raise HttpError(f"GET {url} -> HTTP 503", status=503)
+
+
+def test_transient_error_does_not_refresh_link_checked_at(db):
+    from datetime import UTC, datetime
+
+    old = datetime(2020, 1, 1, tzinfo=UTC)
+    with session_scope(db) as session:
+        for listing in session.scalars(select(Listing).where(Listing.source_id == "agency")):
+            listing.link_checked_at = old
+
+    result = check_links(db, limit=10, client=TransientClient())  # type: ignore[arg-type]
+
+    assert result.failed == 2
+    with session_scope(db) as session:
+        for listing in session.scalars(select(Listing).where(Listing.source_id == "agency")):
+            assert listing.link_checked_at.replace(tzinfo=None) == old.replace(tzinfo=None)
+            assert listing.is_active is True
