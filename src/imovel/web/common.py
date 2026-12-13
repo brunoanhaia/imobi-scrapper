@@ -48,6 +48,9 @@ def verify_csrf(request: Request, token: str | None) -> None:
 
 def require_csrf(request: Request, csrf: str | None = Form(default=None)) -> None:
     """Dependency for FastAPI: accept a form field or the ``X-CSRF-Token`` header."""
+    # Check the session first: an expired POST must redirect to the login flow instead of
+    # reporting a CSRF mismatch (the token lives in the session that just expired).
+    ensure_auth(request)
     verify_csrf(request, csrf or request.headers.get(CSRF_HEADER))
 
 
@@ -89,11 +92,17 @@ templates.env.filters["http_url"] = _http_url
 
 
 def ensure_auth(request: Request) -> None:
-    """Reject a request whose session has not been authenticated yet."""
-    if not request.session.get("authenticated"):
-        # Not an endpoint: this helper is used by several routes, so the 307 has no
-        # decorator to document it on.
-        raise HTTPException(status_code=307, headers={"Location": "/login"})  # NOSONAR
+    """Reject a request whose session has not been authenticated yet.
+
+    A 303 avoids re-posting the original body to ``/login`` (307 used to turn an expired
+    session into a 422). HTMX requests get ``HX-Redirect`` so the login page replaces the
+    document instead of being injected into the target fragment.
+    """
+    if request.session.get("authenticated"):
+        return
+    if request.headers.get("HX-Request"):
+        raise HTTPException(status_code=401, headers={"HX-Redirect": "/login"})
+    raise HTTPException(status_code=303, headers={"Location": "/login"})
 
 
 def settings_of(request: Request) -> Settings:

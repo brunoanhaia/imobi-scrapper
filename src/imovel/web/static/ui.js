@@ -37,68 +37,89 @@
     writeQueue(queue);
   }
 
+  var flushing = false;
+  var toastTimer = null;
+
   function toast(message) {
     var element = document.getElementById('toast');
     if (!element) return;
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    element.classList.remove('show', 'offline');
+    void element.offsetWidth; // restart the fade animation on consecutive messages
     element.textContent = message;
     element.classList.add('show', 'offline');
-    window.setTimeout(() => {
+    toastTimer = window.setTimeout(() => {
       element.classList.remove('show', 'offline');
+      toastTimer = null;
     }, 6000);
   }
 
   function setOnlineState(online) {
     document.documentElement.classList.toggle('is-offline', !online);
     var banner = document.getElementById('offline-banner');
-    if (banner) banner.hidden = online;
+    // The deck submits a plain form, so the queue promise does not apply there.
+    if (banner) banner.hidden = online || document.getElementById('deck') !== null;
   }
 
-  function flushQueue() {
+  async function flushQueue() {
+    if (flushing) return;
     var queue = readQueue();
     if (!queue.length) return;
 
+    flushing = true;
     setOnlineState(true);
-    var remaining = [];
     var sent = 0;
     var rejected = 0;
+    var authLost = false;
 
     var csrfMeta = document.querySelector('meta[name="csrf-token"]');
     var csrf = csrfMeta ? csrfMeta.getAttribute('content') : '';
 
-    queue.forEach((item) => {
+    while (queue.length) {
+      var item = queue[0];
       var body = new URLSearchParams({ decision: item.decision, mode: 'queue', csrf: csrf });
-      window
-        .fetch('/triagem/' + item.id, {
+      try {
+        var response = await window.fetch('/triagem/' + item.id, {
           method: 'POST',
           body: body,
           credentials: 'same-origin',
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        })
-        .then((response) => {
-          if (response.ok) {
-            sent += 1;
-            var card = document.getElementById('card-' + item.id);
-            if (card) card.remove();
-            return;
-          }
-          if (response.status >= 400 && response.status < 500) {
-            // A stale CSRF token or an invalid decision will never succeed on retry.
-            rejected += 1;
-            return;
-          }
-          throw new Error('HTTP ' + response.status);
-        })
-        .catch(() => {
-          remaining.push(item);
-        })
-        .finally(() => {
-          writeQueue(remaining);
-          var parts = [];
-          if (sent > 0) parts.push(sent + ' decisão(ões) enviada(s)');
-          if (rejected > 0) parts.push(rejected + ' decisão(ões) não puderam ser salvas');
-          if (parts.length) toast(parts.join(' · '));
         });
-    });
+        if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
+          authLost = true;
+          break;
+        }
+        if (response.ok) {
+          sent += 1;
+          queue.shift();
+          writeQueue(queue);
+          var card = document.getElementById('card-' + item.id);
+          if (card) card.remove();
+          continue;
+        }
+        if (response.status >= 400 && response.status < 500) {
+          // A stale CSRF token or an invalid decision will never succeed on retry.
+          rejected += 1;
+          queue.shift();
+          writeQueue(queue);
+          continue;
+        }
+        break; // 5xx/network: keep this and the following decisions for the next flush
+      } catch {
+        break;
+      }
+    }
+
+    flushing = false;
+    if (authLost) {
+      window.location.assign('/login');
+      return;
+    }
+    var parts = [];
+    if (sent > 0) parts.push(sent + ' decisão(ões) enviada(s)');
+    if (rejected > 0) parts.push(rejected + ' decisão(ões) não puderam ser salvas');
+    if (parts.length) toast(parts.join(' · '));
   }
 
   function retryTriage(event) {
@@ -108,6 +129,12 @@
     var decision = elt.dataset.decision;
     var id = elt.dataset.listingId;
     if (!decision || !id) return;
+
+    // 4xx is permanent (expired CSRF, invalid id): do not retry it on every reload.
+    if (event.type === 'htmx:responseError') {
+      var status = event.detail?.xhr?.status || 0;
+      if (status >= 400 && status < 500) return;
+    }
 
     enqueue({ id: id, decision: decision, at: Date.now() });
     toast('Sem conexão — decisão guardada, envio quando voltar');
@@ -125,7 +152,9 @@
   document.addEventListener('click', (event) => {
     var card = event.target.closest('[data-href]');
     if (!card) return;
-    if (event.target.closest('a, button, form.deck-actions')) return;
+    // The deck owns its own tap/swipe handling in deck-enhance.js.
+    if (card.closest('#deck')) return;
+    if (event.target.closest('a, button, .deck-actions')) return;
     var href = card.dataset.href;
     if (href.startsWith('/') && !href.startsWith('//')) window.location.assign(href);
   });

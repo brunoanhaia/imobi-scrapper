@@ -149,8 +149,16 @@ def _admin_csrf(client: TestClient) -> None:
 
 def test_requires_login(client):
     response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 307
+    assert response.status_code == 303
     assert response.headers["location"] == "/login"
+
+
+def test_htmx_requires_login_uses_hx_redirect(client):
+    response = client.get(
+        "/novos", headers={"HX-Request": "true"}, follow_redirects=False
+    )
+    assert response.status_code == 401
+    assert response.headers["hx-redirect"] == "/login"
 
 
 def test_login_rejects_wrong_password(client):
@@ -188,7 +196,7 @@ def test_logout_is_post_only(client):
     assert client.get("/logout", follow_redirects=False).status_code == 405
     response = client.post("/logout", follow_redirects=False)
     assert response.status_code == 303
-    assert client.get("/novos", follow_redirects=False).status_code == 307
+    assert client.get("/novos", follow_redirects=False).status_code == 303
 
 
 def test_readyz_checks_the_database(client):
@@ -876,7 +884,7 @@ def test_export_json_has_number_types_and_all_keys(client):
 
 
 def test_export_requires_login(client):
-    assert client.get("/export.csv", follow_redirects=False).status_code == 307
+    assert client.get("/export.csv", follow_redirects=False).status_code == 303
 
 
 def test_admin_export_includes_triage(client):
@@ -906,7 +914,7 @@ def _csrf(client: TestClient) -> str:
 
 def test_backup_page_requires_login(client):
     response = client.get("/backup", follow_redirects=False)
-    assert response.status_code == 307
+    assert response.status_code == 303
     assert response.headers["location"] == "/login"
 
 
@@ -1268,7 +1276,7 @@ def test_a_cookie_signed_with_another_key_is_rejected(client):
     response = client.get(
         "/novos", headers={"cookie": f"session={forged}"}, follow_redirects=False
     )
-    assert response.status_code == 307
+    assert response.status_code == 303
 
 
 def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
@@ -1392,7 +1400,7 @@ def test_logout_invalidates_a_copied_cookie(client):
         )
     )
     response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 307
+    assert response.status_code == 303
 
 
 def test_an_idle_session_is_rejected(client):
@@ -1408,7 +1416,7 @@ def test_an_idle_session_is_rejected(client):
         )
     )
     response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 307
+    assert response.status_code == 303
 
 
 def test_admin_logout_requires_the_csrf_token(client):
@@ -1456,13 +1464,13 @@ def test_a_session_past_the_absolute_lifetime_is_rejected(client):
         )
     )
     response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 307
+    assert response.status_code == 303
 
 
 def test_a_legacy_cookie_without_an_epoch_is_rejected(client):
     client.headers["cookie"] = "session=" + _forged_session({"authenticated": True})
     response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 307
+    assert response.status_code == 303
 
 
 def test_admin_login_failure_injects_the_csrf_token(client):
