@@ -447,6 +447,16 @@ def deck(request: Request, background: BackgroundTasks) -> Response:
     )
 
 
+def _listing_lock(listing_id: int):
+    """Select a listing for update without locking its nullable ``triage`` outer join.
+
+    ``Listing.triage`` is eager-loaded with ``lazy="joined"``; a bare ``FOR UPDATE`` then
+    reaches the nullable side of the LEFT OUTER JOIN and PostgreSQL rejects it, so name the
+    locked table explicitly.
+    """
+    return select(Listing).where(Listing.id == listing_id).with_for_update(of=Listing)
+
+
 def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
     """Re-check the top card's link without holding a database session during the fetch."""
     try:
@@ -466,7 +476,7 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
                     "discarding link check for listing %s: database was restored", listing_id
                 )
                 return
-            listing = session.get(Listing, listing_id, with_for_update=True)
+            listing = session.scalar(_listing_lock(listing_id))
             if listing is None:
                 return
             # A restore may reuse the same integer id for a different listing; never apply a
