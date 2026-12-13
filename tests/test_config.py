@@ -37,14 +37,18 @@ def test_insecure_defaults_can_be_opted_into_for_local_development():
 def test_strong_secrets_are_not_flagged_as_insecure():
     settings = Settings(
         _env_file=None,
-        admin_password="synthetic-password",
-        admin_secret_key="synthetic-secret-key",
+        admin_password="synthetic-password",  # nosec B106 - test fixture
+        admin_secret_key="synthetic-secret-key",  # nosec B106 - test fixture
     )
     assert settings.uses_insecure_defaults is False
 
 
 def test_empty_secrets_are_rejected_as_insecure():
-    settings = Settings(_env_file=None, admin_password="", admin_secret_key="")
+    settings = Settings(
+        _env_file=None,
+        admin_password="",  # nosec B105 - empty is the case under test
+        admin_secret_key="",  # nosec B105
+    )
     assert settings.has_empty_secrets is True
     assert settings.uses_insecure_defaults is True
 

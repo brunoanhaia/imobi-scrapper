@@ -997,16 +997,28 @@ def test_triage_rejects_a_wrong_csrf_token(client):
 
 
 def test_login_rejects_non_ascii_credentials_without_crashing(client):
-    response = client.post("/login", data={"username": "usuário", "password": "x"})
+    response = client.post(
+        "/login",
+        data={"username": "usuário", "password": "x"},  # nosec B105 - test only
+    )
     assert response.status_code == 401
 
 
 def test_admin_login_uses_the_shared_limiter(client):
     _admin_csrf(client)
     for _ in range(5):
-        response = client.post("/admin/login", data={"username": "admin", "password": "wrong"})
+        response = client.post(
+            "/admin/login",
+            data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+        )
         assert response.status_code == 400
-    assert client.post("/admin/login", data={"username": "admin", "password": "wrong"}).status_code == 429
+    assert (
+        client.post(
+            "/admin/login",
+            data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+        ).status_code
+        == 429
+    )
 
 
 def test_baseline_security_headers_are_sent(client):
@@ -1051,7 +1063,7 @@ def test_restore_rejects_a_non_ascii_password_without_crashing(client):
     token = _csrf(client)
     response = client.post(
         "/backup/restore",
-        data={"csrf": token, "password": "senhã", "confirmation": "RESTAURAR"},
+        data={"csrf": token, "password": "senhã", "confirmation": "RESTAURAR"},  # nosec B105
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
@@ -1115,8 +1127,8 @@ def test_openapi_is_disabled_for_a_public_host(settings):
     public = settings.model_copy(
         update={
             "allowed_hosts": "imoveis.example.com",
-            "admin_password": "synthetic-password",
-            "admin_secret_key": "synthetic-secret-key",
+            "admin_password": "synthetic-password",  # nosec B106 - test fixture
+            "admin_secret_key": "synthetic-secret-key",  # nosec B106 - test fixture
         }
     )
     app = create_app(public)
@@ -1342,7 +1354,7 @@ def test_admin_logout_requires_the_csrf_token(client):
 
 
 def test_admin_rejects_a_copied_cookie_after_logout(client):
-    """sqladmin's nested SessionMiddleware must not resurrect a revoked cookie."""
+    """The nested sqladmin session middleware must not resurrect a revoked cookie."""
     _admin_csrf(client)
     login = client.post(
         "/admin/login",

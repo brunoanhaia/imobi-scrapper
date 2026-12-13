@@ -35,8 +35,29 @@ def login_keys(client_host: str | None, username: str) -> tuple[str, ...]:
     return (f"ip:{client_host or 'unknown'}", f"user:{user}")
 
 
+def _overflow_victims(
+    seen: dict[str, float], locked: dict[str, float], overflow: int, now: float
+) -> list[str]:
+    """Choose buckets to evict, preferring ones that do not hold an active lockout."""
+    active = {key for key, until in locked.items() if until > now}
+    candidates = sorted(
+        (item for item in seen.items() if item[0] not in active),
+        key=lambda item: item[1],
+    )
+    victims = [key for key, _seen in candidates[:overflow]]
+    if len(victims) < overflow:
+        # Only lockouts remain: still cap memory, evicting the least recently seen first.
+        remaining = sorted(
+            (item for item in seen.items() if item[0] in active),
+            key=lambda item: item[1],
+        )
+        victims.extend(key for key, _seen in remaining[: overflow - len(victims)])
+    return victims
+
+
 class LoginLimiter:
-    """Process-local failed-login throttle: N failures in a window, then a lockout.
+    """
+    Process-local failed-login throttle: N failures in a window, then a lockout.
 
     Two buckets are used per attempt (IP and username), so rotating ``X-Forwarded-For`` does
     not bypass the per-account budget. The table is pruned and capped to avoid unbounded
@@ -101,7 +122,8 @@ class LoginLimiter:
             self._last_seen.pop(key, None)
 
     def _prune(self, now: float) -> None:
-        """Drop idle buckets and keep the table under ``max_keys``.
+        """
+        Drop idle buckets and keep the table under ``max_keys``.
 
         Active lockouts are the one thing an attacker cannot cheaply recreate (they need the
         failed attempts again), so overflow evicts un-locked buckets first.
@@ -110,26 +132,13 @@ class LoginLimiter:
         stale = [key for key, seen in self._last_seen.items() if now - seen > stale_after]
         self._drop(stale)
         overflow = len(self._last_seen) - self.max_keys
-        if overflow <= 0:
-            return
-        locked = {key for key, until in self._locked_until.items() if until > now}
-        candidates = sorted(
-            (item for item in self._last_seen.items() if item[0] not in locked),
-            key=lambda item: item[1],
-        )
-        victims = [key for key, _seen in candidates[:overflow]]
-        if len(victims) < overflow:
-            # Only lockouts remain: still cap memory, evicting the least recently seen first.
-            remaining = sorted(
-                (item for item in self._last_seen.items() if item[0] in locked),
-                key=lambda item: item[1],
-            )
-            victims.extend(key for key, _seen in remaining[: overflow - len(victims)])
-        self._drop(victims)
+        if overflow > 0:
+            self._drop(_overflow_victims(self._last_seen, self._locked_until, overflow, now))
 
 
 class SharedLoginLimiter:
-    """File-backed login throttle shared by every worker process.
+    """
+    File-backed login throttle shared by every worker process.
 
     The state file lives in ``STATE_DIR`` (the shared volume), is owner-readable only, and is
     protected by an ``flock`` around every read/modify/write.
@@ -206,19 +215,7 @@ class SharedLoginLimiter:
         }
         overflow = len(state["seen"]) - self.max_keys
         if overflow > 0:
-            locked = {key for key, until in state["locked"].items() if until > now}
-            candidates = sorted(
-                (item for item in state["seen"].items() if item[0] not in locked),
-                key=lambda item: item[1],
-            )
-            victims = [key for key, _seen in candidates[:overflow]]
-            if len(victims) < overflow:
-                remaining = sorted(
-                    (item for item in state["seen"].items() if item[0] in locked),
-                    key=lambda item: item[1],
-                )
-                victims.extend(key for key, _seen in remaining[: overflow - len(victims)])
-            for key in victims:
+            for key in _overflow_victims(state["seen"], state["locked"], overflow, now):
                 state["seen"].pop(key, None)
                 state["failures"].pop(key, None)
                 state["locked"].pop(key, None)

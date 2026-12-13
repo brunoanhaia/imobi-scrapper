@@ -31,7 +31,8 @@ def _is_public(address: str) -> bool:
 
 
 def resolve_outbound_addresses(host: str, port: int) -> list[str]:
-    """Resolve a host to every public address, rejecting any private answer.
+    """
+    Resolve a host to every public address, rejecting any private answer.
 
     Returning the addresses (instead of only validating the name) lets the transport connect
     to exactly what was checked, so a second DNS answer cannot redirect the connection.
@@ -60,7 +61,8 @@ def resolve_outbound_address(host: str, port: int) -> str:
 
 
 def validate_outbound_url(url: str) -> str:
-    """Reject URLs that would make the server fetch a private or reserved address.
+    """
+    Reject URLs that would make the server fetch a private or reserved address.
 
     The check is applied before every request driven by a listing URL. It also runs on each
     redirect hop when the HTTP client is created through :func:`guarded_event_hooks`.
@@ -122,15 +124,17 @@ class PinnedSyncBackend(httpcore.SyncBackend):
 
 
 class PinnedTransport(httpx.HTTPTransport):
-    """An ``httpx`` transport whose TCP connections are pinned to validated public IPs.
+    """
+    An ``httpx`` transport whose TCP connections are pinned to validated public IPs.
 
     TLS still uses the original hostname for SNI and certificate verification because
     httpcore keeps the origin host for ``server_hostname``.
     """
 
     def __init__(self, **kwargs: object) -> None:
+        """Let httpx build its pool, then rebuild it with the pinned network backend."""
         super().__init__(**kwargs)
-        pool = self._pool
+        pool = self._pool  # pylint: disable=access-member-before-definition
         if not isinstance(pool, httpcore.ConnectionPool) or pool._proxy is not None:
             raise RuntimeError("PinnedTransport does not support proxies")
         self._pool = httpcore.ConnectionPool(

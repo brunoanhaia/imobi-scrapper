@@ -11,7 +11,7 @@ def test_loopback_detection():
     assert _is_loopback("127.0.0.1")
     assert _is_loopback("localhost")
     assert _is_loopback("::1")
-    assert not _is_loopback("0.0.0.0")
+    assert not _is_loopback("0.0.0.0")  # nosec B104 - address under test
     assert not _is_loopback("192.168.1.10")
 
 
@@ -23,7 +23,10 @@ def test_serve_refuses_public_bind_with_default_credentials(monkeypatch, tmp_pat
     monkeypatch.setenv("ADMIN_PASSWORD", "admin")
     monkeypatch.setenv("ADMIN_SECRET_KEY", "insecure-development-key")
 
-    result = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "0"])
+    result = CliRunner().invoke(
+        app,
+        ["serve", "--host", "0.0.0.0", "--port", "0"],  # nosec B104 - bind under test
+    )
 
     assert result.exit_code == 2
     assert "development credentials" in result.output

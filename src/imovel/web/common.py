@@ -47,7 +47,7 @@ def verify_csrf(request: Request, token: str | None) -> None:
 
 
 def require_csrf(request: Request, csrf: str | None = Form(default=None)) -> None:
-    """FastAPI dependency: accept the token as a form field or as the ``X-CSRF-Token`` header."""
+    """Dependency for FastAPI: accept a form field or the ``X-CSRF-Token`` header."""
     verify_csrf(request, csrf or request.headers.get(CSRF_HEADER))
 
 

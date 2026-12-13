@@ -44,7 +44,8 @@ def link_is_fresh(listing, ttl: timedelta = DEFAULT_TTL) -> bool:
 
 
 def probe_status(url: str, settings: Settings, client=None) -> int | None:
-    """Return the HTTP status for ``url``; ``None`` when the transport itself failed.
+    """
+    Return the HTTP status for ``url``; ``None`` when the transport itself failed.
 
     Listing URLs come from scraped markup, so they are treated as untrusted: private,
     loopback and reserved addresses are never contacted (SSRF guard).

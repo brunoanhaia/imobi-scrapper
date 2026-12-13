@@ -1,4 +1,5 @@
-"""Bounded response reading and manual redirect handling.
+"""
+Bounded response reading and manual redirect handling.
 
 Both guards exist for scraped, untrusted URLs: a response must not exhaust memory even when
 it is compressed, and automatic redirects must not read intermediate bodies (httpx does that
@@ -29,17 +30,20 @@ class TooManyRedirects(httpx.HTTPError):
 
 
 class _DeflateDecoder:
-    """zlib-wrapped deflate with the raw-deflate fallback that some servers rely on."""
+    """Decode zlib-wrapped deflate with the raw-deflate fallback some servers need."""
 
     def __init__(self) -> None:
+        """Start with the zlib-wrapped decoder and switch only if the header is rejected."""
         self._inner = zlib.decompressobj(zlib.MAX_WBITS)
         self._started = False
 
     @property
     def unconsumed_tail(self) -> bytes:
+        """Compressed bytes left over by the last bounded ``decompress`` call."""
         return self._inner.unconsumed_tail
 
     def decompress(self, data: bytes, max_length: int) -> bytes:
+        """Decompress one chunk, falling back to raw deflate on the first failure."""
         if not self._started:
             self._started = True
             try:
@@ -49,6 +53,7 @@ class _DeflateDecoder:
         return self._inner.decompress(data, max_length)
 
     def flush(self) -> bytes:
+        """Return any trailing decoded bytes."""
         return self._inner.flush()
 
 
@@ -68,7 +73,8 @@ def _decoder(encoding: str):
 
 
 def _inflate(decoder, data: bytes, allowance: int) -> bytes:
-    """Decompress ``data`` while never producing more than ``allowance`` bytes.
+    """
+    Decompress ``data`` while never producing more than ``allowance`` bytes.
 
     ``max_length`` bounds the zlib output of each call; ``unconsumed_tail`` feeds the rest
     back in, so a small gzip payload cannot allocate a huge decoded chunk in one step.
@@ -89,6 +95,56 @@ def _inflate(decoder, data: bytes, allowance: int) -> bytes:
     return bytes(output)
 
 
+def _decode_chunk(decoder, raw: bytes, allowance: int) -> bytes:
+    """Decode one raw chunk; ``None`` means identity and ``False`` is handled by the caller."""
+    if not raw:
+        return b""
+    if decoder is None:
+        return raw
+    if isinstance(decoder, brotli.Decompressor):
+        return decoder.process(raw)
+    return _inflate(decoder, raw, allowance)
+
+
+def _flush_decoder(decoder) -> bytes:
+    """Return any trailing decoded bytes for a zlib-family decoder."""
+    if decoder is None or isinstance(decoder, brotli.Decompressor):
+        return b""
+    return decoder.flush()
+
+
+def _iter_httpx_decoded(response: httpx.Response, max_bytes: int) -> Iterator[bytes]:
+    """Fallback for encodings we cannot decode incrementally; still count decoded bytes."""
+    total = 0
+    for chunk in response.iter_bytes():
+        total += len(chunk)
+        if total > max_bytes:
+            raise BodyLimitExceeded
+        yield chunk
+
+
+def _iter_stream(response: httpx.Response, decoder, max_bytes: int) -> Iterator[bytes]:
+    """Decode the raw stream chunk by chunk, checking the running total."""
+    total = 0
+    try:
+        for raw in response.iter_raw():
+            chunk = _decode_chunk(decoder, raw, max_bytes - total)
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > max_bytes:
+                raise BodyLimitExceeded
+            yield chunk
+        tail = _flush_decoder(decoder)
+        if tail:
+            total += len(tail)
+            if total > max_bytes:
+                raise BodyLimitExceeded
+            yield tail
+    except (zlib.error, brotli.error) as exc:
+        raise BodyLimitExceeded from exc
+
+
 def iter_bounded(response: httpx.Response, max_bytes: int) -> Iterator[bytes]:
     """Yield decoded body chunks, raising as soon as ``max_bytes`` is exceeded."""
     if response.is_stream_consumed:
@@ -100,43 +156,11 @@ def iter_bounded(response: httpx.Response, max_bytes: int) -> Iterator[bytes]:
         if body:
             yield body
         return
-
     decoder = _decoder(response.headers.get("content-encoding", ""))
     if decoder is False:
-        # httpx supports this encoding (possibly several) but we cannot decode it incrementally.
-        # Fall back to its decoder while still checking the running total.
-        total = 0
-        for chunk in response.iter_bytes():
-            total += len(chunk)
-            if total > max_bytes:
-                raise BodyLimitExceeded
-            yield chunk
-        return
-
-    total = 0
-    try:
-        for raw in response.iter_raw():
-            if not raw:
-                continue
-            if decoder is None:
-                chunk = raw
-            elif isinstance(decoder, brotli.Decompressor):
-                chunk = decoder.process(raw)
-            else:
-                chunk = _inflate(decoder, raw, max_bytes - total)
-            total += len(chunk)
-            if total > max_bytes:
-                raise BodyLimitExceeded
-            yield chunk
-        if decoder is not None and not isinstance(decoder, brotli.Decompressor):
-            tail = decoder.flush()
-            if tail:
-                total += len(tail)
-                if total > max_bytes:
-                    raise BodyLimitExceeded
-                yield tail
-    except (zlib.error, brotli.error) as exc:
-        raise BodyLimitExceeded from exc
+        yield from _iter_httpx_decoded(response, max_bytes)
+    else:
+        yield from _iter_stream(response, decoder, max_bytes)
 
 
 def read_bounded(response: httpx.Response, max_bytes: int) -> bytes:
@@ -154,7 +178,8 @@ def stream_with_redirects(
     url: str,
     **kwargs: object,
 ) -> Iterator[httpx.Response]:
-    """Open a stream and follow redirects without reading the intermediate bodies.
+    """
+    Open a stream and follow redirects without reading the intermediate bodies.
 
     Each hop is an independent ``send`` so request hooks (the SSRF guard) run per hop. The
     final response is yielded open for the caller to read and close.

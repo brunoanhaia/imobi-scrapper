@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import subprocess
+import subprocess  # nosec B404 - the entrypoint is a shell script under test
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "app-entrypoint.sh"
@@ -16,8 +16,8 @@ def _entrypoint_env(extra: dict[str, str]) -> dict[str, str]:
 
 
 def _run_entrypoint(extra: dict[str, str]) -> str:
-    result = subprocess.run(
-        ["sh", str(SCRIPT), "sh", "-c", 'printf %s "${DATABASE_URL:-}"'],
+    result = subprocess.run(  # nosec B603 - fixed script, no user input
+        ["sh", str(SCRIPT), "sh", "-c", 'printf %s "${DATABASE_URL:-}"'],  # nosec B607
         env=_entrypoint_env(extra),
         capture_output=True,
         text=True,
@@ -70,7 +70,7 @@ def test_entrypoint_ignores_an_incomplete_app_role():
     url = _run_entrypoint(
         {
             "APP_DB_USER": "imovel_app",
-            "APP_DB_PASSWORD": "",
+            "APP_DB_PASSWORD": "",  # nosec B105 - incomplete role is the case under test
             "DATABASE_URL": "sentinel",
         }
     )

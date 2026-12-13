@@ -11,6 +11,18 @@ from pathlib import Path
 EPOCH_FILENAME = "session_epoch"
 
 
+def _session_timestamps(session) -> tuple[float, float] | None:
+    """Return ``(issued_at, last_seen)`` when both are usable positive numbers."""
+    try:
+        issued_at = float(session.get("issued_at", 0) or 0)
+        last_seen = float(session.get("last_seen", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    if issued_at <= 0 or last_seen <= 0:
+        return None
+    return issued_at, last_seen
+
+
 def session_active(
     session,
     current_epoch: str,
@@ -18,7 +30,8 @@ def session_active(
     max_age_seconds: float,
     now: float | None = None,
 ) -> bool:
-    """Return whether a signed session is authenticated, current and within both lifetimes.
+    """
+    Return whether a signed session is authenticated, current and within both lifetimes.
 
     The web middleware and the sqladmin backend share this check so a stale cookie cannot be
     accepted by one path after the other rejects it. ``issued_at`` bounds the absolute
@@ -28,13 +41,10 @@ def session_active(
         return False
     if session.get("epoch") != current_epoch:
         return False
-    try:
-        issued_at = float(session.get("issued_at", 0) or 0)
-        last_seen = float(session.get("last_seen", 0) or 0)
-    except (TypeError, ValueError):
+    stamps = _session_timestamps(session)
+    if stamps is None:
         return False
-    if issued_at <= 0 or last_seen <= 0:
-        return False
+    issued_at, last_seen = stamps
     moment = time.time() if now is None else now
     if moment - issued_at > max_age_seconds:
         return False
@@ -44,7 +54,8 @@ def session_active(
 
 
 class SessionEpoch:
-    """A random token stored in the shared state volume and copied into each session.
+    """
+    A random token stored in the shared state volume and copied into each session.
 
     Rotating the token invalidates every signed session cookie (logout, incident response).
     The file is shared by all workers and survives a restart; losing it only forces a login.

@@ -62,8 +62,103 @@ class SessionIdleMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class _ReplayBody:
+    """Replay a buffered request body once, then hand control back to the real receive."""
+
+    def __init__(self, receive: Receive, body: bytes) -> None:
+        """Store the body and the wrapped receive channel."""
+        self._receive = receive
+        self._body = body
+        self._sent = False
+
+    async def __call__(self) -> Message:
+        """Return the buffered body once, then delegate to the server."""
+        if self._sent:
+            return await self._receive()
+        self._sent = True
+        return {"type": "http.request", "body": self._body, "more_body": False}
+
+
+class _AdminInjector:
+    """Wrap an ASGI send channel to inject the CSRF meta tag and script into admin HTML."""
+
+    def __init__(
+        self,
+        send: Send,
+        token: str,
+        set_cookie: bool,
+        cookie_name: str,
+        secure: bool,
+    ) -> None:
+        """Store the token and the response state accumulated across messages."""
+        self._send = send
+        self._token = token
+        self._set_cookie = set_cookie
+        self._cookie_name = cookie_name
+        self._secure = secure
+        self._passthrough = False
+        self._start: Message | None = None
+        self._body = bytearray()
+
+    async def __call__(self, message: Message) -> None:
+        """Route response messages between start, body and passthrough handling."""
+        if message["type"] == "http.response.start":
+            await self._on_start(message)
+        elif message["type"] == "http.response.body":
+            await self._on_body(message)
+        else:
+            await self._send(message)
+
+    async def _on_start(self, message: Message) -> None:
+        headers = list(message.get("headers", []))
+        content_type = _header_bytes(headers, b"content-type")
+        encoding = _header_bytes(headers, b"content-encoding")
+        # Inject at any status: sqladmin renders validation failures as HTML forms.
+        if not content_type.startswith(b"text/html") or encoding:
+            self._passthrough = True
+            await self._send(message)
+            return
+        self._start = message
+
+    async def _on_body(self, message: Message) -> None:
+        if self._passthrough:
+            await self._send(message)
+            return
+        self._body.extend(message.get("body", b""))
+        if message.get("more_body", False):
+            return
+        start = self._start
+        if start is None:
+            await self._send(message)
+            return
+        await self._finish(start)
+
+    async def _finish(self, start: Message) -> None:
+        document = _inject_admin_token(self._body.decode("utf-8", "replace"), self._token)
+        data = document.encode("utf-8")
+        headers = [
+            (key, value)
+            for key, value in start.get("headers", [])
+            if key.lower() not in {b"content-length", b"transfer-encoding"}
+        ]
+        headers.append((b"content-length", str(len(data)).encode("latin-1")))
+        if self._set_cookie:
+            headers.append((b"set-cookie", self._cookie()))
+        await self._send(
+            {"type": "http.response.start", "status": start.get("status", 200), "headers": headers}
+        )
+        await self._send({"type": "http.response.body", "body": data, "more_body": False})
+
+    def _cookie(self) -> bytes:
+        cookie = f"{self._cookie_name}={self._token}; Path=/; HttpOnly; SameSite=Lax"
+        if self._secure:
+            cookie += "; Secure"
+        return cookie.encode("latin-1")
+
+
 class RequestGuardMiddleware:
-    """Bound request bodies (including chunked ones) and protect sqladmin from CSRF.
+    """
+    Bound request bodies (including chunked ones) and protect sqladmin from CSRF.
 
     sqladmin templates are not ours, so a double-submit token is injected into every admin
     form by a small script; the value lives in a host-only cookie (``__Host-`` on HTTPS) and is
@@ -93,48 +188,48 @@ class RequestGuardMiddleware:
         path = scope.get("path", "")
         method = scope.get("method", "GET").upper()
         if method in UNSAFE_METHODS and not path.startswith("/backup/restore"):
-            limit = self.admin_limit if path.startswith("/admin") else self.web_limit
-            body, too_large, disconnected = await self._read_body(receive, limit)
-            if disconnected:
-                return
-            if too_large:
-                await PlainTextResponse("Requisição muito grande", status_code=413)(
-                    scope, receive, send
-                )
-                return
-            if path.startswith("/admin") and not self._admin_token_ok(scope, body):
-                await PlainTextResponse("CSRF inválido", status_code=403)(scope, receive, send)
-                return
-            replayed = False
-
-            async def replay() -> Message:
-                nonlocal replayed
-                if replayed:
-                    return await receive()
-                replayed = True
-                return {"type": "http.request", "body": body, "more_body": False}
-
-            if path.startswith("/admin"):
-                # A failed admin login returns a 400 form; inject the token there too so the
-                # user can retry without reloading.
-                token = Request(scope).cookies.get(self.cookie_name) or ""
-                await self.app(scope, replay, self._injecting_send(send, token, False))
-            else:
-                await self.app(scope, replay, send)
+            await self._guard_unsafe(scope, receive, send, path)
             return
-        if method == "GET" and path == "/admin/logout":
-            query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-            if not self._token_matches(scope, (query.get("csrf") or [""])[0]):
-                await PlainTextResponse("CSRF inválido", status_code=403)(scope, receive, send)
-                return
-        if (
-            method == "GET"
-            and path.startswith("/admin")
-            and not any(part in path for part in ADMIN_SKIP_PARTS)
-        ):
+        if method == "GET" and path == "/admin/logout" and not self._logout_token_ok(scope):
+            await PlainTextResponse("CSRF inválido", status_code=403)(scope, receive, send)
+            return
+        if method == "GET" and self._admin_injectable(path):
             await self._inject_admin(scope, receive, send)
             return
         await self.app(scope, receive, send)
+
+    async def _guard_unsafe(
+        self, scope: Scope, receive: Receive, send: Send, path: str
+    ) -> None:
+        """Bound and replay an unsafe body, validating the admin double-submit token."""
+        admin = path.startswith("/admin")
+        limit = self.admin_limit if admin else self.web_limit
+        body, too_large, disconnected = await self._read_body(receive, limit)
+        if disconnected:
+            return
+        if too_large:
+            await PlainTextResponse("Requisição muito grande", status_code=413)(scope, receive, send)
+            return
+        if admin and not self._admin_token_ok(scope, body):
+            await PlainTextResponse("CSRF inválido", status_code=403)(scope, receive, send)
+            return
+        replay = _ReplayBody(receive, body)
+        if not admin:
+            await self.app(scope, replay, send)
+            return
+        # A failed admin login returns a 400 form; inject the token there too so the user can
+        # retry without reloading.
+        token = Request(scope).cookies.get(self.cookie_name) or ""
+        await self.app(scope, replay, self._injecting_send(send, token, False))
+
+    @staticmethod
+    def _admin_injectable(path: str) -> bool:
+        """Return whether an admin GET response should receive the CSRF form hook."""
+        return path.startswith("/admin") and not any(part in path for part in ADMIN_SKIP_PARTS)
+
+    def _logout_token_ok(self, scope: Scope) -> bool:
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        return self._token_matches(scope, (query.get("csrf") or [""])[0])
 
     @staticmethod
     async def _read_body(receive: Receive, limit: int) -> tuple[bytes, bool, bool]:
@@ -184,60 +279,9 @@ class RequestGuardMiddleware:
         token = existing or secrets.token_urlsafe(32)
         await self.app(scope, receive, self._injecting_send(send, token, not existing))
 
-    def _injecting_send(self, send: Send, token: str, set_cookie: bool):
-        state: dict[str, object] = {"passthrough": False, "start": None, "body": bytearray()}
-
-        async def wrapper(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
-                content_type = _header_bytes(headers, b"content-type")
-                encoding = _header_bytes(headers, b"content-encoding")
-                # Inject at any status: sqladmin renders validation failures (including a
-                # wrong password) as 400/422 HTML forms.
-                if not content_type.startswith(b"text/html") or encoding:
-                    state["passthrough"] = True
-                    await send(message)
-                    return
-                state["start"] = message
-                return
-            if message["type"] != "http.response.body":
-                await send(message)
-                return
-            if state["passthrough"]:
-                await send(message)
-                return
-            body = state["body"]
-            assert isinstance(body, bytearray)
-            body.extend(message.get("body", b""))
-            if message.get("more_body", False):
-                return
-            start = state["start"]
-            if not isinstance(start, dict):
-                await send(message)
-                return
-            document = _inject_admin_token(body.decode("utf-8", "replace"), token)
-            data = document.encode("utf-8")
-            headers = [
-                (key, value)
-                for key, value in start.get("headers", [])
-                if key.lower() not in {b"content-length", b"transfer-encoding"}
-            ]
-            headers.append((b"content-length", str(len(data)).encode("latin-1")))
-            if set_cookie:
-                cookie = f"{self.cookie_name}={token}; Path=/; HttpOnly; SameSite=Lax"
-                if self.secure:
-                    cookie += "; Secure"
-                headers.append((b"set-cookie", cookie.encode("latin-1")))
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": start.get("status", 200),
-                    "headers": headers,
-                }
-            )
-            await send({"type": "http.response.body", "body": data, "more_body": False})
-
-        return wrapper
+    def _injecting_send(self, send: Send, token: str, set_cookie: bool) -> _AdminInjector:
+        """Return a send-wrapper that injects the token into admin HTML responses."""
+        return _AdminInjector(send, token, set_cookie, self.cookie_name, self.secure)
 
 
 def _header_bytes(headers: list[tuple[bytes, bytes]], name: bytes) -> bytes:
