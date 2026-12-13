@@ -178,7 +178,7 @@ def test_cached_svg_is_rejected_and_invalidated(tmp_path: Path) -> None:
     cache_dir = tmp_path / "cache"
     transport = make_image_transport(content=b"<svg/>", content_type="image/svg+xml")
     with ImageProxy(make_settings(), cache_dir=cache_dir, transport=transport) as proxy:
-        key = proxy._cache_key("https://cdn.example.com/photo.svg", None)
+        key = proxy._cache_key("https://cdn.example.com/photo.svg")
         cache_dir.mkdir(parents=True, exist_ok=True)
         (cache_dir / f"{key}.bin").write_bytes(b"<svg/>")
         (cache_dir / f"{key}.json").write_text(
@@ -315,7 +315,7 @@ def test_metadata_is_cached_in_memory(tmp_path: Path) -> None:
         make_settings(), cache_dir=cache_dir, transport=make_image_transport(calls)
     ) as proxy:
         proxy.fetch(url)
-        (cache_dir / f"{proxy._cache_key(url, None)}.json").unlink()
+        (cache_dir / f"{proxy._cache_key(url)}.json").unlink()
         content, media_type = proxy.fetch(url)
 
     assert content == PAYLOAD
@@ -375,3 +375,72 @@ def test_rejects_a_non_default_https_port(tmp_path: Path) -> None:
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageURLRejected):
             proxy.fetch("https://cdn.example.com:8443/photo.jpg")
+
+
+def test_width_does_not_fragment_the_cache_without_a_dimension_param(tmp_path: Path) -> None:
+    calls: list[httpx2.Request] = []
+    url = "https://cdn.example.com/photo.png"
+    with ImageProxy(
+        make_settings(), cache_dir=tmp_path / "cache", transport=make_image_transport(calls)
+    ) as proxy:
+        proxy.fetch(url, width=100)
+        proxy.fetch(url, width=300)
+
+    assert len(calls) == 1
+    assert len(list((tmp_path / "cache").glob("*.bin"))) == 1
+
+
+def test_eviction_skips_tmp_and_miss_and_removes_pairs(tmp_path: Path) -> None:
+    import time
+
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    stale_bin = cache_dir / "stale.bin"
+    stale_json = cache_dir / "stale.json"
+    stale_bin.write_bytes(b"x" * 700_000)
+    stale_json.write_text("{}", encoding="utf-8")
+    old = time.time() - 3600
+    os.utime(stale_bin, (old, old))
+    os.utime(stale_json, (old, old))
+    temp = cache_dir / ".inflight.tmp"
+    temp.write_bytes(b"z")
+    miss = cache_dir / "gone.miss"
+    miss.write_text("{}", encoding="utf-8")
+
+    proxy = ImageProxy(make_settings(), cache_dir=cache_dir, transport=make_image_transport())
+    proxy._cache_cap = 200_000
+    proxy._cache_bytes = proxy._cache_cap + 1
+    proxy._evict()
+
+    assert not stale_bin.exists()
+    assert not stale_json.exists()
+    assert temp.exists()
+    assert miss.exists()
+
+
+def test_miss_marker_counts_towards_the_cache_size(tmp_path: Path) -> None:
+    proxy = ImageProxy(
+        make_settings(), cache_dir=tmp_path / "cache", transport=make_image_transport()
+    )
+    before = proxy._cache_bytes
+
+    proxy._write_miss(proxy._cache_key("https://cdn.example.com/missing.png"))
+
+    assert proxy._cache_bytes > before
+
+
+def test_content_length_above_the_cap_is_rejected_before_reading(tmp_path: Path) -> None:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            headers={"Content-Type": "image/png", "Content-Length": "999999"},
+            content=b"x",
+        )
+
+    with ImageProxy(
+        make_settings(images_max_bytes=1024),
+        cache_dir=tmp_path / "cache",
+        transport=httpx2.MockTransport(handler),
+    ) as proxy:
+        with pytest.raises(ImageUnavailable):
+            proxy.fetch("https://cdn.example.com/big.png")

@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -157,7 +158,9 @@ class ImageProxy:
             self._record("rejected", "url rejected")
             raise
         effective_url = self._rewrite(url, width)
-        key = self._cache_key(effective_url, width)
+        # The rewrite already carries the width; adding it again would let w=1..4096
+        # create thousands of identical entries for URLs without a dimension parameter.
+        key = self._cache_key(effective_url)
 
         cached = self._read_cache(key)
         if cached is not None:
@@ -252,6 +255,8 @@ class ImageProxy:
         headers = {
             "User-Agent": self._user_agent,
             "Referer": referer,
+            # Do not let a gzip/deflate body expand past the byte budget.
+            "Accept-Encoding": "identity",
         }
         max_bytes = int(getattr(self.settings, "images_max_bytes", DEFAULT_MAX_BYTES))
         try:
@@ -259,6 +264,11 @@ class ImageProxy:
                 if response.status_code != 200:
                     logger.warning("image request for %s returned HTTP %s", host, response.status_code)
                     raise ImageUnavailable(f"HTTP {response.status_code} for {url}")
+
+                declared = response.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > max_bytes:
+                    logger.warning("image request for %s declared %s bytes", host, declared)
+                    raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
 
                 media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 if not media_type.startswith("image/"):
@@ -279,9 +289,8 @@ class ImageProxy:
             raise ImageUnavailable(f"failed to fetch image {url}") from exc
         return data, media_type
 
-    def _cache_key(self, url: str, width: int | None) -> str:
-        token = f"{url}|{'' if width is None else width}"
-        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+    def _cache_key(self, url: str) -> str:
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
     def _cached_media_type(self, key: str) -> str | None:
         with self._meta_lock:
@@ -367,7 +376,9 @@ class ImageProxy:
 
     def _write_miss(self, key: str) -> None:
         payload = {"created_at": datetime.now(UTC).isoformat()}
-        self._atomic_write(self._miss_path(key), json.dumps(payload).encode("utf-8"))
+        data = json.dumps(payload).encode("utf-8")
+        self._atomic_write(self._miss_path(key), data)
+        self._note_write(len(data))
 
     def _note_write(self, size: int) -> None:
         """Account a new entry and only scan the cache when the cap may be exceeded."""
@@ -393,39 +404,49 @@ class ImageProxy:
         return total
 
     def _evict(self) -> None:
-        """Drop oldest files until the cache shrinks back under 90% of its cap."""
+        """Drop oldest cache pairs until the directory shrinks under 90% of its cap."""
         with self._cache_lock:
             if self._cache_bytes <= self._cache_cap:
                 return
-            entries: list[tuple[float, int, Path]] = []
+            pairs: dict[str, list[Path]] = {}
             total = 0
             try:
                 for entry in self.cache_dir.iterdir():
-                    if not entry.is_file():
+                    # ``.tmp`` files are being written; ``.miss`` markers have no sidecar.
+                    if not entry.is_file() or entry.suffix not in {".bin", ".json"}:
                         continue
+                    pairs.setdefault(entry.stem, []).append(entry)
                     try:
-                        stat = entry.stat()
+                        total += entry.stat().st_size
                     except OSError:
                         continue
-                    entries.append((stat.st_mtime, stat.st_size, entry))
-                    total += stat.st_size
             except OSError:
                 return
 
+            cutoff = time.time() - 60
+            entries = []
+            for paths in pairs.values():
+                try:
+                    newest = max(path.stat().st_mtime for path in paths)
+                except (OSError, ValueError):
+                    continue
+                if newest < cutoff:
+                    entries.append((newest, paths))
             target = int(self._cache_cap * CACHE_TARGET_RATIO)
             removed = 0
-            for _mtime, size, entry in sorted(entries, key=lambda item: item[0]):
+            for _mtime, paths in sorted(entries, key=lambda item: item[0]):
                 if total <= target:
                     break
-                try:
-                    entry.unlink()
-                except OSError:
-                    continue
-                self._forget_media_type(entry.stem)
-                total -= size
+                for path in paths:
+                    try:
+                        total -= path.stat().st_size
+                    except OSError:
+                        pass
+                    self._unlink(path)
+                self._forget_media_type(paths[0].stem)
                 removed += 1
-            self._cache_bytes = total
-            logger.debug("image cache evicted %s files (%s bytes left)", removed, total)
+            self._cache_bytes = max(0, total)
+            logger.debug("image cache evicted %s entries (%s bytes left)", removed, total)
 
     @staticmethod
     def _atomic_write(path: Path, data: bytes) -> None:
