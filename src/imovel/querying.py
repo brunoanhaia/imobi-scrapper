@@ -177,6 +177,7 @@ def _apply_filters(statement, filters: Filters):
             Listing.price.is_not(None),
             area.is_not(None),
             Listing.photo_large.is_not(None),
+            Listing.bedrooms.is_not(None),
         )
     if filters.has_drop:
         latest = (

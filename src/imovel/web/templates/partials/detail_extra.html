@@ -41,28 +41,52 @@
             {% if other.price_per_sqm %}<span>{{ other.price_per_sqm|brl }}/m²</span>{% endif %}
             {% if other.area_usable %}<span>{{ other.area_usable|dash }} m²</span>{% endif %}
             {% if other_external != '#' %}<a href="{{ other_external }}" target="_blank" rel="noopener">abrir ↗</a>{% endif %}
-            <form method="post" action="/grupo/{{ listing.id }}/mesclar" class="inline-form">
-              <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-              <input type="hidden" name="target_id" value="{{ other.id }}">
-              <button class="link" type="submit">mesclar</button>
-            </form>
           </li>
         {% endfor %}
       </ul>
-      <div class="filter-actions">
+    </section>
+  {% endif %}
+
+  <section class="block">
+    <h2>Corrigir agrupamento</h2>
+    <div class="filter-actions">
+      {% if group %}
         <form method="post" action="/grupo/{{ listing.id }}/separar" class="inline-form">
           <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
           <button class="link" type="submit">separar este anúncio</button>
         </form>
-        {% if listing.group_key_override %}
-          <form method="post" action="/grupo/{{ listing.id }}/redefinir" class="inline-form">
-            <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-            <button class="link" type="submit">desfazer correção</button>
-          </form>
-        {% endif %}
-      </div>
-    </section>
-  {% endif %}
+      {% endif %}
+      {% if listing.group_key_override %}
+        <form method="post" action="/grupo/{{ listing.id }}/redefinir" class="inline-form">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+          <button class="link" type="submit">desfazer correção</button>
+        </form>
+      {% endif %}
+    </div>
+    <form method="get" action="/imovel/{{ listing.id }}/extra"
+          hx-get="/imovel/{{ listing.id }}/extra" hx-target="#detail-extra" hx-swap="outerHTML">
+      <label>Buscar anúncio para mesclar
+        <input name="mesclar_busca" value="{{ merge_search }}" placeholder="Título ou endereço" maxlength="120" required>
+      </label>
+      <button class="btn ghost" type="submit">Buscar</button>
+    </form>
+    {% if merge_targets %}
+      <form method="post" action="/grupo/{{ listing.id }}/mesclar">
+        <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+        <label>Anúncio para mesclar
+          <select name="target_id" required>
+            <option value="">Selecione um anúncio</option>
+            {% for other in merge_targets %}
+              <option value="{{ other.id }}">#{{ other.id }} — {{ other.title }} · {{ other.source_id }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="btn ghost" type="submit">Mesclar</button>
+      </form>
+    {% elif merge_search %}
+      <p>Nenhum outro anúncio encontrado.</p>
+    {% endif %}
+  </section>
 
   {% if history|length > 1 %}
     <section class="block">

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from ..db import session_scope
 from ..models import Listing
@@ -34,6 +35,27 @@ def group_members(session, listing: Listing) -> list[Listing]:
     )
 
 
+def merge_targets(session, listing_id: int, search: str) -> list[Listing]:
+    """Find active listings by title or address, including listings in other groups."""
+    if not search:
+        return []
+    return list(
+        session.scalars(
+            select(Listing)
+            .where(
+                Listing.id != listing_id,
+                Listing.is_active.is_(True),
+                or_(
+                    Listing.title.icontains(search, autoescape=True),
+                    Listing.address.icontains(search, autoescape=True),
+                ),
+            )
+            .order_by(Listing.id.desc())
+            .limit(20)
+        )
+    )
+
+
 @router.post("/grupo/{listing_id}/separar", responses=NOT_FOUND)
 def split_listing(
     listing_id: int, request: Request, _csrf: Annotated[None, Depends(require_csrf)]
@@ -45,7 +67,7 @@ def split_listing(
         listing = session.get(Listing, listing_id)
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
-        listing.group_key_override = f"manual:{listing.id}"
+        listing.group_key_override = f"manual:{uuid4().hex}"
         listing.group_key_override_reason = "separado manualmente"
     return RedirectResponse(f"/imovel/{listing_id}", status_code=303)
 

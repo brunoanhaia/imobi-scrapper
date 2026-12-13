@@ -60,7 +60,7 @@
 
     <div class="filter-actions">
       <button type="submit" class="btn yes">Aplicar</button>
-      <a class="btn ghost" href="{{ request.url.path }}">Limpar</a>
+      <a class="btn ghost" href="{{ request.url.path }}{% if mode == 'novos' %}?limpar=1{% endif %}">Limpar</a>
     </div>
   </details>
 </form>

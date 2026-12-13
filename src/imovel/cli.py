@@ -19,6 +19,7 @@ from .digest import run as run_digest
 from .health import source_health
 from .imaging import ImageError, ImageProxy
 from .models import Listing, Run, Source, Triage
+from .normalize import absolute_image_url
 from .pipeline import run_all
 from .probe import probe as run_probe
 from .seed import seed as run_seed
@@ -254,8 +255,13 @@ def check_images(
     _setup_logging()
     settings = get_settings()
     with session_scope(settings) as session:
+        hosts = {
+            source.id: str(source.config.get("host") or "")
+            for source in session.scalars(select(Source))
+            if isinstance(source.config, dict)
+        }
         photos = [
-            photo
+            (listing.source_id, photo)
             for listing in session.scalars(
                 select(Listing).where(Listing.is_active.is_(True)).limit(limit)
             )
@@ -263,9 +269,12 @@ def check_images(
         ]
     ok = failed = 0
     with ImageProxy(settings, cache_dir=Path(settings.images_cache_dir)) as proxy:
-        for photo in photos:
+        for source_id, photo in photos:
             try:
-                proxy.fetch(photo, width=640)
+                url = absolute_image_url(hosts.get(source_id), photo)
+                if url is None:
+                    raise ImageError("invalid stored photo URL")
+                proxy.fetch(url, width=640)
                 ok += 1
             except ImageError as exc:
                 failed += 1

@@ -84,12 +84,15 @@ def test_telegram(
     """Send a one-off message so the operator can validate the bot."""
     ensure_auth(request)
     settings = settings_of(request)
+    error = None
     with session_scope(settings) as session:
         try:
             telegram.test(session, settings)
         except telegram.TelegramError as exc:
-            telegram.mark_test_failure(session, str(exc))
-            return _render(request, error=str(exc))
+            error = str(exc)
+            telegram.mark_test_failure(session, error)
+    if error is not None:
+        return _render(request, error=error)
     return _render(request, message="Teste enviado.")
 
 

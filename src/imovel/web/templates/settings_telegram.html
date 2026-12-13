@@ -50,8 +50,8 @@
 
   <label>Horário do digest
     <select name="hour">
-      {% for h in range(6, 23) %}
-        <option value="{{ h }}" {% if (row.digest_hour or 8) == h %}selected{% endif %}>{{ '%02d:00'|format(h) }}</option>
+      {% for h in range(24) %}
+        <option value="{{ h }}" {% if current.hour == h %}selected{% endif %}>{{ '%02d:00'|format(h) }}</option>
       {% endfor %}
     </select>
   </label>

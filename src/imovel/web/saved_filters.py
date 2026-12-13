@@ -17,10 +17,12 @@ HOME = "/novos"
 
 
 def list_saved(session) -> list[SavedFilter]:
+    """Return saved filters sorted by name, or an empty list if none exist."""
     return list(session.scalars(select(SavedFilter).order_by(SavedFilter.name)))
 
 
 def default_query(session) -> str | None:
+    """Return the default filter query, or None if no default exists."""
     row = session.scalar(select(SavedFilter).where(SavedFilter.is_default.is_(True)).limit(1))
     return row.query if row else None
 

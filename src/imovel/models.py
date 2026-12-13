@@ -305,6 +305,7 @@ class DigestRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
+    # Coverage cutoff for the next digest; older rows stored delivery time.
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     channel: Mapped[str] = mapped_column(String(20), default="telegram")
     status: Mapped[str] = mapped_column(String(20), default="pending")

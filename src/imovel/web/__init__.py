@@ -37,6 +37,7 @@ from ..querying import _apply_filters, _unseen, effective_group_key
 from ..sessions import EPOCH_FILENAME, SessionEpoch
 from .backup_routes import router as backup_router
 from .common import BASE_DIR, ensure_auth, require_csrf, settings_of, templates
+from .groups import merge_targets
 from .groups import router as groups_router
 from .notes import router as notes_router
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
@@ -231,6 +232,8 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
 
 @router.get("/novos", response_class=HTMLResponse)
 def novos(request: Request) -> Response:
+    ensure_auth(request)
+    # An explicit query (including ?limpar=1) suppresses the saved default.
     if not request.query_params:
         settings = _settings(request)
         with session_scope(settings) as session:
@@ -447,7 +450,7 @@ def undo(
 
         card = card_payload(
             listing,
-            None,
+            row,
             1,
             insight=insights_for_listing(session, listing, settings),
             median=market_for_listing(session, listing, settings),
@@ -570,7 +573,7 @@ def bulk_undo(
     next_url: str = Form("", alias="next"),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
-    """Undo a bulk decision only where the batch event is still the latest one."""
+    """Undo a bulk decision only where no later classification event exists."""
     ensure_auth(request)
     settings = _settings(request)
     reverted = 0
@@ -585,7 +588,10 @@ def bulk_undo(
         for event in events:
             latest = session.scalar(
                 select(TriageEvent)
-                .where(TriageEvent.listing_id == event.listing_id)
+                .where(
+                    TriageEvent.listing_id == event.listing_id,
+                    TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}),
+                )
                 .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
                 .limit(1)
             )
@@ -777,6 +783,7 @@ def detail_extra(listing_id: int, request: Request) -> Response:
             )
         )
 
+        merge_search = request.query_params.get("mesclar_busca", "").strip()[:120]
         context = {
             "request": request,
             "listing": listing,
@@ -784,6 +791,8 @@ def detail_extra(listing_id: int, request: Request) -> Response:
             "triage": triage_row,
             "photos": photos,
             "group": group,
+            "merge_search": merge_search,
+            "merge_targets": merge_targets(session, listing_id, merge_search),
             "history": history,
             "description": (detail_row.description if detail_row else None)
             or listing.description

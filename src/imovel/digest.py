@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -18,17 +18,20 @@ from .insights import price_drops
 from .models import DigestRun, Listing, PriceHistory, Triage, utcnow
 from .notifications import telegram
 
+# Stable across processes; namespace this lock to Telegram digests.
+_DIGEST_LOCK_KEY = 0x494D4F56454C
 
-def _base_url(settings: Settings) -> str:
+
+def _listing_link(listing: Listing, settings: Settings) -> str:
     host = next((part.strip() for part in settings.allowed_hosts.split(",") if part.strip()), "")
-    return f"https://{host}" if host else ""
+    base = f"https://{host}" if host else "http://localhost:8000"
+    return f"{base}/imovel/{listing.id}"
 
 
 def _line(listing: Listing, settings: Settings) -> str:
     price = f"R$ {Decimal(listing.price):,.0f}".replace(",", ".") if listing.price else "sem preço"
     where = listing.neighborhood or "Rio Claro"
-    base = _base_url(settings)
-    link = f"{base}/imovel/{listing.id}" if base else f"/imovel/{listing.id}"
+    link = _listing_link(listing, settings)
     return f"- {price} · {where} · {listing.property_type or 'imóvel'} · {link}"
 
 
@@ -95,13 +98,12 @@ def _format(content: DigestContent, settings: Settings) -> str:
         lines.extend(["", f"Quedas de preço: {len(content.dropped)}"])
         for listing in content.dropped:
             previous, current = content.drops[listing.id]
-            lines.append(
-                f"- R$ {Decimal(previous):,.0f} → R$ {Decimal(current):,.0f} · "
-                f"{listing.neighborhood or 'Rio Claro'} · /imovel/{listing.id}".replace(",", ".")
-            )
+            prices = f"R$ {Decimal(previous):,.0f} → R$ {Decimal(current):,.0f}".replace(",", ".")
+            where = listing.neighborhood or "Rio Claro"
+            lines.append(f"- {prices} · {where} · {_listing_link(listing, settings)}")
     if content.dead:
         lines.extend(["", f"Interessados fora do ar: {len(content.dead)}"])
-        lines.extend(f"- /imovel/{listing.id}" for listing in content.dead)
+        lines.extend(f"- {_listing_link(listing, settings)}" for listing in content.dead)
     if content.health:
         lines.extend(["", "Fontes com problema:"])
         lines.extend(f"- {row['name']}: {row['verdict']}" for row in content.health)
@@ -166,7 +168,7 @@ def _skip_reason(
 
 
 def _send(
-    row: DigestRun, current, text: str, transport
+    row: DigestRun, current, text: str, transport, coverage_at: datetime
 ) -> dict[str, object]:
     try:
         telegram.send_message(current.token, current.chat_id, text, transport)
@@ -175,7 +177,7 @@ def _send(
         row.error = str(exc)
         return {"status": "failed", "error": str(exc)}
     row.status = "sent"
-    row.sent_at = utcnow()
+    row.sent_at = coverage_at
     return {"status": "sent", "text": text}
 
 
@@ -184,6 +186,8 @@ def run(
 ) -> dict[str, object]:
     """Build and optionally send the digest; records a ``digest_run`` row."""
     with session_scope(settings) as session:
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(select(func.pg_advisory_xact_lock(_DIGEST_LOCK_KEY)))
         current = telegram.effective(session, settings)
         now = datetime.now(ZoneInfo(settings.digest_timezone))
         reason = _skip_reason(current, dry_run, force, now)
@@ -192,11 +196,13 @@ def run(
                 session.add(DigestRun(channel="telegram", status="disabled", created_at=utcnow()))
             return reason
         last = _last_sent(session)
-        if _sent_today(last, now, force):
+        if not dry_run and _sent_today(last, now, force):
             return {"status": "skipped", "reason": "já enviado hoje"}
-        since = last.sent_at if last and last.sent_at else utcnow() - timedelta(hours=24)
+        # Include writes that arrive during this build or delivery in the next run.
+        coverage_at = utcnow()
+        since = last.sent_at if last and last.sent_at else coverage_at - timedelta(hours=24)
         text, payload_hash = build(session, settings, since)
-        if _duplicate(session, payload_hash):
+        if not dry_run and _duplicate(session, payload_hash):
             return {"status": "skipped", "reason": "payload já enviado"}
         row = DigestRun(
             channel="telegram",
@@ -208,4 +214,4 @@ def run(
         session.flush()
         if dry_run:
             return {"status": "dry-run", "text": text}
-        return _send(row, current, text, transport)
+        return _send(row, current, text, transport, coverage_at)

@@ -830,6 +830,18 @@ h1 {
 
 /* Product insights and operator screens */
 
+.card-badges {
+  position: absolute;
+  inset: 8px 8px auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.card-badges .badge {
+  position: static;
+}
+
 .badge.new {
   background: var(--yes);
   color: var(--card);

@@ -25,7 +25,7 @@ def _verdict(
         return "off"
     if run is None:
         return "missing"
-    if run.status in {RunStatus.failed.value, RunStatus.suspect.value}:
+    if run.finished_at is None or run.status in {RunStatus.failed.value, RunStatus.suspect.value}:
         return "degraded"
     if age_hours is not None and age_hours > stale_hours:
         return "stale"

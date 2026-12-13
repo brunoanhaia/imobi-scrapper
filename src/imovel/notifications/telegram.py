@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -15,7 +16,7 @@ from ..models import NotificationSettings, utcnow
 
 TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,}$")
 CHAT_RE = re.compile(r"^(-?\d+|@\w{4,})$")
-MAX_TEXT = 3900
+MAX_TEXT = 4096
 TELEGRAM_API = "https://api.telegram.org"
 
 
@@ -149,37 +150,52 @@ def remove_token(session: Session) -> None:
     session.flush()
 
 
+def _chunks(text: str) -> Iterator[str]:
+    # Keep complete digest lines together whenever they fit in a message.
+    while len(text) > MAX_TEXT:
+        end = text.rfind("\n", 0, MAX_TEXT) + 1 or MAX_TEXT
+        yield text[:end]
+        text = text[end:]
+    yield text
+
+
+def _check_response(response: httpx2.Response) -> None:
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    if response.status_code == 200 and body.get("ok") is True:
+        return
+    description = str(body.get("description") or "")[:160]
+    raise TelegramError(f"Telegram recusou o envio (HTTP {response.status_code}): {description}")
+
+
 def send_message(
     token: str,
     chat_id: str,
     text: str,
     transport: httpx2.BaseTransport | None = None,
 ) -> None:
-    """Send one message, raising ``TelegramError`` with a safe description."""
+    """Send every chunk in order or raise a safe delivery error."""
     if not token or not chat_id:
         raise TelegramError("Token ou chat ID não configurado.")
-    payload = {"chat_id": chat_id, "text": text[:MAX_TEXT], "disable_web_page_preview": True}
     try:
         with httpx2.Client(timeout=15.0, transport=transport) as client:
-            response = client.post(
-                f"{TELEGRAM_API}/bot{token}/sendMessage",
-                json=payload,
-            )
+            for chunk in _chunks(text):
+                payload = {"chat_id": chat_id, "text": chunk, "disable_web_page_preview": True}
+                response = client.post(f"{TELEGRAM_API}/bot{token}/sendMessage", json=payload)
+                _check_response(response)
     except httpx2.HTTPError as exc:
         raise TelegramError(f"Falha de rede ao falar com o Telegram: {type(exc).__name__}") from exc
-    if response.status_code == 200 and response.json().get("ok"):
-        return
-    description = ""
-    try:
-        description = str(response.json().get("description") or "")
-    except ValueError:
-        pass
-    raise TelegramError(f"Telegram recusou o envio (HTTP {response.status_code}): {description[:160]}")
 
 
 def test(session: Session, settings: Settings, transport: httpx2.BaseTransport | None = None) -> None:
     row = get_row(session)
     current = effective(session, settings)
+    if current.env_disabled:
+        raise TelegramError("Envio ao Telegram desativado no ambiente.")
     if not current.token or not current.chat_id:
         raise TelegramError("Configure token e chat ID antes de testar.")
     send_message(current.token, current.chat_id, "Teste do imovel-scrapper: bot configurado.", transport)

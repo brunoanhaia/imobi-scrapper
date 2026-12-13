@@ -151,7 +151,11 @@ class ImageProxy:
 
     def fetch(self, url: str, width: int | None = None) -> tuple[bytes, str]:
         """Return ``(content, media_type)`` for ``url``, using the disk cache when possible."""
-        self._validate_url(url)
+        try:
+            self._validate_url(url)
+        except ImageURLRejected:
+            self._record("rejected", "url rejected")
+            raise
         effective_url = self._rewrite(url, width)
         key = self._cache_key(effective_url, width)
 
@@ -202,7 +206,10 @@ class ImageProxy:
 
     def _validate_url(self, url: str) -> str:
         """Validate scheme, userinfo and host; return the normalised host."""
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+        except ValueError as error:
+            raise ImageURLRejected("invalid image URL") from error
         if parts.scheme.lower() != "https":
             raise ImageURLRejected(f"only https image URLs are allowed: {url!r}")
         if parts.username is not None or parts.password is not None:
