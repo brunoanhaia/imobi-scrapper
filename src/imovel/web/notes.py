@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 
@@ -19,7 +21,7 @@ def save_note(
     request: Request,
     notes: str = Form(""),
     next_url: str = Form("", alias="next"),
-    _csrf: None = Depends(require_csrf),
+    _csrf: Annotated[None, Depends(require_csrf)] = None,
 ) -> RedirectResponse:
     """Persist the user's note for one listing without touching the scraper fields."""
     ensure_auth(request)

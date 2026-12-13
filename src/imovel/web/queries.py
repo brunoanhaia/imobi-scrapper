@@ -112,7 +112,6 @@ def fetch_cards(
             listing,
             triage,
             counts.get(_effective_key(listing), 1),
-            settings=settings,
             insight=insight_map.get(listing.id),
             median=median_map.get(listing.neighborhood or ""),
         )
@@ -160,7 +159,6 @@ def _unique_cards(
                 listing,
                 triage,
                 1,
-                settings=settings,
                 insight=insight_map.get(listing.id),
                 median=median_map.get(listing.neighborhood or ""),
             )
@@ -224,7 +222,6 @@ def card_payload(
     listing: Listing,
     triage: Triage | None,
     sources_count: int | None,
-    settings: Settings | None = None,
     insight: CardInsights | None = None,
     median: Decimal | None = None,
 ) -> dict:

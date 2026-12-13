@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
@@ -12,6 +14,8 @@ from ..querying import effective_group_key
 from .common import ensure_auth, require_csrf, settings_of
 
 router = APIRouter()
+LISTING_NOT_FOUND = "imóvel não encontrado"
+NOT_FOUND = {404: {"description": LISTING_NOT_FOUND}}
 
 
 def group_members(session, listing: Listing) -> list[Listing]:
@@ -30,9 +34,9 @@ def group_members(session, listing: Listing) -> list[Listing]:
     )
 
 
-@router.post("/grupo/{listing_id}/separar")
+@router.post("/grupo/{listing_id}/separar", responses=NOT_FOUND)
 def split_listing(
-    listing_id: int, request: Request, _csrf: None = Depends(require_csrf)
+    listing_id: int, request: Request, _csrf: Annotated[None, Depends(require_csrf)]
 ) -> RedirectResponse:
     """Give one listing its own manual group key."""
     ensure_auth(request)
@@ -40,18 +44,18 @@ def split_listing(
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
         if listing is None:
-            raise HTTPException(status_code=404, detail="imóvel não encontrado")
+            raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         listing.group_key_override = f"manual:{listing.id}"
         listing.group_key_override_reason = "separado manualmente"
     return RedirectResponse(f"/imovel/{listing_id}", status_code=303)
 
 
-@router.post("/grupo/{listing_id}/mesclar")
+@router.post("/grupo/{listing_id}/mesclar", responses=NOT_FOUND)
 def merge_listing(
     listing_id: int,
     request: Request,
     target_id: int = Form(...),
-    _csrf: None = Depends(require_csrf),
+    _csrf: Annotated[None, Depends(require_csrf)] = None,
 ) -> RedirectResponse:
     """Put two listings in the same manual group."""
     ensure_auth(request)
@@ -60,7 +64,7 @@ def merge_listing(
         listing = session.get(Listing, listing_id)
         target = session.get(Listing, target_id)
         if listing is None or target is None:
-            raise HTTPException(status_code=404, detail="imóvel não encontrado")
+            raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         key = target.group_key_override or target.group_key or f"manual:{target.id}"
         listing.group_key_override = key
         target.group_key_override = key
@@ -69,9 +73,9 @@ def merge_listing(
     return RedirectResponse(f"/imovel/{listing_id}", status_code=303)
 
 
-@router.post("/grupo/{listing_id}/redefinir")
+@router.post("/grupo/{listing_id}/redefinir", responses=NOT_FOUND)
 def reset_group(
-    listing_id: int, request: Request, _csrf: None = Depends(require_csrf)
+    listing_id: int, request: Request, _csrf: Annotated[None, Depends(require_csrf)]
 ) -> RedirectResponse:
     """Drop the manual correction and go back to the heuristic group key."""
     ensure_auth(request)
@@ -79,7 +83,7 @@ def reset_group(
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
         if listing is None:
-            raise HTTPException(status_code=404, detail="imóvel não encontrado")
+            raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
         listing.group_key_override = None
         listing.group_key_override_reason = None
     return RedirectResponse(f"/imovel/{listing_id}", status_code=303)

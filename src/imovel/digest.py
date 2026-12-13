@@ -31,10 +31,8 @@ def _line(listing: Listing, settings: Settings) -> str:
     return f"- {price} · {where} · {listing.property_type or 'imóvel'} · {link}"
 
 
-def build(session: Session, settings: Settings, since=None) -> tuple[str, str]:
-    """Return ``(text, payload_hash)`` for the digest."""
-    since = since or (utcnow() - timedelta(hours=24))
-    new_listings = list(
+def _new_listings(session: Session, since: datetime) -> list[Listing]:
+    return list(
         session.scalars(
             select(Listing)
             .where(Listing.is_active.is_(True), Listing.first_seen_at >= since)
@@ -42,6 +40,11 @@ def build(session: Session, settings: Settings, since=None) -> tuple[str, str]:
             .limit(15)
         )
     )
+
+
+def _dropped(
+    session: Session, since: datetime
+) -> tuple[list[Listing], dict[int, tuple[Decimal, Decimal]]]:
     changed_ids = list(
         session.scalars(
             select(PriceHistory.listing_id)
@@ -50,26 +53,36 @@ def build(session: Session, settings: Settings, since=None) -> tuple[str, str]:
         )
     )
     drops = price_drops(session, changed_ids)
-    dropped = []
-    if drops:
-        dropped = list(
-            session.scalars(
-                select(Listing).where(Listing.id.in_(list(drops)[:15])).order_by(Listing.price.asc())
-            )
+    if not drops:
+        return [], {}
+    listings = list(
+        session.scalars(
+            select(Listing).where(Listing.id.in_(list(drops)[:15])).order_by(Listing.price.asc())
         )
-    interested_dead = list(
+    )
+    return listings, drops
+
+
+def _dead_interested(session: Session) -> list[Listing]:
+    return list(
         session.scalars(
             select(Listing)
             .join(Triage, Triage.listing_id == Listing.id)
-            .where(
-                Triage.interested == "yes",
-                Listing.is_active.is_(False),
-            )
+            .where(Triage.interested == "yes", Listing.is_active.is_(False))
             .limit(10)
         )
     )
-    health = degraded_sources(source_health(session, settings))
 
+
+def _format(
+    since: datetime,
+    new_listings: list[Listing],
+    dropped: list[Listing],
+    drops: dict[int, tuple[Decimal, Decimal]],
+    dead: list[Listing],
+    health: list[dict],
+    settings: Settings,
+) -> str:
     lines = [f"Imóveis Rio Claro — resumo de {since:%d/%m %H:%M}", ""]
     lines.append(f"Novos imóveis: {len(new_listings)}")
     lines.extend(_line(listing, settings) for listing in new_listings)
@@ -81,16 +94,59 @@ def build(session: Session, settings: Settings, since=None) -> tuple[str, str]:
                 f"- R$ {Decimal(previous):,.0f} → R$ {Decimal(current):,.0f} · "
                 f"{listing.neighborhood or 'Rio Claro'} · /imovel/{listing.id}".replace(",", ".")
             )
-    if interested_dead:
-        lines.extend(["", f"Interessados fora do ar: {len(interested_dead)}"])
-        lines.extend(f"- /imovel/{listing.id}" for listing in interested_dead)
+    if dead:
+        lines.extend(["", f"Interessados fora do ar: {len(dead)}"])
+        lines.extend(f"- /imovel/{listing.id}" for listing in dead)
     if health:
         lines.extend(["", "Fontes com problema:"])
         lines.extend(f"- {row['name']}: {row['verdict']}" for row in health)
     if len(lines) <= 3:
         lines.append("Nenhuma novidade no período.")
-    text = "\n".join(lines)
+    return "\n".join(lines)
+
+
+def build(session: Session, settings: Settings, since=None) -> tuple[str, str]:
+    """Return ``(text, payload_hash)`` for the digest."""
+    since = since or (utcnow() - timedelta(hours=24))
+    new_listings = _new_listings(session, since)
+    dropped, drops = _dropped(session, since)
+    dead = _dead_interested(session)
+    health = degraded_sources(source_health(session, settings))
+    text = _format(since, new_listings, dropped, drops, dead, health, settings)
     return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _last_sent(session: Session) -> DigestRun | None:
+    return session.scalar(
+        select(DigestRun)
+        .where(DigestRun.channel == "telegram", DigestRun.status == "sent")
+        .order_by(DigestRun.id.desc())
+        .limit(1)
+    )
+
+
+def _sent_today(last: DigestRun | None, now: datetime, force: bool) -> bool:
+    if force or last is None or last.sent_at is None:
+        return False
+    sent_at = last.sent_at
+    if sent_at.tzinfo is None:
+        sent_at = sent_at.replace(tzinfo=UTC)
+    return sent_at.astimezone(now.tzinfo).date() == now.date()
+
+
+def _duplicate(session: Session, payload_hash: str) -> bool:
+    return (
+        session.scalar(
+            select(DigestRun)
+            .where(
+                DigestRun.channel == "telegram",
+                DigestRun.status == "sent",
+                DigestRun.payload_hash == payload_hash,
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 def run(
@@ -100,36 +156,17 @@ def run(
     with session_scope(settings) as session:
         current = telegram.effective(session, settings)
         if not current.enabled or not current.ready:
-            row = DigestRun(channel="telegram", status="disabled", created_at=utcnow())
-            session.add(row)
+            session.add(DigestRun(channel="telegram", status="disabled", created_at=utcnow()))
             return {"status": "disabled", "reason": "bot desativado ou incompleto"}
         now = datetime.now(ZoneInfo(settings.digest_timezone))
         if not dry_run and not force and now.hour != current.hour:
             return {"status": "scheduled", "reason": f"aguardando {current.hour:02d}:00"}
-        last = session.scalar(
-            select(DigestRun)
-            .where(DigestRun.channel == "telegram", DigestRun.status == "sent")
-            .order_by(DigestRun.id.desc())
-            .limit(1)
-        )
-        if last and last.sent_at:
-            sent_at = last.sent_at
-            if sent_at.tzinfo is None:
-                sent_at = sent_at.replace(tzinfo=UTC)
-            if not force and sent_at.astimezone(now.tzinfo).date() == now.date():
-                return {"status": "skipped", "reason": "já enviado hoje"}
+        last = _last_sent(session)
+        if _sent_today(last, now, force):
+            return {"status": "skipped", "reason": "já enviado hoje"}
         since = last.sent_at if last and last.sent_at else utcnow() - timedelta(hours=24)
         text, payload_hash = build(session, settings, since)
-        duplicate = session.scalar(
-            select(DigestRun)
-            .where(
-                DigestRun.channel == "telegram",
-                DigestRun.status == "sent",
-                DigestRun.payload_hash == payload_hash,
-            )
-            .limit(1)
-        )
-        if duplicate is not None:
+        if _duplicate(session, payload_hash):
             return {"status": "skipped", "reason": "payload já enviado"}
         row = DigestRun(
             channel="telegram",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
@@ -41,7 +43,7 @@ def status_page(request: Request) -> HTMLResponse:
 
 @router.post("/status/imagens/limpar")
 def clear_image_misses(
-    request: Request, _csrf: None = Depends(require_csrf)
+    request: Request, _csrf: Annotated[None, Depends(require_csrf)]
 ) -> RedirectResponse:
     """Drop negative-cache markers so failed images are retried."""
     ensure_auth(request)

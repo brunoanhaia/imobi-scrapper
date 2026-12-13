@@ -14,7 +14,7 @@ from ..config import Settings
 from ..models import NotificationSettings, utcnow
 
 TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,}$")
-CHAT_RE = re.compile(r"^(-?\d+|@[A-Za-z0-9_]{4,})$")
+CHAT_RE = re.compile(r"^(-?\d+|@\w{4,})$")
 MAX_TEXT = 3900
 TELEGRAM_API = "https://api.telegram.org"
 
@@ -45,7 +45,7 @@ def _fernet(settings: Settings) -> Fernet | None:
         return None
     try:
         return Fernet(key.encode("ascii"))
-    except (ValueError, UnicodeEncodeError) as exc:
+    except ValueError as exc:
         raise TelegramError("SETTINGS_ENCRYPTION_KEY inválida; gere uma chave Fernet.") from exc
 
 
@@ -82,18 +82,18 @@ def get_row(session: Session) -> NotificationSettings:
 def effective(session: Session, settings: Settings) -> EffectiveTelegram:
     row = get_row(session)
     env_disabled = not settings.digest_enabled
-    token = ""
-    token_source = "nenhum"
+    token = ""  # nosec B105 - empty default, not a credential
+    token_source = "nenhum"  # nosec B105 - label, not a credential
     try:
         if row.telegram_token_ciphertext:
             token = decrypt_token(settings, row.telegram_token_ciphertext)
-            token_source = "banco"
+            token_source = "banco"  # nosec B105 - label, not a credential
         elif settings.telegram_bot_token:
             token = settings.telegram_bot_token.strip()
-            token_source = "ambiente"
+            token_source = "ambiente"  # nosec B105 - label, not a credential
     except TelegramError:
         token = ""
-        token_source = "erro"
+        token_source = "erro"  # nosec B105 - label, not a credential
     chat_id = (row.telegram_chat_id or settings.telegram_chat_id or "").strip()
     hour = int(row.digest_hour if row.digest_hour is not None else settings.digest_hour)
     enabled = bool(settings.digest_enabled and row.telegram_enabled)
@@ -116,7 +116,7 @@ def validate(chat_id: str, token: str, hour: int) -> None:
         raise TelegramError("Token inválido; cole o token completo do @BotFather.")
 
 
-def save(
+def save(  # pylint: disable=too-many-arguments
     session: Session,
     settings: Settings,
     *,

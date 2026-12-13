@@ -8,7 +8,7 @@
   </div>
 </div>
 
-{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+{% if message %}<output class="notice">{{ message }}</output>{% endif %}
 {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
 {% if current.env_disabled %}
   <p class="warn">Envio desabilitado pelo ambiente (<code>DIGEST_ENABLED=false</code>).</p>

@@ -829,19 +829,92 @@ h1 {
 }
 
 /* Product insights and operator screens */
-.badge.new { background: var(--yes); color: #04220f; }
-.badge.drop, .badge.deal { background: #f59e0b; color: #1f1300; }
-.badge.note { background: #6366f1; color: #fff; }
-.badge.stale { background: var(--muted); color: #fff; }
-.badge.ok { background: var(--yes); color: #04220f; }
-.badge.bad { background: var(--no); color: #fff; }
-.health-banner { margin: 0 16px 12px; }
-.inline-form { display: inline; }
-.inline-form .link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; }
-.saved-filters { margin: 8px 16px; }
-.saved-filters ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.saved-filters li { display: flex; align-items: center; gap: 6px; }
-.table-wrap { overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; }
-.table th, .table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.note-form textarea { width: 100%; min-height: 72px; }
+
+.badge.new {
+  background: var(--yes);
+  color: var(--card);
+}
+
+.badge.drop,
+.badge.deal {
+  background: var(--maybe);
+  color: var(--card);
+}
+
+.badge.note {
+  background: var(--accent);
+  color: var(--card);
+}
+
+.badge.stale {
+  background: var(--muted);
+  color: var(--card);
+}
+
+.badge.ok {
+  background: var(--yes);
+  color: var(--card);
+}
+
+.badge.bad {
+  background: var(--no);
+  color: var(--card);
+}
+
+.health-banner {
+  margin: 0 16px 12px;
+}
+
+.inline-form {
+  display: inline;
+}
+
+.inline-form .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.saved-filters {
+  margin: 8px 16px;
+}
+
+.saved-filters ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.saved-filters li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.note-form textarea {
+  width: 100%;
+  min-height: 72px;
+}

@@ -18,6 +18,39 @@ def _aware(value: datetime | None) -> datetime | None:
     return value
 
 
+def _verdict(
+    source: Source, run: Run | None, age_hours: float | None, stale_hours: int
+) -> str:
+    if not source.enabled:
+        return "off"
+    if run is None:
+        return "missing"
+    if run.status in {RunStatus.failed.value, RunStatus.suspect.value}:
+        return "degraded"
+    if age_hours is not None and age_hours > stale_hours:
+        return "stale"
+    return "ok"
+
+
+def _summary(
+    source: Source, run: Run | None, now: datetime, stale_hours: int
+) -> dict[str, Any]:
+    finished = _aware(run.finished_at or run.started_at) if run else None
+    age_hours = ((now - finished).total_seconds() / 3600) if finished else None
+    return {
+        "id": source.id,
+        "name": source.name,
+        "enabled": source.enabled,
+        "status": run.status if run else None,
+        "last_run_at": finished,
+        "age_hours": round(age_hours, 1) if age_hours is not None else None,
+        "kept": run.kept if run else 0,
+        "failed_requests": run.failed_requests if run else 0,
+        "error": (run.error or "")[:200] if run else "",
+        "verdict": _verdict(source, run, age_hours, stale_hours),
+    }
+
+
 def source_health(session: Session, settings: Settings) -> list[dict[str, Any]]:
     """Return the latest run for every source plus a coarse health verdict."""
     stale_hours = int(getattr(settings, "source_stale_hours", 24))
@@ -27,36 +60,10 @@ def source_health(session: Session, settings: Settings) -> list[dict[str, Any]]:
         run.source_id: run
         for run in session.scalars(select(Run).where(Run.id.in_(latest_ids)))
     }
-    result: list[dict[str, Any]] = []
-    for source in session.scalars(select(Source).order_by(Source.id)):
-        run = runs.get(source.id)
-        finished = _aware(run.finished_at or run.started_at) if run else None
-        age_hours = ((now - finished).total_seconds() / 3600) if finished else None
-        if not source.enabled:
-            verdict = "off"
-        elif run is None:
-            verdict = "missing"
-        elif run.status in {RunStatus.failed.value, RunStatus.suspect.value}:
-            verdict = "degraded"
-        elif age_hours is not None and age_hours > stale_hours:
-            verdict = "stale"
-        else:
-            verdict = "ok"
-        result.append(
-            {
-                "id": source.id,
-                "name": source.name,
-                "enabled": source.enabled,
-                "status": run.status if run else None,
-                "last_run_at": finished,
-                "age_hours": round(age_hours, 1) if age_hours is not None else None,
-                "kept": run.kept if run else 0,
-                "failed_requests": run.failed_requests if run else 0,
-                "error": (run.error or "")[:200] if run else "",
-                "verdict": verdict,
-            }
-        )
-    return result
+    return [
+        _summary(source, runs.get(source.id), now, stale_hours)
+        for source in session.scalars(select(Source).order_by(Source.id))
+    ]
 
 
 def degraded_sources(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

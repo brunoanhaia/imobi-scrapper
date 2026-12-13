@@ -345,7 +345,6 @@ def _with_failed(
         failed,
         session.get(Triage, failed.id),
         1,
-        settings=settings,
         insight=insights_for_listing(session, failed, settings),
         median=market_for_listing(session, failed, settings),
     )
@@ -450,7 +449,6 @@ def undo(
             listing,
             None,
             1,
-            settings=settings,
             insight=insights_for_listing(session, listing, settings),
             median=market_for_listing(session, listing, settings),
         )

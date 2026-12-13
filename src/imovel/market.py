@@ -23,24 +23,9 @@ def _median(values: list[Decimal]) -> Decimal:
     return Decimal(statistics.median(values))
 
 
-def medians(
-    session: Session, neighborhoods: set[str], settings: Settings
-) -> dict[str, Decimal]:
-    """Return the median R$/m² for each neighborhood with enough recent samples."""
-    names = {name for name in neighborhoods if name}
-    if not names:
-        return {}
-    window_days = int(getattr(settings, "market_window_days", 90))
-    min_sample = int(getattr(settings, "market_min_sample", 5))
-    key = (str(session.get_bind().url), "|".join(sorted(names)), window_days, min_sample)
-    now = time.monotonic()
-    with _lock:
-        cached = _cache.get(key)
-        if cached and now - cached[0] < _TTL_SECONDS:
-            return cached[1]
-
-    cutoff = utcnow() - timedelta(days=window_days)
-    area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
+def _values(
+    session: Session, names: set[str], cutoff, area
+) -> dict[str, list[Decimal]]:
     rows = session.execute(
         select(Listing.neighborhood, Listing.price, area)
         .where(
@@ -56,6 +41,31 @@ def medians(
     for neighborhood, price, area_value in rows:
         if neighborhood and price and area_value:
             grouped.setdefault(neighborhood, []).append(Decimal(price) / Decimal(area_value))
+    return grouped
+
+
+def _cache_key(session: Session, names: set[str], window_days: int, min_sample: int):
+    return (str(session.get_bind().url), "|".join(sorted(names)), window_days, min_sample)
+
+
+def medians(
+    session: Session, neighborhoods: set[str], settings: Settings
+) -> dict[str, Decimal]:
+    """Return the median R$/m² for each neighborhood with enough recent samples."""
+    names = {name for name in neighborhoods if name}
+    if not names:
+        return {}
+    window_days = int(getattr(settings, "market_window_days", 90))
+    min_sample = int(getattr(settings, "market_min_sample", 5))
+    key = _cache_key(session, names, window_days, min_sample)
+    now = time.monotonic()
+    with _lock:
+        cached = _cache.get(key)
+        if cached and now - cached[0] < _TTL_SECONDS:
+            return cached[1]
+
+    area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
+    grouped = _values(session, names, utcnow() - timedelta(days=window_days), area)
     result = {
         name: _median(values).quantize(Decimal("1"))
         for name, values in grouped.items()

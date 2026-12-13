@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
@@ -55,7 +57,7 @@ def save_telegram(
     chat_id: str = Form(""),
     token: str = Form(""),
     hour: int = Form(8),
-    _csrf: None = Depends(require_csrf),
+    _csrf: Annotated[None, Depends(require_csrf)] = None,
 ) -> HTMLResponse:
     """Persist enabled/chat/token/hour; the token is encrypted at rest."""
     ensure_auth(request)
@@ -77,7 +79,7 @@ def save_telegram(
 
 @router.post("/configuracoes/telegram/testar", response_class=HTMLResponse)
 def test_telegram(
-    request: Request, _csrf: None = Depends(require_csrf)
+    request: Request, _csrf: Annotated[None, Depends(require_csrf)]
 ) -> HTMLResponse:
     """Send a one-off message so the operator can validate the bot."""
     ensure_auth(request)
@@ -93,7 +95,7 @@ def test_telegram(
 
 @router.post("/configuracoes/telegram/desativar")
 def disable_telegram(
-    request: Request, _csrf: None = Depends(require_csrf)
+    request: Request, _csrf: Annotated[None, Depends(require_csrf)]
 ) -> RedirectResponse:
     """Disable sending while keeping the saved token for a later re-enable."""
     ensure_auth(request)
@@ -106,7 +108,7 @@ def disable_telegram(
 
 @router.post("/configuracoes/telegram/token/remover")
 def remove_telegram_token(
-    request: Request, _csrf: None = Depends(require_csrf)
+    request: Request, _csrf: Annotated[None, Depends(require_csrf)]
 ) -> RedirectResponse:
     """Delete the stored token and disable sending."""
     ensure_auth(request)

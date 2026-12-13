@@ -338,7 +338,9 @@ def test_bulk_apply_and_undo(settings):
         assert undo.status_code == 303
     with session_scope(settings) as db:
         row = db.get(Triage, listing_id)
-        assert row is not None and row.seen is False and row.interested is None
+        assert row is not None
+        assert row.seen is False
+        assert row.interested is None
 
 
 def test_group_override_changes_effective_key(settings):
