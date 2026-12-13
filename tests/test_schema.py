@@ -113,3 +113,33 @@ def test_source_id_length_is_rejected():
     """The admin cannot create a source id that overflows VARCHAR(64)."""
     with pytest.raises(ValueError, match="64"):
         Source(id="x" * 65, name="Too long", type="json_ld")
+
+
+def test_alembic_does_not_disable_the_application_loggers(tmp_path):
+    """fileConfig must not silence loggers that already exist in the process."""
+    import logging
+
+    logger = logging.getLogger("imovel.pipeline")
+    logger.disabled = False
+
+    ensure_schema(_settings(tmp_path))
+
+    assert logger.disabled is False
+
+
+def test_offline_migrations_use_the_injected_url(tmp_path, monkeypatch, capsys):
+    """The alembic CLI must not load/validate the app settings when the URL is provided."""
+    repo = Path(__file__).resolve().parents[1]
+    config = Config(str(repo / "alembic.ini"))
+    config.set_main_option("script_location", str(repo / "migrations"))
+    config.set_main_option("sqlalchemy.url", f"sqlite:///{tmp_path / 'offline.db'}")
+
+    def fail() -> None:
+        raise AssertionError("get_settings must not run when sqlalchemy.url is set")
+
+    monkeypatch.setattr("imovel.config.get_settings", fail)
+
+    command.upgrade(config, "head", sql=True)
+    sql = capsys.readouterr().out
+
+    assert "CREATE TABLE listing" in sql or "create table listing" in sql.lower()
