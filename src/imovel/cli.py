@@ -11,6 +11,7 @@ from decimal import Decimal
 import typer
 from sqlalchemy import select
 
+from . import __version__
 from .config import get_settings
 from .db import session_scope
 from .models import Listing, Run, Source, Triage
@@ -28,6 +29,18 @@ def _is_loopback(host: str) -> bool:
     return host in LOOPBACK_HOSTS
 
 
+@app.callback(invoke_without_command=True)
+def main(
+    version: bool = typer.Option(
+        False, "--version", help="Mostra a versão da aplicação e sai.", is_eager=True
+    ),
+) -> None:
+    """Common command-line options."""
+    if version:
+        typer.echo(__version__)
+        raise typer.Exit()
+
+
 def _setup_logging() -> None:
     settings = get_settings()
     logging.basicConfig(
@@ -35,6 +48,12 @@ def _setup_logging() -> None:
         format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
         stream=sys.stderr,
     )
+
+
+@app.command()
+def version() -> None:
+    """Print the application version."""
+    typer.echo(__version__)
 
 
 @app.command()

@@ -102,9 +102,10 @@ Browser-only portals are skipped by the sweep (they answer 403 to plain HTTP).
 | `imovel types` | Lists registered scraper types and capabilities. |
 | `imovel probe URL` | Fingerprints a site and suggests the scraper type + config. |
 | `imovel stats` | Quick counters over the database. |
+| `imovel version` / `imovel --version` | Prints the application version. |
 | `imovel repair-urls [--dry-run]` | Makes stored listing/photo URLs absolute using each source host. |
 | `imovel prune [--runs N] [--history-days N] [--events N]` | Drops old runs, price history and triage events so the database stays bounded. |
-| `imovel serve` | Starts the web UI (`/admin`) + `/healthz` + `/readyz`. |
+| `imovel serve` | Starts the web UI (`/admin`) + `/healthz` + `/readyz` + `/version`. |
 
 ## Search criteria
 
