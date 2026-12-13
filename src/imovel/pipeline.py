@@ -461,7 +461,7 @@ def _group_key(raw: RawListing) -> str | None:
         neighborhood=raw.neighborhood,
         property_type=raw.property_type,
         bedrooms=raw.bedrooms,
-        area=raw.area_usable or raw.area_land,
+        area=raw.area_usable or raw.area_land or raw.area_total,
         price=raw.price,
     )
 

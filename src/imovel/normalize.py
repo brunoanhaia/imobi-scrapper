@@ -3,20 +3,21 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import cast
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 _SPACES = re.compile(r"\s+")
-_NUMBER = re.compile(r"\d[\d.,]*")
+_NUMBER = re.compile(r"-?\d[\d.,]*")
 _HTTP_PREFIX = "http://"
 _HTTPS_PREFIX = "https://"
 
 PROPERTY_TYPE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("house", ("casa", "sobrado", "residencia", "residencial unifamiliar", "chalet")),
     ("apartment", ("apartamento", "apto", "apt", "cobertura", "flat", "studio", "loft", "garden")),
-    ("house", ("casa", "sobrado", "residencia", "residencial unifamiliar", "vila", "chalet")),
     ("land", ("terreno", "lote", "gleba")),
     ("farm", ("chacara", "sitio", "fazenda", "rural", "haras")),
     ("commercial", ("comercial", "sala", "loja", "galpao", "galpão", "ponto", "predio", "prédio")),
@@ -51,10 +52,10 @@ _HTML_TAG = re.compile(r"<[^>]+>")
 
 
 def strip_html(text: str | None) -> str:
-    """Remove tags from snippet descriptions (some APIs return HTML fragments)."""
+    """Remove tags and decode entities from snippet descriptions."""
     if not text:
         return ""
-    return clean_text(_HTML_TAG.sub(" ", str(text)))
+    return clean_text(html.unescape(_HTML_TAG.sub(" ", str(text))))
 
 
 def title_case(text: str | None) -> str:
@@ -71,12 +72,13 @@ def title_case(text: str | None) -> str:
 
 def parse_decimal(value: str | int | float | Decimal | None) -> Decimal | None:
     """Parse Brazilian formatted numbers: ``R$ 1.250.000,00``, ``350.000``, ``1250000``."""
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     if isinstance(value, Decimal):
-        return value
+        return value if value.is_finite() else None
     if isinstance(value, (int, float)):
-        return Decimal(str(value))
+        number = Decimal(str(value))
+        return number if number.is_finite() else None
 
     text = clean_text(str(value)).replace("R$", "").replace("\xa0", " ").strip()
     match = _NUMBER.search(text)
@@ -85,21 +87,40 @@ def parse_decimal(value: str | int | float | Decimal | None) -> Decimal | None:
 
     raw = match.group(0).rstrip(".,")
     try:
-        return Decimal(_clean_number(raw))
+        number = Decimal(_clean_number(raw))
     except InvalidOperation:
         return None
+    return number if number.is_finite() else None
 
 
 def _clean_number(raw: str) -> str:
-    """Turn a Brazilian-formatted number into something ``Decimal`` accepts."""
-    if "," in raw:
-        # 1.250.000,00 -> dots are thousands
-        return raw.replace(".", "").replace(",", ".")
-    if "." in raw:
-        tail = raw.rsplit(".", 1)[1]
-        # 1.250.000 or 350.000 -> thousands; 125.5 -> decimal
-        return raw.replace(".", "") if len(tail) == 3 else raw
-    return raw
+    """Turn a Brazilian/ISO formatted number into something ``Decimal`` accepts."""
+    raw = raw.strip().rstrip(".,")
+    if not raw:
+        raise InvalidOperation
+    negative = raw.startswith("-")
+    if negative:
+        raw = raw[1:]
+    if "," in raw and "." in raw:
+        if raw.rfind(",") > raw.rfind("."):
+            raw = raw.replace(".", "").replace(",", ".")
+        else:
+            raw = raw.replace(",", "")
+    elif "," in raw:
+        groups = raw.split(",")
+        if len(groups) > 2 or (
+            len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
+        ):
+            raw = "".join(groups)
+        else:
+            raw = raw.replace(",", ".")
+    elif "." in raw:
+        groups = raw.split(".")
+        if len(groups) > 2 or (
+            len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
+        ):
+            raw = "".join(groups)
+    return ("-" if negative else "") + raw
 
 
 def parse_int(value: object) -> int | None:
@@ -120,34 +141,58 @@ def parse_area(value: object) -> Decimal | None:
     return parse_decimal(text)
 
 
+def _needle_position(key: str, needle: str) -> int | None:
+    """Position of ``needle`` as a whole word, so ``apt`` does not match ``adaptada``."""
+    match = re.search(rf"\b{re.escape(normal_key(needle))}\b", key)
+    return match.start() if match else None
+
+
 def guess_property_type(*candidates: str | None) -> str | None:
+    """Pick the type named first in the text, ignoring location-only needles."""
     for candidate in candidates:
         key = normal_key(candidate)
         if not key:
             continue
-        for property_type, needles in PROPERTY_TYPE_RULES:
-            if any(needle in key for needle in needles):
-                return property_type
+        best: tuple[int, int, str] | None = None
+        for order, (property_type, needles) in enumerate(PROPERTY_TYPE_RULES):
+            positions = [
+                position
+                for needle in needles
+                if (position := _needle_position(key, needle)) is not None
+            ]
+            if positions:
+                candidate_rank = (min(positions), order, property_type)
+                if best is None or candidate_rank < best:
+                    best = candidate_rank
+        if best is not None:
+            return best[2]
     return None
 
 
-def property_type_from_schema(schema_type: str | None) -> str | None:
+def property_type_from_schema(schema_type: str | list[str] | None) -> str | None:
     if not schema_type:
         return None
-    return SCHEMA_TYPE_MAP.get(schema_type)
+    types = schema_type if isinstance(schema_type, list) else [schema_type]
+    for entry in types:
+        if isinstance(entry, str) and entry in SCHEMA_TYPE_MAP:
+            return SCHEMA_TYPE_MAP[entry]
+    return None
 
 
 LAND_AREA_PATTERNS = (
-    re.compile(r"(?i)(?:terreno|lote)\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?"),
+    re.compile(
+        r"(?i)(?:terreno|lote)\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?(?=\s|$|[,.;])"
+    ),
     re.compile(r"(?i)(\d[\d.,]*)\s*m(?:²|2|ts)?\s+(?:de\s+)?(?:terreno|lote)"),
 )
 USABLE_AREA_PATTERNS = (
     re.compile(
         r"(?i)(?:área\s+construída|area\s+construida|área\s+útil|area\s+util|construção|construcao)"
-        r"\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?"
+        r"\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?(?=\s|$|[,.;])"
     ),
     re.compile(
-        r"(?i)(\d[\d.,]*)\s*m(?:²|2|ts)?\s+(?:de\s+)?(?:área\s+)?(?:construíd[oa]s?|útil)"
+        r"(?i)(\d[\d.,]*)\s*m(?:²|2|ts)?\s+(?:de\s+)?(?:área\s+)?"
+        r"(?:constru[ií]d[oa]s?|útil|util)"
     ),
 )
 
@@ -193,11 +238,16 @@ def absolute_url(base: str | None, value: str | None) -> str | None:
     if not candidate or candidate.lower().startswith("data:"):
         return None
     if candidate.startswith("//"):
-        return f"https:{candidate}"
-    base_url = f"{base.rstrip('/')}/" if base else ""
+        candidate = f"https:{candidate}"
+        base_url = ""
+    else:
+        base_url = f"{base.rstrip('/')}/" if base else ""
     try:
         resolved = urljoin(base_url, candidate)
+        parts = urlsplit(resolved)
     except ValueError:
+        return None
+    if not parts.netloc or parts.scheme not in {"http", "https"}:
         return None
     return resolved if resolved.startswith((_HTTP_PREFIX, _HTTPS_PREFIX)) else None
 
@@ -239,7 +289,7 @@ def build_group_key(
     # Buckets absorb small editorial differences (area ±2.5 m², price ±2.5k) while keeping
     # different properties in the same neighborhood apart. Requires area and price, because
     # without them collisions are too likely — better to leave it empty than to merge wrongly.
-    if neighborhood is None or area is None or price is None:
+    if not normal_key(neighborhood) or area is None or price is None:
         return None
     return _group_key(
         normal_key(neighborhood),
