@@ -48,6 +48,10 @@ def test_ensure_schema_creates_and_stamps(tmp_path):
     triage_columns = {column["name"] for column in inspector.get_columns("triage")}
     assert "classified_at" in triage_columns
 
+    assert "ix_run_started_at" in {i["name"] for i in inspector.get_indexes("run")}
+    assert "ix_price_history_seen_at" in {
+        i["name"] for i in inspector.get_indexes("price_history")
+    }
     indexes = {index["name"] for index in inspector.get_indexes("listing")}
     assert {
         "ix_listing_active_first_seen",

@@ -62,3 +62,31 @@ def test_check_links_rejects_an_unknown_source(tmp_path, monkeypatch):
 
     assert result.exit_code == 2
     assert "unknown source" in result.output
+
+
+def test_scrape_rejects_an_inverted_price_window():
+    result = CliRunner().invoke(app, ["scrape", "--min-price", "500", "--max-price", "100"])
+    assert result.exit_code == 2
+    assert "min-price" in result.output
+
+
+def test_check_links_rejects_a_non_positive_limit(tmp_path, monkeypatch):
+    settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'cli.db'}")
+    ensure_schema(settings)
+    monkeypatch.setattr("imovel.cli.get_settings", lambda: settings)
+
+    result = CliRunner().invoke(app, ["check-links", "--limit", "0"])
+
+    assert result.exit_code == 2
+    assert "positive" in result.output
+
+
+def test_prune_rejects_negative_retention(tmp_path, monkeypatch):
+    settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'cli.db'}")
+    ensure_schema(settings)
+    monkeypatch.setattr("imovel.cli.get_settings", lambda: settings)
+
+    result = CliRunner().invoke(app, ["prune", "--runs", "-1"])
+
+    assert result.exit_code == 2
+    assert "non-negative" in result.output

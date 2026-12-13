@@ -211,6 +211,7 @@ services:
           fi
           imovel scrape || true
           imovel check-links --limit 30 || true
+          imovel prune || true
           sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}" & wait $$! || true
         done
 

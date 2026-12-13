@@ -6,12 +6,14 @@ import json
 import logging
 import os
 import sys
+from datetime import UTC
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import typer
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import __version__
 from .admin_account import mark_setup_complete, update_admin_credentials
@@ -124,7 +126,7 @@ def scrape(
             failures += 1
             typer.secho(f"  error: {run.error}", fg=typer.colors.RED)
 
-    if failures == len(runs):
+    if failures:
         raise typer.Exit(code=1)
 
 
@@ -146,11 +148,13 @@ def sources() -> None:
                 .limit(1)
             )
             state = "enabled" if source.enabled else "disabled"
-            last_txt = (
-                f"{last.started_at:%Y-%m-%d %H:%M} {last.status} kept={last.kept}"
-                if last
-                else "never run"
-            )
+            last_txt = "never run"
+            if last and last.started_at is not None:
+                stamp = last.started_at
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=UTC)
+                stamp = stamp.astimezone(ZoneInfo(settings.tz))
+                last_txt = f"{stamp:%Y-%m-%d %H:%M} {last.status} kept={last.kept}"
             typer.echo(f"{source.id:<20} {source.type:<14} {state:<9} {last_txt}")
 
 
@@ -208,7 +212,8 @@ def duplicates(
     for group in groups:
         typer.echo(f"\n[{group.group_key}] {group.describe()}")
         for listing in group.listings:
-            typer.echo(f"   {listing.source_id:<16} R$ {listing.price:<12} {listing.url}")
+            price = f"{listing.price:<12}" if listing.price is not None else "-"
+            typer.echo(f"   {listing.source_id:<16} R$ {price} {listing.url}")
 
 
 @app.command()
@@ -221,6 +226,9 @@ def check_links(
     from .links import check_links as run_check
 
     settings = get_settings()
+    if limit <= 0:
+        typer.echo("--limit must be positive", err=True)
+        raise typer.Exit(2)
     if source is not None:
         with session_scope(settings) as session:
             if session.get(Source, source) is None:
@@ -252,6 +260,9 @@ def prune(
     _setup_logging()
     from .maintenance import prune as run_prune
 
+    if runs < 0 or history_days < 0 or events < 0:
+        typer.echo("retention values must be non-negative", err=True)
+        raise typer.Exit(2)
     stats = run_prune(
         get_settings(), keep_runs=runs, history_days=history_days, keep_events=events
     )
@@ -330,10 +341,13 @@ def stats() -> None:
         listings = session.query(Listing).count()
         active = session.query(Listing).filter(Listing.is_active.is_(True)).count()
         triaged = session.query(Triage).filter(Triage.seen.is_(True)).count()
-        prices = [row for row in session.scalars(select(Listing.price)).all() if row is not None]
+        min_price, max_price = session.execute(
+            select(func.min(Listing.price), func.max(Listing.price))
+        ).one()
     typer.echo(
         f"listings={listings} active={active} seen={triaged} "
-        f"min={min(prices) if prices else '-'} max={max(prices) if prices else '-'}"
+        f"min={min_price if min_price is not None else '-'} "
+        f"max={max_price if max_price is not None else '-'}"
     )
 
 
@@ -351,8 +365,10 @@ def serve(
 
     settings = get_settings()
 
+    target = "imovel.server:create_app" if reload else create_app(settings)
     uvicorn.run(
-        create_app(settings),
+        target,
+        factory=reload,
         host=host,
         port=port,
         reload=reload,

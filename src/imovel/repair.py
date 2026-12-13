@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .config import Settings
 from .db import session_scope
-from .models import Listing, Source
+from .models import Listing, ListingDetail, Source
 from .normalize import absolute_image_url, absolute_url
 
 
@@ -48,14 +48,34 @@ def repair_relative_urls(settings: Settings, dry_run: bool = False) -> dict[str,
     stats = {"listings": 0, "photos": 0}
     with session_scope(settings) as session:
         hosts = _source_hosts(session)
-        for listing in session.scalars(select(Listing).order_by(Listing.id)):
+        statement = select(Listing).order_by(Listing.id).execution_options(yield_per=500)
+        for listing in session.scalars(statement):
             host = hosts.get(listing.source_id, "")
             if not host:
                 continue
+            before = list(listing.photos or [])
             url, photos, cover = _resolved_urls(host, listing)
             if _apply(listing, url, photos, cover):
                 stats["listings"] += 1
+            if photos != before:
                 stats["photos"] += len(photos)
+        # The enriched detail has its own photo list; repair it with the same source host.
+        details = session.scalars(select(ListingDetail)).all()
+        for detail in details:
+            listing = session.get(Listing, detail.listing_id)
+            if listing is None:
+                continue
+            host = hosts.get(listing.source_id, "")
+            if not host:
+                continue
+            before = list(detail.photos or [])
+            detail.photos = [
+                fixed
+                for photo in (detail.photos or [])
+                if (fixed := absolute_image_url(host, photo))
+            ]
+            if detail.photos != before:
+                stats["photos"] += len(detail.photos)
         if dry_run:
             session.rollback()
     return stats

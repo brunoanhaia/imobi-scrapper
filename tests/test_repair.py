@@ -72,3 +72,36 @@ def test_repair_replaces_invalid_cover_with_first_photo(tmp_path):
         listing = session.scalar(select(Listing))
         assert listing.photos == ["https://agency.example/b.jpg"]
         assert listing.photo_large == "https://agency.example/b.jpg"
+
+
+def test_repair_does_not_count_unchanged_photos(tmp_path):
+    settings = _seed(tmp_path)
+    with session_scope(settings) as session:
+        listing = session.scalar(select(Listing))
+        listing.photos = ["https://agency.example/a.jpg"]
+        listing.photo_large = "https://agency.example/a.jpg"
+
+    stats = repair_relative_urls(settings)
+
+    assert stats == {"listings": 1, "photos": 0}
+
+
+def test_repair_fixes_the_detail_photo_list(tmp_path):
+    from imovel.models import ListingDetail
+
+    settings = _seed(tmp_path)
+    with session_scope(settings) as session:
+        listing = session.scalar(select(Listing))
+        session.add(
+            ListingDetail(listing_id=listing.id, photos=["/detail.jpg"], description="x")
+        )
+        listing.url = "https://agency.example/imovel/1"
+        listing.photos = ["https://agency.example/a.jpg"]
+        listing.photo_large = "https://agency.example/a.jpg"
+
+    stats = repair_relative_urls(settings)
+
+    assert stats["photos"] == 1
+    with session_scope(settings) as session:
+        detail = session.scalar(select(ListingDetail))
+        assert detail.photos == ["https://agency.example/detail.jpg"]

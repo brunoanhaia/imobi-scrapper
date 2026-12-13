@@ -211,7 +211,7 @@ class PriceHistory(Base):
         ForeignKey(LISTING_ID, ondelete="CASCADE"), index=True
     )
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
-    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     listing: Mapped[Listing] = relationship(back_populates="price_history")
 
@@ -242,7 +242,7 @@ class Run(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source_id: Mapped[str] = mapped_column(String(64), index=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     status: Mapped[str] = mapped_column(String(20), default=RunStatus.ok.value)
