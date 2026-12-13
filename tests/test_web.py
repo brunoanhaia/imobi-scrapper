@@ -1439,13 +1439,13 @@ def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
 
     rejected = client.post(
         "/admin/listing/create",
-        files={"file": ("note.txt", b"x", "text/plain")},
+        files={"note": (None, "x")},
     )
     assert rejected.status_code == 403
 
     accepted = client.post(
         f"/admin/listing/create?csrf={token}",
-        files={"file": ("note.txt", b"x", "text/plain")},
+        files={"note": (None, "x")},
     )
     assert accepted.status_code != 403
 

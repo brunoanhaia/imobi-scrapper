@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -38,8 +39,9 @@ def test_sqlite_restore_removes_wal_sidecars(tmp_path):
     manager = BackupManager(settings)
     target = Path(make_url(settings.database_url).database or "")
     source = tmp_path / "source.sqlite"
-    with sqlite3.connect(source) as connection:
+    with closing(sqlite3.connect(source)) as connection:
         connection.execute("CREATE TABLE t (x INTEGER)")
+        connection.commit()
 
     sidecars = [Path(f"{target}{suffix}") for suffix in ("-wal", "-shm", "-journal")]
     for sidecar in sidecars:

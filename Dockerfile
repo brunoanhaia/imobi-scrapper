@@ -32,7 +32,7 @@ RUN apt-get update \
     && pip install --only-binary :all: --no-cache-dir \
         alembic==1.20.1 \
         brotli==1.2.1 \
-        fastapi==0.165.0 \
+        fastapi==0.168.0 \
         httpcore2==2.18.1 \
         httpx2==2.18.1 \
         itsdangerous==2.2.0 \
