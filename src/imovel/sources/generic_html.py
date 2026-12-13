@@ -115,8 +115,9 @@ class GenericHtmlScraper(Scraper):
         for page in pages:
             cards = self._fetch_page(path, page, config)
             if not cards:
-                # Zero cards can also mean a broken selector; never deactivate on that.
-                self.complete = False
+                # Zero cards on page 1 can mean a broken selector; later pages just end.
+                if page == config.page_start:
+                    self.complete = False
                 return
             for card in cards:
                 raw = self._parse_card(card)

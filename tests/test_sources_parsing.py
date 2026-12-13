@@ -230,3 +230,30 @@ def test_navent_page_url_stops_when_the_city_path_cannot_be_paginated(settings, 
     scraper = NaventScraper(spec, criteria, settings, client=None)
     assert scraper._page_url(1) is not None
     assert scraper._page_url(2) is None
+
+
+def test_generic_html_empty_second_page_completes_the_run(settings, criteria, monkeypatch):
+    from imovel.sources.generic_html import GenericHtmlScraper
+
+    spec = make_spec(
+        "generic_html",
+        {
+            "host": "https://example.com",
+            "sale_paths": ["venda"],
+            "page_param": "pagina",
+            "selectors": {"card": "div", "title": "h2", "price": ".p", "link": "a"},
+        },
+    )
+    scraper = GenericHtmlScraper(spec, criteria, settings, client=None)
+    calls: list[int] = []
+
+    def fake_page(_path, page, _config):
+        calls.append(page)
+        return [object() for _ in range(12)] if page == 1 else []
+
+    monkeypatch.setattr(scraper, "_fetch_page", fake_page)
+    monkeypatch.setattr(scraper, "_parse_card", lambda _card: None)
+    list(scraper.fetch())
+
+    assert calls == [1, 2]
+    assert scraper.complete is True

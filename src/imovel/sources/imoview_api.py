@@ -125,7 +125,9 @@ class ImoviewScraper(Scraper):
                 return
             total = self._update_total(payload, total)
             if not items:
-                self.complete = total == 0
+                if total and page * PAGE_SIZE >= total:
+                    return
+                self.complete = False
                 return
 
             yield from self._parse_all(items)

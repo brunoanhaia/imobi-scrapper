@@ -101,7 +101,9 @@ class KenloScraper(Scraper):
                 return
             total = self._update_total(payload, total)
             if not items:
-                self.complete = total == 0
+                if total and page * config.items_per_page >= total:
+                    return
+                self.complete = False
                 return
 
             yield from self._parse_all(items)

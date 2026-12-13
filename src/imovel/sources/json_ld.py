@@ -116,7 +116,8 @@ class JsonLdScraper(Scraper):
         for page in range(1, self.max_pages + 1):
             items = self._fetch_page(path, page)
             if not items:
-                self.complete = False
+                if page == 1:
+                    self.complete = False
                 return
             for offer in items:
                 raw = self._parse_offer(offer, config)
