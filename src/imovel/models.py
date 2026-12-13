@@ -19,7 +19,16 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
+
+from .limits import (
+    STRING_LIMITS,
+    clamp_area,
+    clamp_count,
+    clamp_money,
+    clamp_price,
+    truncate,
+)
 
 CASCADE_ALL = "all, delete-orphan"
 LISTING_ID = "listing.id"
@@ -66,6 +75,11 @@ class Source(Base):
     )
 
     listings: Mapped[list[Listing]] = relationship(back_populates="source")
+
+    @validates("name", "type")
+    def _truncate_columns(self, key: str, value: object) -> object:
+        """Keep admin edits inside the Postgres ``VARCHAR`` widths."""
+        return truncate(value, STRING_LIMITS[f"source_{key}"])
 
     def __repr__(self) -> str:
         """Return a debug representation."""
@@ -134,6 +148,26 @@ class Listing(Base):
     price_history: Mapped[list[PriceHistory]] = relationship(
         back_populates="listing", cascade=CASCADE_ALL
     )
+
+    @validates("external_id", "property_type", "city", "neighborhood", "advertiser")
+    def _truncate_columns(self, key: str, value: object) -> object:
+        """Keep every writer (scraper, admin, import) inside the Postgres column widths."""
+        return truncate(value, STRING_LIMITS[key])
+
+    @validates("price", "condo_fee", "iptu")
+    def _bound_money(self, key: str, value: object) -> Decimal | None:
+        """Reject non-positive values and cap them at ``NUMERIC(12, 2)``."""
+        return clamp_money(value)
+
+    @validates("area_usable", "area_land", "area_total")
+    def _bound_area(self, key: str, value: object) -> Decimal | None:
+        """Reject non-positive areas and cap them at ``NUMERIC(8, 2)``."""
+        return clamp_area(value)
+
+    @validates("bedrooms", "bathrooms", "parking")
+    def _bound_count(self, key: str, value: object) -> int | None:
+        """Keep malformed room/vaga counts inside the integer domain."""
+        return clamp_count(value)
 
     @property
     def price_per_sqm(self) -> Decimal | None:
@@ -233,6 +267,11 @@ class Criteria(Base):
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
 
+    @validates("min_price", "max_price")
+    def _bound_price(self, key: str, value: object) -> Decimal:
+        """Keep admin/CLI overrides inside ``NUMERIC(12, 2)``; zero is a valid minimum."""
+        return clamp_price(value)
+
     def __repr__(self) -> str:
         """Return a debug representation."""
         return f"<Criteria {self.min_price}-{self.max_price}>"
@@ -254,6 +293,16 @@ class ListingDetail(Base):
     area_land: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     error: Mapped[str | None] = mapped_column(Text)
+
+    @validates("condo_fee", "iptu")
+    def _bound_money(self, key: str, value: object) -> Decimal | None:
+        """Keep detail-page fees inside ``NUMERIC(12, 2)``."""
+        return clamp_money(value)
+
+    @validates("area_land")
+    def _bound_area(self, key: str, value: object) -> Decimal | None:
+        """Keep detail-page land areas inside ``NUMERIC(8, 2)``."""
+        return clamp_area(value)
 
     listing: Mapped[Listing] = relationship(back_populates="detail")
 

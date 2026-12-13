@@ -18,7 +18,9 @@ from imovel.models import Base  # noqa: E402
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the application loggers (uvicorn access logs included) alive: the default
+    # ``disable_existing_loggers=True`` silences the server after every migration.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 settings = get_settings()
 # alembic uses %-interpolation on option values; passwords may contain %.
