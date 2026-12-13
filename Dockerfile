@@ -52,7 +52,7 @@ RUN apt-get update \
     && playwright install --with-deps chromium \
     && chmod -R 755 /ms-playwright \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -rf /usr/local/lib/python3.13/site-packages
+    && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f\"{sys.version_info.major}.{sys.version_info.minor}\")')/site-packages"
 
 # Application code and packaging (changes on every commit).
 # pip is build-time only: removing it and the build tree drops vendored libraries
@@ -64,10 +64,10 @@ COPY scripts/app-entrypoint.sh /app/app-entrypoint.sh
 RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && pip install --only-binary :all: /tmp/wheels/imovel_scrapper-*.whl \
     && rm -rf /tmp/wheels /app/src /app/build /app/*.egg-info \
-    && rm -rf /app/.venv/lib/python3.13/site-packages/pip \
-              /app/.venv/lib/python3.13/site-packages/pip-*.dist-info \
+    && rm -rf /app/.venv/lib/python*/site-packages/pip \
+              /app/.venv/lib/python*/site-packages/pip-*.dist-info \
               /app/.venv/bin/pip /app/.venv/bin/pip3 /app/.venv/bin/pip3.13 \
-    && chmod 755 /app/app-entrypoint.sh \
+    && chmod 555 /app/app-entrypoint.sh \
     && useradd --create-home --uid 10001 imovel \
     && mkdir -p /app/data /app/.cache/img \
     && chown -R imovel:imovel /app

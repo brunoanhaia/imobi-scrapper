@@ -6,12 +6,12 @@ set -eu
 
 if [ -z "${APP_DB_USER:-}" ] || [ -z "${APP_DB_PASSWORD:-}" ]; then
     echo "postgres-init: APP_DB_USER/APP_DB_PASSWORD not set; keeping the bootstrap superuser"
-    exit 0
+    return 0 2>/dev/null || exit 0
 fi
 
 if [ "$APP_DB_USER" = "${POSTGRES_USER:-postgres}" ]; then
     echo "postgres-init: APP_DB_USER matches POSTGRES_USER; nothing to create"
-    exit 0
+    return 0 2>/dev/null || exit 0
 fi
 
 psql -v ON_ERROR_STOP=1 \

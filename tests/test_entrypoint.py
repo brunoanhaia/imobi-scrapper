@@ -16,8 +16,8 @@ def _entrypoint_env(extra: dict[str, str]) -> dict[str, str]:
 
 
 def _run_entrypoint(extra: dict[str, str]) -> str:
-    result = subprocess.run(  # nosec B603 - fixed script, no user input
-        ["sh", str(SCRIPT), "sh", "-c", 'printf %s "${DATABASE_URL:-}"'],  # nosec B607
+    result = subprocess.run(  # nosec B603, B607 - fixed script, no user input
+        ["sh", str(SCRIPT), "sh", "-c", 'printf %s "${DATABASE_URL:-}"'],
         env=_entrypoint_env(extra),
         capture_output=True,
         text=True,

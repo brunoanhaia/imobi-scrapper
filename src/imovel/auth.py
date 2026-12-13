@@ -201,24 +201,34 @@ class SharedLoginLimiter:
         handle.flush()
 
     def _prune(self, state: dict, now: float) -> None:
-        failures = {
-            key: [seen for seen in values if now - seen < self.window]
-            for key, values in state["failures"].items()
-        }
-        state["failures"] = {key: values for key, values in failures.items() if values}
+        state["failures"] = self._live_failures(state["failures"], now)
         state["locked"] = {
             key: until for key, until in state["locked"].items() if until > now
         }
-        stale = self.window + self.lockout
-        state["seen"] = {
-            key: seen for key, seen in state["seen"].items() if now - seen <= stale
-        }
+        state["seen"] = self._recent_keys(state["seen"], now)
         overflow = len(state["seen"]) - self.max_keys
         if overflow > 0:
-            for key in _overflow_victims(state["seen"], state["locked"], overflow, now):
-                state["seen"].pop(key, None)
-                state["failures"].pop(key, None)
-                state["locked"].pop(key, None)
+            self._drop_keys(state, _overflow_victims(state["seen"], state["locked"], overflow, now))
+
+    def _live_failures(self, failures: dict, now: float) -> dict:
+        """Keep only timestamps inside the window, dropping keys left without any."""
+        result = {}
+        for key, values in failures.items():
+            recent = [seen for seen in values if now - seen < self.window]
+            if recent:
+                result[key] = recent
+        return result
+
+    def _recent_keys(self, seen: dict, now: float) -> dict:
+        stale = self.window + self.lockout
+        return {key: value for key, value in seen.items() if now - value <= stale}
+
+    @staticmethod
+    def _drop_keys(state: dict, keys: list[str]) -> None:
+        for key in keys:
+            state["seen"].pop(key, None)
+            state["failures"].pop(key, None)
+            state["locked"].pop(key, None)
 
     def locked_for(self, key: str) -> float:
         """Seconds remaining in the lockout (0 when free)."""

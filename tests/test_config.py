@@ -46,8 +46,8 @@ def test_strong_secrets_are_not_flagged_as_insecure():
 def test_empty_secrets_are_rejected_as_insecure():
     settings = Settings(
         _env_file=None,
-        admin_password="",  # nosec B105 - empty is the case under test
-        admin_secret_key="",  # nosec B105
+        admin_password="",  # nosec B106 - empty is the case under test
+        admin_secret_key="",  # nosec B106
     )
     assert settings.has_empty_secrets is True
     assert settings.uses_insecure_defaults is True

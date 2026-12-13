@@ -1127,8 +1127,8 @@ def test_openapi_is_disabled_for_a_public_host(settings):
     public = settings.model_copy(
         update={
             "allowed_hosts": "imoveis.example.com",
-            "admin_password": "synthetic-password",  # nosec B106 - test fixture
-            "admin_secret_key": "synthetic-secret-key",  # nosec B106 - test fixture
+            "admin_password": "synthetic-password",  # nosec B105 - test fixture
+            "admin_secret_key": "synthetic-secret-key",  # nosec B105 - test fixture
         }
     )
     app = create_app(public)
