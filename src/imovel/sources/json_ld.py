@@ -147,7 +147,7 @@ class JsonLdScraper(Scraper):
         base = f"{self.config.host.rstrip('/')}/{path.strip('/')}/"
         if page <= 1:
             return base
-        return f"{base}?{self.json_ld_config.page_param}={page}"
+        return f"{base}{'&' if '?' in base else '?'}{self.json_ld_config.page_param}={page}"
 
     def _identity(
         self, offer: dict, config: JsonLdConfig

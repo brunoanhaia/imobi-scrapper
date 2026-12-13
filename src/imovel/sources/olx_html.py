@@ -41,7 +41,7 @@ class OlxScraper(BrowserScraper):
     def _page_url(self, page: int) -> str:
         config = self.olx_config
         base = f"{self.config.host.rstrip('/')}/{config.sale_path.strip('/')}"
-        return base if page <= 1 else f"{base}?{config.page_param}={page}"
+        return base if page <= 1 else f"{base}{'&' if '?' in base else '?'}{config.page_param}={page}"
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.olx_config

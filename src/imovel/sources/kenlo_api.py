@@ -41,15 +41,21 @@ PROPERTY_TYPE_MAP = {
 
 def _first(value: Any) -> Decimal | None:
     """Most numeric fields arrive as ``[value, value]`` (min/max pairs)."""
-    if isinstance(value, (list, tuple)):
-        value = value[0] if value else None
-    return parse_decimal(value)
+    values = list(value) if isinstance(value, (list, tuple)) else [value]
+    for candidate in values:
+        number = parse_decimal(candidate)
+        if number is not None and number > 0:
+            return number
+    return None
 
 
 def _first_int(value: Any) -> int | None:
-    if isinstance(value, (list, tuple)):
-        value = value[0] if value else None
-    return parse_int(value)
+    values = list(value) if isinstance(value, (list, tuple)) else [value]
+    for candidate in values:
+        number = parse_int(candidate)
+        if number is not None and number > 0:
+            return number
+    return None
 
 
 class KenloConfig(SourceConfig):
