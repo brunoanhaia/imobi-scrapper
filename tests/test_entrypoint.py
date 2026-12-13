@@ -91,7 +91,12 @@ def test_entrypoint_injects_and_encodes_the_bootstrap_password():
 
 
 def test_entrypoint_leaves_a_url_without_a_user_untouched():
-    url = _run_entrypoint({"DATABASE_URL": "sentinel", "DATABASE_PASSWORD": "secret"})
+    url = _run_entrypoint(
+        {
+            "DATABASE_URL": "sentinel",
+            "DATABASE_PASSWORD": "synthetic-password",  # nosec B105 - test fixture
+        }
+    )
     assert url == "sentinel"
 
 
