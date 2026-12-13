@@ -375,7 +375,7 @@ def _load_filter_options(session: Session) -> dict:
             .where(Listing.is_active.is_(True), Listing.neighborhood.is_not(None))
             .group_by(Listing.neighborhood)
             .order_by(func.count(Listing.id).desc())
-            .limit(40)
+            .limit(100)
         )
     )
     sources = list(
