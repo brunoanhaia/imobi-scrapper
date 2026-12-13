@@ -18,6 +18,7 @@ from ..limits import (
     clamp_count,
     clamp_money,
     truncate,
+    validate_external_id,
 )
 from ..models import Criteria
 
@@ -71,7 +72,12 @@ class RawListing(BaseModel):
     photos: list[str] = Field(default_factory=list)
     photo_large: str | None = None
 
-    @field_validator("external_id", "property_type", "city", "neighborhood", "advertiser", mode="before")
+    @field_validator("external_id", mode="before")
+    @classmethod
+    def _validate_external_id(cls, value: object) -> str | None:
+        return validate_external_id(value)
+
+    @field_validator("property_type", "city", "neighborhood", "advertiser", mode="before")
     @classmethod
     def _truncate_columns(cls, value: object, info) -> object:
         """Keep scraped text inside the Postgres column widths."""

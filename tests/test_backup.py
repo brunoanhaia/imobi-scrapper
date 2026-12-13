@@ -52,11 +52,14 @@ def test_sqlite_restore_removes_wal_sidecars(tmp_path):
     assert not any(sidecar.exists() for sidecar in sidecars)
 
 
-def test_terminate_connections_quotes_special_passwords(tmp_path, monkeypatch):
-    """libpq must receive the decoded password, not a percent-encoded URL fragment."""
+def test_terminate_connections_preserves_credentials_and_tls_options(tmp_path, monkeypatch):
+    """libpq must receive decoded credentials and the TLS options from the URL."""
     settings = Settings(
         _env_file=None,
-        database_url="postgresql+psycopg://app:p%2540ss%20w0rd%27x@db:5432/imovel",
+        database_url=(
+            "postgresql+psycopg://app%40role:p%2540ss%20w0rd%27x@db:5432/imovel"
+            "?sslmode=verify-full&sslrootcert=%2Fcerts%2Froot.pem&connect_timeout=7"
+        ),
         state_dir=str(tmp_path),
         backup_dir=str(tmp_path / "backups"),
     )
@@ -81,5 +84,9 @@ def test_terminate_connections_quotes_special_passwords(tmp_path, monkeypatch):
     manager._terminate_connections()
 
     parsed = conninfo_to_dict(captured["conninfo"])
+    assert parsed["user"] == "app@role"
+    assert parsed["sslmode"] == "verify-full"
+    assert parsed["sslrootcert"] == "/certs/root.pem"
+    assert parsed["connect_timeout"] == "7"
     assert parsed["password"] == "p%40ss w0rd'x"
     assert "pg_terminate_backend" in captured["sql"]

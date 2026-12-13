@@ -21,6 +21,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg.conninfo import make_conninfo
+from sqlalchemy.dialects.postgresql import psycopg as pg_dialect
 from sqlalchemy.engine import make_url
 
 from .config import Settings
@@ -264,17 +265,12 @@ class BackupManager:
             origin.close()
 
     def _terminate_connections(self) -> None:
-        # Build the libpq string with make_conninfo: rendering the SQLAlchemy URL can leave
-        # percent-encoded passwords (spaces, quotes) that libpq rejects.
-        conninfo = make_conninfo(
-            host=self.url.host or "localhost",
-            port=self.url.port or 5432,
-            user=self.url.username or "",
-            password=self.url.password or "",
-            dbname=self.url.database or "",
-            connect_timeout=10,
-        )
+        # Use the same URL interpretation as the application, including decoded
+        # credentials, query options, and repeated host parameters.
         try:
+            args, options = pg_dialect.dialect().create_connect_args(self.url)
+            defaults = {"host": "localhost", "port": 5432, "connect_timeout": 10}
+            conninfo = make_conninfo(*args, **(defaults | options))
             with psycopg.connect(conninfo, autocommit=True) as connection:
                 connection.execute(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "

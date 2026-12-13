@@ -6,13 +6,13 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, quote
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import aliased
 
+from .limits import COUNT_MAX
 from .models import Listing, Triage
 
 MAX_FILTER_DECIMAL = Decimal("10000000000")
-MAX_BEDROOMS = 20
 
 
 def _decimal(value: str | None) -> Decimal | None:
@@ -36,7 +36,8 @@ def _bedrooms(value: str | None) -> int | None:
         number = int(value)
     except (TypeError, ValueError, OverflowError):
         return None
-    return number if 0 <= number <= MAX_BEDROOMS else None
+    # One bounded value represents every minimum that no valid listing can meet.
+    return min(number, COUNT_MAX + 1) if number >= 0 else None
 
 
 @dataclass
@@ -140,7 +141,8 @@ def _apply_filters(statement, filters: Filters):
     if filters.neighborhoods:
         statement = statement.where(Listing.neighborhood.in_(filters.neighborhoods))
     if filters.bedrooms:
-        statement = statement.where(Listing.bedrooms >= filters.bedrooms)
+        condition = Listing.bedrooms >= filters.bedrooms if filters.bedrooms <= COUNT_MAX else false()
+        statement = statement.where(condition)
     if filters.property_type:
         statement = statement.where(Listing.property_type == filters.property_type)
     if filters.source_id:

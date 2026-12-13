@@ -32,17 +32,16 @@ elif [ -n "${DATABASE_PASSWORD:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
     DATABASE_URL=$(
         python3 - "$DATABASE_URL" "$DATABASE_PASSWORD" <<'PY'
 import sys
-from urllib.parse import quote, urlsplit, urlunsplit
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 url, password = sys.argv[1], sys.argv[2]
-parts = urlsplit(url)
-user = parts.username or ""
-if not user:
+try:
+    parts = make_url(url, keep_blank_values=True)
+except ArgumentError:
     print(url)
-    raise SystemExit(0)
-hostpart = parts.netloc.rsplit("@", 1)[-1]
-netloc = f"{user}:{quote(password, safe='')}@{hostpart}"
-print(urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)))
+else:
+    print(parts.set(password=password).render_as_string(hide_password=False) if parts.username else url)
 PY
     )
     export DATABASE_URL

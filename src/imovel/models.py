@@ -28,6 +28,7 @@ from .limits import (
     clamp_money,
     clamp_price,
     truncate,
+    validate_external_id,
 )
 
 CASCADE_ALL = "all, delete-orphan"
@@ -157,7 +158,11 @@ class Listing(Base):
         back_populates="listing", cascade=CASCADE_ALL
     )
 
-    @validates("external_id", "property_type", "city", "neighborhood", "advertiser")
+    @validates("external_id")
+    def _validate_external_id(self, _key: str, value: object) -> str | None:
+        return validate_external_id(value)
+
+    @validates("property_type", "city", "neighborhood", "advertiser")
     def _truncate_columns(self, key: str, value: object) -> object:
         """Keep every writer (scraper, admin, import) inside the Postgres column widths."""
         return truncate(value, STRING_LIMITS[key])

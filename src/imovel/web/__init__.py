@@ -184,7 +184,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     context = {
         "request": request,
         "cards": cards,
-        "has_next": has_next,
+        "has_next": has_next and page < MAX_PAGE,
         "next_url": next_url,
         "total": total,
         "mode": mode,

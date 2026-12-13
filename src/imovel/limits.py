@@ -26,6 +26,17 @@ STRING_LIMITS = {
 }
 
 
+def validate_external_id(value: object) -> str | None:
+    """Keep the full identity or reject it if it cannot fit in the database."""
+    if value is None:
+        return None
+    identifier = str(value)
+    limit = STRING_LIMITS["external_id"]
+    if len(identifier) > limit:
+        raise ValueError(f"external_id must be at most {limit} characters")
+    return identifier
+
+
 def truncate(value: object, limit: int) -> object:
     """Return ``value`` as text capped at ``limit`` characters (``None`` stays ``None``)."""
     if value is None:

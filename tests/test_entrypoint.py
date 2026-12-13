@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import os
 import subprocess  # nosec B404 - the entrypoint is a shell script under test
+import sys
 from pathlib import Path
+
+from sqlalchemy.engine import make_url
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "app-entrypoint.sh"
 
 
 def _entrypoint_env(extra: dict[str, str]) -> dict[str, str]:
-    env = {"PATH": os.environ["PATH"]}
+    env = {"PATH": os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"]))}
     env.update(extra)
     return env
 
@@ -90,14 +93,34 @@ def test_entrypoint_injects_and_encodes_the_bootstrap_password():
     )
 
 
-def test_entrypoint_leaves_a_url_without_a_user_untouched():
+def test_entrypoint_uses_sqlalchemy_url_syntax():
+    password = "p@ss/word% +"
     url = _run_entrypoint(
         {
-            "DATABASE_URL": "sentinel",
+            "DATABASE_URL": (
+                "postgresql+psycopg://user#name@[::1]:5432/my%20db"
+                "?host=first&host=second&sslmode=verify-full&application_name="
+            ),
+            "DATABASE_PASSWORD": password,
+        }
+    )
+    parsed = make_url(url, keep_blank_values=True)
+    assert (parsed.username, parsed.password) == ("user#name", password)
+    assert (parsed.host, parsed.port, parsed.database) == ("::1", 5432, "my db")
+    assert parsed.query == {
+        "host": ("first", "second"), "sslmode": "verify-full", "application_name": ""
+    }
+
+
+def test_entrypoint_leaves_a_url_without_a_user_untouched():
+    original = "postgresql+psycopg://db:5432/imovel?sslmode=require&application_name="
+    url = _run_entrypoint(
+        {
+            "DATABASE_URL": original,
             "DATABASE_PASSWORD": "synthetic-password",  # nosec B105 - test fixture
         }
     )
-    assert url == "sentinel"
+    assert url == original
 
 
 def test_entrypoint_prefers_the_app_role_over_the_bootstrap_password():
