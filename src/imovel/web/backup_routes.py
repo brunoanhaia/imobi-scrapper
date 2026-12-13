@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import secrets
 import tempfile
 from pathlib import Path
 from typing import Annotated
@@ -13,27 +12,13 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from ..auth import secret_matches
 from ..backup import BackupBusy, BackupError, BackupManager
-from .common import ensure_auth, settings_of, templates
+from .common import CSRF_INVALID, csrf_token, ensure_auth, settings_of, templates, verify_csrf
 
 BACKUP_TEMPLATE = "backup.html"
-CSRF_INVALID = "sessão expirada; recarregue a página"
 BACKUP_DISABLED = "backup desabilitado"
 NOT_FOUND = "backup não encontrado"
-
-
-def _csrf_token(request: Request) -> str:
-    token = request.session.get("csrf")
-    if not token:
-        token = secrets.token_urlsafe(32)
-        request.session["csrf"] = token
-    return token
-
-
-def _check_csrf(request: Request, token: str) -> None:
-    expected = request.session.get("csrf") or ""
-    if not expected or not secrets.compare_digest(expected, token):
-        raise HTTPException(status_code=400, detail=CSRF_INVALID)
 
 
 def _context(request: Request, **extra: object) -> dict:
@@ -41,7 +26,7 @@ def _context(request: Request, **extra: object) -> dict:
     settings = settings_of(request)
     context: dict[str, object] = {
         "request": request,
-        "csrf": _csrf_token(request),
+        "csrf": csrf_token(request),
         "safety": manager.safety_dumps(),
         "max_mb": settings.backup_max_upload_mb,
         "error": None,
@@ -101,7 +86,7 @@ def backup_download(request: Request, csrf: str = Form(...)) -> Response:
     ensure_auth(request)
     if not settings_of(request).backup_enabled:
         raise HTTPException(status_code=404, detail=BACKUP_DISABLED)
-    _check_csrf(request, csrf)
+    verify_csrf(request, csrf)
     manager: BackupManager = request.app.state.backup
     try:
         path, filename = manager.create_download()
@@ -136,10 +121,10 @@ async def backup_restore(
     settings = settings_of(request)
     if not settings.backup_enabled:
         raise HTTPException(status_code=404, detail=BACKUP_DISABLED)
-    _check_csrf(request, csrf)
+    verify_csrf(request, csrf)
     if confirmation.strip().upper() != "RESTAURAR":
         return _error_page(request, "Digite RESTAURAR para confirmar a substituição dos dados.")
-    if not secrets.compare_digest(password, settings.admin_password):
+    if not secret_matches(password, settings.admin_password):
         return _error_page(request, "Senha do admin incorreta.")
 
     limit = settings.backup_max_upload_mb * 1024 * 1024

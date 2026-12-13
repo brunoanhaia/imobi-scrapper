@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from . import __version__
 from .admin import build_admin
+from .auth import LoginLimiter
 from .config import Settings, get_settings
 from .db import ensure_schema, init_engine, session_scope
 from .web import build_web
@@ -33,8 +34,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ensure_schema(settings)
 
     app = FastAPI(title="imovel-scrapper", version=__version__, lifespan=_lifespan)
-    build_admin(app, engine, settings)
-    build_web(app, settings)
+    rate_limiter = LoginLimiter()
+    app.state.login_limiter = rate_limiter
+    build_admin(app, engine, settings, rate_limiter)
+    build_web(app, settings, rate_limiter)
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:

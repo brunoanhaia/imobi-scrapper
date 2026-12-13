@@ -44,6 +44,7 @@ DEFAULT_NEGATIVE_TTL_SECONDS = 86400
 DEFAULT_CACHE_MAX_MB = 2048
 DEFAULT_TIMEOUT = 10.0  # shorter than request_timeout: images are on the page's critical path
 CACHE_TARGET_RATIO = 0.9
+MAX_WIDTH = 4096
 
 
 class ImageError(Exception):
@@ -118,7 +119,7 @@ class ImageProxy:
         if miss_age is not None:
             ttl = getattr(self.settings, "images_negative_ttl_seconds", DEFAULT_NEGATIVE_TTL_SECONDS)
             if miss_age < ttl:
-                logger.debug("image negative cache hit for %s", effective_url)
+                logger.debug("image negative cache hit for %s", key)
                 raise ImageUnavailable(f"recent upstream failure for {effective_url}")
             self._unlink(self._miss_path(key))
 
@@ -134,7 +135,7 @@ class ImageProxy:
 
         self._write_cache(key, effective_url, content, media_type)
         self._note_write(len(content))
-        logger.debug("cached image %s (%s bytes)", effective_url, len(content))
+        logger.debug("cached image %s (%s bytes)", key, len(content))
         return content, media_type
 
     def _rewrite(self, url: str, width: int | None) -> str:
@@ -144,10 +145,11 @@ class ImageProxy:
         # px). Hosts without the parameter are passed through untouched.
         if not width:
             return url
+        width = max(1, min(int(width), MAX_WIDTH))
         if not DIMENSION_PATTERN.search(url):
             return url
-        height = max(1, int(width) * 3 // 4)
-        return DIMENSION_PATTERN.sub(f"dimension={int(width)}x{height}", url)
+        height = max(1, width * 3 // 4)
+        return DIMENSION_PATTERN.sub(f"dimension={width}x{height}", url)
 
     def _validate_url(self, url: str) -> str:
         """Validate scheme, userinfo and host; return the normalised host."""
@@ -179,6 +181,7 @@ class ImageProxy:
 
     def _download(self, url: str, referer: str) -> tuple[bytes, str]:
         """Fetch an image and enforce the response size limit."""
+        host = urlparse(url).netloc
         headers = {
             "User-Agent": self._user_agent,
             "Referer": referer,
@@ -187,22 +190,26 @@ class ImageProxy:
         try:
             with self._client.stream("GET", url, headers=headers) as response:
                 if response.status_code != 200:
-                    logger.warning("image request for %s returned HTTP %s", url, response.status_code)
+                    logger.warning("image request for %s returned HTTP %s", host, response.status_code)
                     raise ImageUnavailable(f"HTTP {response.status_code} for {url}")
 
                 media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 if not media_type.startswith("image/"):
-                    logger.warning("image request for %s returned content type %r", url, media_type)
+                    logger.warning("image request for %s returned content type %r", host, media_type)
                     raise ImageUnavailable(f"non-image content type for {url}")
+                if media_type.startswith("image/svg"):
+                    # SVG can carry script; serving it from our origin would be same-origin XSS.
+                    logger.warning("image request for %s returned an SVG", host)
+                    raise ImageUnavailable(f"SVG images are not proxied: {url}")
 
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
                     if len(data) > max_bytes:
-                        logger.warning("image request for %s exceeded %s bytes", url, max_bytes)
+                        logger.warning("image request for %s exceeded %s bytes", host, max_bytes)
                         raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
         except httpx.HTTPError as exc:
-            logger.warning("image request for %s failed: %s", url, exc)
+            logger.warning("image request for %s failed: %s", host, exc)
             raise ImageUnavailable(f"failed to fetch image {url}") from exc
         return bytes(data), media_type
 

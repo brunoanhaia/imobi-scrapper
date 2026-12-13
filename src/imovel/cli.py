@@ -20,6 +20,12 @@ from .seed import seed as run_seed
 from .sources import describe_types, load_all
 
 app = typer.Typer(help="Aggregate for-sale real estate listings in Rio Claro/SP.", no_args_is_help=True)
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _is_loopback(host: str) -> bool:
+    """Whether the bind address is only reachable from this machine."""
+    return host in LOOPBACK_HOSTS
 
 
 def _setup_logging() -> None:
@@ -217,8 +223,22 @@ def serve(
 
     from .server import create_app
 
+    settings = get_settings()
+    insecure = settings.uses_insecure_defaults and not settings.allow_insecure_defaults
+    # Placeholder credentials are tolerated on loopback for convenience, but an empty secret
+    # is never safe: an empty signing key would make the session cookie forgeable.
+    if insecure and (not _is_loopback(host) or settings.has_empty_secrets):
+        typer.secho(
+            "Refusing to serve on a public interface with development credentials. "
+            "Set ADMIN_PASSWORD and ADMIN_SECRET_KEY (or ALLOW_INSECURE_DEFAULTS=true "
+            "for local development).",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
     uvicorn.run(
-        create_app(),
+        create_app(settings),
         host=host,
         port=port,
         reload=reload,

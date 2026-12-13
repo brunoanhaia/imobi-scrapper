@@ -102,3 +102,18 @@ def test_transport_failure_does_not_deactivate(db):
 
     with session_scope(db) as session:
         assert all(listing.is_active for listing in session.scalars(select(Listing)).all())
+
+
+def test_private_listing_url_is_never_fetched(db):
+    """A scraped URL pointing at loopback/private space must not trigger a request."""
+    with session_scope(db) as session:
+        session.add(_listing("agency", "9", "http://127.0.0.1:8080/admin"))
+
+    client = FakeClient(dead_url="https://none.example.com/x")
+    result = check_links(db, limit=10, client=client)  # type: ignore[arg-type]
+
+    assert "http://127.0.0.1:8080/admin" not in client.calls
+    assert result.failed == 1
+    with session_scope(db) as session:
+        private = session.scalar(select(Listing).where(Listing.external_id == "9"))
+    assert private.is_active is True

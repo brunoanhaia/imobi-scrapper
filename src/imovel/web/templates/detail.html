@@ -2,7 +2,7 @@
 
 {% block content %}
 <div class="detail">
-  <a class="back" href="javascript:history.back()">← voltar</a>
+  <a class="back" href="/novos" data-back-link>← voltar</a>
 
   <h1 class="detail-title">
     {{ listing.property_type|capitalize }} em {{ listing.neighborhood or 'Rio Claro' }}

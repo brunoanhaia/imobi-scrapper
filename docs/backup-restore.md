@@ -15,6 +15,11 @@ The dump is a Postgres custom-format archive produced by `pg_dump 16` inside the
 It contains every listing, the triage (gostei/talvez/não/notas), price history, runs and the
 criteria row. Keep a copy outside the Dockhand host: the file is the disaster-recovery artifact.
 
+> **Only restore dumps you produced.** `pg_restore` executes the SQL stored in the archive, so
+> a malicious `.dump` is equivalent to running arbitrary SQL as the database role (and can
+> reach `COPY ... FROM PROGRAM` when that role is a superuser). Treat a backup from a third
+> party as untrusted code; restoring it is an administrative action, not a data import.
+
 ## Restore a backup
 
 1. Open `/backup`, choose the `.dump` file, type the **admin password** and type `RESTAURAR`.

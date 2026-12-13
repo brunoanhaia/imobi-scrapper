@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import secrets
 from datetime import UTC, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -12,8 +11,9 @@ from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from sqladmin.filters import BooleanFilter
 from starlette.requests import Request
-from starlette.responses import StreamingResponse
+from starlette.responses import Response, StreamingResponse
 
+from .auth import LoginLimiter, login_keys, secret_matches
 from .config import Settings, get_settings
 from .export import csv_from_rows, json_from_rows, listing_row
 from .models import Criteria, Listing, Run, Source, Triage
@@ -58,20 +58,39 @@ def _fmt_int(model: object, attr: object) -> str:
 class AdminAuth(AuthenticationBackend):
     """Session cookie auth driven by ADMIN_USER / ADMIN_PASSWORD."""
 
-    def __init__(self, settings: Settings) -> None:
-        """Keep the settings used to validate the session cookie."""
-        super().__init__(secret_key=settings.admin_secret_key)
+    def __init__(self, settings: Settings, limiter: LoginLimiter) -> None:
+        """Keep the settings used to validate the session cookie and the shared throttle."""
+        super().__init__(
+            secret_key=settings.admin_secret_key,
+            max_age=settings.session_max_age_seconds,
+            same_site="lax",
+            https_only=settings.session_https_only,
+        )
         self.settings = settings
+        self.limiter = limiter
 
-    async def login(self, request: Request) -> bool:
+    async def login(self, request: Request) -> Response | bool:
         form = await request.form()
         username = str(form.get("username") or "")
         password = str(form.get("password") or "")
-        if secrets.compare_digest(username, self.settings.admin_user) and secrets.compare_digest(
+        keys = login_keys(request.client.host if request.client else None, username)
+        wait = max(self.limiter.locked_for(key) for key in keys)
+        if wait > 0:
+            return Response(
+                "Muitas tentativas de login. Tente novamente em instantes.",
+                status_code=429,
+                media_type="text/plain",
+            )
+        if secret_matches(username, self.settings.admin_user) and secret_matches(
             password, self.settings.admin_password
         ):
+            for key in keys:
+                self.limiter.reset(key)
+            request.session.clear()
             request.session.update({"authenticated": True})
             return True
+        for key in keys:
+            self.limiter.register_failure(key)
         return False
 
     async def logout(self, request: Request) -> bool:
@@ -242,11 +261,11 @@ class RunAdmin(ModelView, model=Run):
 MODEL_VIEWS = (ListingAdmin, TriageAdmin, SourceAdmin, CriteriaAdmin, RunAdmin)
 
 
-def build_admin(app, engine, settings: Settings) -> Admin:
+def build_admin(app, engine, settings: Settings, limiter: LoginLimiter) -> Admin:
     admin = Admin(
         app,
         engine=engine,
-        authentication_backend=AdminAuth(settings),
+        authentication_backend=AdminAuth(settings, limiter),
         title="Imovel Scrapper",
         base_url="/admin",
     )

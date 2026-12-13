@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     # Reverse proxy / public deployment.
     session_https_only: bool = False
     allowed_hosts: str = ""
+    # Signing-cookie lifetime. Short enough that a copied cookie expires, long enough for a
+    # daily-use triage UI.
+    session_max_age_seconds: int = 7 * 24 * 3600
+    # Escape hatch for local development with the shipped placeholder credentials.
+    allow_insecure_defaults: bool = False
 
     # On-demand backup page: dumps are downloaded by the browser and restores are uploaded.
     backup_enabled: bool = True
@@ -86,15 +91,30 @@ class Settings(BaseSettings):
         # public domain; accept it without weakening the domain restriction.
         return [*hosts, "localhost", "127.0.0.1"] if hosts else []
 
+    @property
+    def has_empty_secrets(self) -> bool:
+        """True when a secret was left blank (an empty password or signing key is unusable)."""
+        return not self.admin_password or not self.admin_secret_key
+
+    @property
+    def uses_insecure_defaults(self) -> bool:
+        """True when the shipped placeholder credentials or an empty secret is in use."""
+        return (
+            self.admin_password in {"admin", "change-me"}
+            or self.admin_secret_key in {"insecure-development-key", "change-me-too"}
+            or self.has_empty_secrets
+        )
+
     @model_validator(mode="after")
     def _reject_development_secrets(self) -> Settings:
         """Refuse the shipped development secrets once a public host is configured."""
-        if not self.allowed_hosts:
+        if not self.allowed_hosts or self.allow_insecure_defaults:
             return self
-        if self.admin_password in {"admin", "change-me", ""}:
-            raise ValueError("ADMIN_PASSWORD is still a development default")
-        if self.admin_secret_key in {"insecure-development-key", "change-me-too", ""}:
-            raise ValueError("ADMIN_SECRET_KEY is still a development default")
+        if self.uses_insecure_defaults:
+            raise ValueError(
+                "ADMIN_PASSWORD/ADMIN_SECRET_KEY are still development defaults; "
+                "set strong values or ALLOW_INSECURE_DEFAULTS=true for local development"
+            )
         return self
 
     @property

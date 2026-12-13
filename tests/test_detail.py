@@ -6,10 +6,18 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from imovel import detail
-from imovel.detail import DetailFetchError, ListingDetail, extract_detail, fetch_detail
+from imovel.detail import (
+    DETAIL_MAX_BYTES,
+    DetailFetchError,
+    ListingDetail,
+    extract_detail,
+    fetch_detail,
+)
+from imovel.netguard import OutboundURLRejected
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DETAIL_URL = "https://www.chavesnamao.com.br/imovel/casa-jardim-claret-id-123456"
@@ -178,3 +186,20 @@ def test_fetch_detail_raises_on_http_error(monkeypatch, settings):
 
     with pytest.raises(DetailFetchError, match="HTTP 404 for"):
         fetch_detail(DETAIL_URL, settings)
+
+
+def test_fetch_detail_rejects_private_urls(settings):
+    """The detail fetch is driven by scraped URLs, so loopback targets are refused."""
+    with pytest.raises(OutboundURLRejected):
+        fetch_detail("http://127.0.0.1:8000/admin", settings)
+
+
+def test_fetch_detail_caps_the_response_size(settings):
+    """A huge page must not be buffered in memory when the web client streams it."""
+    payload = b"x" * (DETAIL_MAX_BYTES + 1)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, headers={"Content-Type": "text/html"}, content=payload)
+    )
+    with httpx.Client(transport=transport) as client:
+        with pytest.raises(DetailFetchError, match="exceeds"):
+            fetch_detail("https://example.com/imovel/1", settings, client=client)

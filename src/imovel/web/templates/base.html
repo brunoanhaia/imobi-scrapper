@@ -4,19 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
+  <meta name="csrf-token" content="{{ csrf_token(request) }}">
   <title>{% block title %}{{ title or "Imóveis" }}{% endblock %} · Rio Claro</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/ui.js" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf_token(request) }}"}'>
   <header class="topbar">
     <a class="brand" href="/novos">Imóveis Rio Claro</a>
     {% if request.session.get('authenticated') %}
       <a class="link" href="/backup">backup</a>
     {% endif %}
     <form method="post" action="/logout" class="logout-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
       <button type="submit" class="link">sair</button>
     </form>
   </header>

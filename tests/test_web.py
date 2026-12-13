@@ -119,6 +119,13 @@ def _login(client: TestClient) -> None:
         "/login", data={"username": "admin", "password": "secret"}, follow_redirects=False  # nosec B105
     )
     assert response.status_code == 303
+    # The triage UI writes the session CSRF token into the base template; HTMX sends it as a
+    # header, so do the same for the plain TestClient requests that follow. The detail page is
+    # used because it renders the base without warming the filter-options cache.
+    page = client.get("/imovel/1")
+    match = re.search(r'name="csrf-token" content="([^"]+)"', page.text)
+    if match is not None:
+        client.headers["X-CSRF-Token"] = match.group(1)
 
 
 def test_requires_login(client):
@@ -941,3 +948,84 @@ def test_allowed_hosts_rejects_unknown_domains(settings):
     with TestClient(app) as client:
         assert client.get("/login", headers={"host": "imoveis.example.com"}).status_code == 200
         assert client.get("/login", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_triage_requires_a_csrf_token(client):
+    """A logged-in write without the session token is rejected."""
+    client.post(
+        "/login", data={"username": "admin", "password": "secret"}, follow_redirects=False  # nosec B105
+    )
+    response = client.post("/triagem/1", data={"decision": "yes"})
+    assert response.status_code == 400
+
+
+def test_triage_accepts_the_form_field_token(client):
+    """Plain HTML forms (deck/bulk) send the token as a hidden field."""
+    _login(client)
+    token = client.headers.pop("X-CSRF-Token")
+    response = client.post("/triagem/1", data={"decision": "yes", "csrf": token})
+    assert response.status_code == 200
+
+
+def test_triage_rejects_a_wrong_csrf_token(client):
+    _login(client)
+    client.headers["X-CSRF-Token"] = "wrong"
+    assert client.post("/triagem/1", data={"decision": "yes"}).status_code == 400
+
+
+def test_login_rejects_non_ascii_credentials_without_crashing(client):
+    response = client.post("/login", data={"username": "usuário", "password": "x"})
+    assert response.status_code == 401
+
+
+def test_admin_login_uses_the_shared_limiter(client):
+    for _ in range(5):
+        response = client.post("/admin/login", data={"username": "admin", "password": "wrong"})
+        assert response.status_code == 400
+    assert client.post("/admin/login", data={"username": "admin", "password": "wrong"}).status_code == 429
+
+
+def test_baseline_security_headers_are_sent(client):
+    response = client.get("/login")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+def test_security_headers_skip_the_admin(client):
+    response = client.get("/admin/login")
+    assert "content-security-policy" not in response.headers
+
+
+def test_detail_uses_a_safe_back_link(client):
+    _login(client)
+    body = client.get("/imovel/1").text
+    assert "javascript:" not in body
+    assert "data-back-link" in body
+
+
+def test_invalid_page_number_is_tolerated(client):
+    _login(client)
+    assert client.get("/novos?page=abc").status_code == 200
+
+
+def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
+    _login(client)
+    response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-security-policy"] == "default-src 'none'; sandbox"
+
+    assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 0}).status_code == 422
+    assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 99999}).status_code == 422
+
+
+def test_restore_rejects_a_non_ascii_password_without_crashing(client):
+    _login(client)
+    token = _csrf(client)
+    response = client.post(
+        "/backup/restore",
+        data={"csrf": token, "password": "senhã", "confirmation": "RESTAURAR"},
+        files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
+    )
+    assert response.status_code == 400
+    assert "Senha do admin" in response.text

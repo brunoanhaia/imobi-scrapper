@@ -61,8 +61,11 @@
     var remaining = [];
     var sent = 0;
 
+    var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    var csrf = csrfMeta ? csrfMeta.getAttribute('content') : '';
+
     queue.forEach((item) => {
-      var body = new URLSearchParams({ decision: item.decision, mode: 'queue' });
+      var body = new URLSearchParams({ decision: item.decision, mode: 'queue', csrf: csrf });
       window
         .fetch('/triagem/' + item.id, {
           method: 'POST',
@@ -113,6 +116,15 @@
     if (event.target.closest('a, button, form.deck-actions')) return;
     var href = card.dataset.href;
     if (href.startsWith('/') && !href.startsWith('//')) window.location.assign(href);
+  });
+
+  // "Voltar" uses history when available (the href is a safe fallback for direct visits).
+  document.addEventListener('click', (event) => {
+    var back = event.target.closest('[data-back-link]');
+    if (!back) return;
+    if (window.history.length <= 1) return;
+    event.preventDefault();
+    window.history.back();
   });
 
   // The browser can restore a list from bfcache after a triage; reload so the card is gone.

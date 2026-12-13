@@ -107,8 +107,33 @@ http:
   cache first.
 - `SESSION_HTTPS_ONLY=true` marks the session cookie `Secure`; `ALLOWED_HOSTS` is the public
   hostname.
-- `FORWARDED_ALLOW_IPS="*"` is safe here because the app is not reachable outside the Docker
-  network that contains Traefik.
+- `FORWARDED_ALLOW_IPS` defaults to `*`, which trusts `X-Forwarded-For` from any peer. The app
+  is not published outside the Docker network, but any container on the Traefik network could
+  spoof the header. When the Traefik network CIDR is known, set it here (for example
+  `FORWARDED_ALLOW_IPS=172.20.0.0/16`). The login throttle also keeps a per-username bucket,
+  so rotating the header does not remove the account lockout.
 - The app always accepts the `localhost`/`127.0.0.1` Host headers so the container healthcheck
   works; `ALLOWED_HOSTS` still restricts the public domain.
 - Rotate the four secrets before the first deploy; never commit a real `.env`.
+
+## Least-privilege database role
+
+`POSTGRES_USER` is the cluster superuser created by the Postgres image, and the application
+uses it for dumps and restores. A `.dump` is executable SQL, so a compromised superuser role
+turns "restore a backup" into arbitrary command execution inside the database container. For a
+new deployment, create an application role during the Postgres bootstrap (or manually before
+the first `imovel seed`) and point `DATABASE_URL` at it:
+
+```sql
+CREATE ROLE imovel_app LOGIN PASSWORD '<same value as POSTGRES_PASSWORD>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+GRANT pg_signal_backend TO imovel_app;      -- used to stop sessions before a restore
+ALTER DATABASE imovel OWNER TO imovel_app;  -- connect to the database before the next two lines
+ALTER SCHEMA public OWNER TO imovel_app;
+-- Existing data only (run as the superuser, connected to the imovel database):
+REASSIGN OWNED BY imovel TO imovel_app;
+```
+
+Then use `postgresql+psycopg://imovel_app:<password>@db:5432/imovel` in `DATABASE_URL`. Run the
+migration on a maintenance window: a restore or a schema change performed while the old role
+still owns objects will need the superuser. Dumps stay compatible because both roles use
+`--no-owner --no-privileges`.

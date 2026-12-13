@@ -323,3 +323,15 @@ def test_lru_eviction_removes_oldest_entry(tmp_path: Path) -> None:
     assert newer.exists()
     # The freshly stored entry survives alongside the newer pre-existing file.
     assert len(list(cache_dir.glob("*.bin"))) == 2
+
+
+def test_rejects_svg_images(tmp_path: Path) -> None:
+    """SVG can carry script, so it must never be served from the app origin."""
+    proxy_settings = make_settings()
+    transport = make_image_transport(
+        content=b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        content_type="image/svg+xml",
+    )
+    with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
+        with pytest.raises(ImageUnavailable):
+            proxy.fetch("https://cdn.example.com/photo.svg")

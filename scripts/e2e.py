@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -114,6 +115,7 @@ def main() -> None:
 
     os.environ["DATABASE_URL"] = database_url
     os.environ.setdefault("ADMIN_PASSWORD", "e2e")
+    os.environ.setdefault("ADMIN_SECRET_KEY", secrets.token_hex(32))
 
     from imovel.config import get_settings
 

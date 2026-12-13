@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import threading
-import time
+import secrets
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException, Request
+from fastapi import Form, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
+from ..auth import secret_matches
 from ..backup import human_size
 from ..config import Settings, get_settings
 
@@ -20,47 +20,33 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.auto_reload = False
 _DISPLAY_TZ = ZoneInfo(get_settings().tz)
 
+CSRF_SESSION_KEY = "csrf"
+CSRF_HEADER = "X-CSRF-Token"
+CSRF_INVALID = "sessão expirada; recarregue a página"
 
-class LoginLimiter:
-    """Process-local failed-login throttle: N failures in a window, then a lockout."""
 
-    def __init__(self, attempts: int = 5, window: float = 300.0, lockout: float = 300.0) -> None:
-        """Configure the failure budget and the lockout duration."""
-        self.attempts = attempts
-        self.window = window
-        self.lockout = lockout
-        self._failures: dict[str, list[float]] = {}
-        self._locked_until: dict[str, float] = {}
-        self._lock = threading.Lock()
+def csrf_token(request: Request) -> str:
+    """Return the session CSRF token, creating it on first use."""
+    token = request.session.get(CSRF_SESSION_KEY)
+    if not token:
+        token = secrets.token_urlsafe(32)
+        request.session[CSRF_SESSION_KEY] = token
+    return token
 
-    def locked_for(self, key: str) -> float:
-        """Seconds remaining in the lockout (0 when the key is free)."""
-        now = time.monotonic()
-        with self._lock:
-            until = self._locked_until.get(key)
-            if until is None:
-                return 0.0
-            if until <= now:
-                self._locked_until.pop(key, None)
-                return 0.0
-            return until - now
 
-    def register_failure(self, key: str) -> None:
-        """Record a failed attempt and start the lockout once the budget is spent."""
-        now = time.monotonic()
-        with self._lock:
-            failures = [at for at in self._failures.get(key, []) if now - at < self.window]
-            failures.append(now)
-            if len(failures) >= self.attempts:
-                self._locked_until[key] = now + self.lockout
-                failures = []
-            self._failures[key] = failures
+templates.env.globals["csrf_token"] = csrf_token
 
-    def reset(self, key: str) -> None:
-        """Clear the failures after a successful login."""
-        with self._lock:
-            self._failures.pop(key, None)
-            self._locked_until.pop(key, None)
+
+def verify_csrf(request: Request, token: str | None) -> None:
+    """Reject a state-changing request whose token does not match the session."""
+    expected = request.session.get(CSRF_SESSION_KEY) or ""
+    if not expected or not token or not secret_matches(token, expected):
+        raise HTTPException(status_code=400, detail=CSRF_INVALID)
+
+
+def require_csrf(request: Request, csrf: str | None = Form(default=None)) -> None:
+    """FastAPI dependency: accept the token as a form field or as the ``X-CSRF-Token`` header."""
+    verify_csrf(request, csrf or request.headers.get(CSRF_HEADER))
 
 
 def _brl(value: object) -> str:

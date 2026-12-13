@@ -6,7 +6,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
       # Only for local development (running `imovel serve` outside the container).
@@ -24,12 +24,14 @@ services:
     build: .
     image: imovel-scrapper:latest
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
       ADMIN_USER: ${ADMIN_USER}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:?Set ADMIN_SECRET_KEY}
+      SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-604800}
       CRITERIA_MIN_PRICE: ${CRITERIA_MIN_PRICE}
       CRITERIA_MAX_PRICE: ${CRITERIA_MAX_PRICE}
       RATE_LIMIT_SECONDS: ${RATE_LIMIT_SECONDS}
@@ -73,7 +75,7 @@ services:
     image: imovel-scrapper:latest
     build: .
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
       CRITERIA_MIN_PRICE: ${CRITERIA_MIN_PRICE}
       CRITERIA_MAX_PRICE: ${CRITERIA_MAX_PRICE}
       RATE_LIMIT_SECONDS: ${RATE_LIMIT_SECONDS}

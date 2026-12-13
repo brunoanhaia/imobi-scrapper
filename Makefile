@@ -21,7 +21,7 @@ down: ## stop everything
 	$(COMPOSE) down
 
 dev: ## run the web UI locally against the compose database (no image build)
-	DATABASE_URL=postgresql+psycopg://imovel:imovel@127.0.0.1:5432/imovel .venv/bin/imovel serve --port 8080
+	DATABASE_URL=postgresql+psycopg://imovel:imovel@127.0.0.1:5432/imovel .venv/bin/imovel serve --host 127.0.0.1 --port 8080
 
 e2e: ## sandbox server for browser tests (throwaway database imovel_e2e, port 8081)
 	.venv/bin/python scripts/e2e.py --port 8081
