@@ -1827,3 +1827,22 @@ def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
     assert ".deck-card:nth-of-type(2)" in css
     assert ".deck-card:nth-of-type(3)" in css
     assert "touch-action: none;" in css
+
+
+def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
+    from imovel import web
+    from imovel.web.queries import card_payload
+
+    _login(client)
+    with session_scope(settings) as session:
+        card = card_payload(session.get(Listing, 1), None, 1)
+
+    def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, before_id=None):
+        return [card], True, 1
+
+    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    response = client.get("/novos?sort=recent", headers={"HX-Request": "true"})
+    sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
+
+    assert sentinel is not None
+    assert sentinel.attributes["hx-get"] == "/novos?sort=recent&before=1"

@@ -77,7 +77,10 @@ def _apply_mode(statement, mode: str):
     return statement
 
 
-def _paginate(statement, page: int):
+def _paginate(statement, page: int, before_id: int | None = None):
+    if before_id is not None:
+        # Keyset for the default order: triaging a card no longer shifts the next page.
+        return statement.where(Listing.id < before_id).limit(PAGE_SIZE + 1)
     return statement.limit(PAGE_SIZE + 1).offset((page - 1) * PAGE_SIZE)
 
 
@@ -123,6 +126,7 @@ def fetch_cards(
     sort: str = "recent",
     with_total: bool = True,
     settings: Settings | None = None,
+    before_id: int | None = None,
 ) -> tuple[list[dict], bool, int]:
     """Return (cards, has_next, total) for a triage mode; total counts distinct listings."""
     statement = _apply_mode(
@@ -131,7 +135,9 @@ def fetch_cards(
     total = _count_rows(session, filters, mode) if with_total else 0
     statement = _order(statement, sort)
 
-    rows = session.execute(_paginate(statement, page)).all()
+    rows = session.execute(
+        _paginate(statement, page, before_id if sort == "recent" else None)
+    ).all()
     has_next = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
     listings = [listing for listing, _triage in rows]
