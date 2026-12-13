@@ -34,7 +34,13 @@ from ..sessions import EPOCH_FILENAME, SessionEpoch
 from .backup_routes import router as backup_router
 from .common import BASE_DIR, ensure_auth, require_csrf, settings_of, templates
 from .queries import Filters, card_payload, fetch_cards, fetch_deck, filter_options
-from .security import RequestGuardMiddleware, SessionIdleMiddleware
+from .security import (
+    ADMIN_BODY_LIMIT,
+    UNSAFE_METHODS,
+    WEB_BODY_LIMIT,
+    RequestGuardMiddleware,
+    SessionIdleMiddleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +53,7 @@ INVALID_DECISION = "decisão inválida"
 LISTING_NOT_FOUND = "imóvel não encontrado"
 HOME_PATH = "/novos"
 MAX_BULK = 5000
+BULK_TOO_MANY = "muitos imóveis ({limit}+); refine os filtros antes de aplicar em lote"
 LOGIN_TEMPLATE = "login.html"
 PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
@@ -437,6 +444,7 @@ def bulk_preview(
             session.scalar(select(func.count()).select_from(_bulk_statement(filters).subquery()))
             or 0
         )
+    too_many = count > MAX_BULK
     return templates.TemplateResponse(
         request,
         "bulk_confirm.html",
@@ -448,6 +456,8 @@ def bulk_preview(
             "q": q,
             "next_url": _safe_next(next_url) or HOME_PATH,
             "filters": filters,
+            "too_many": too_many,
+            "error": BULK_TOO_MANY.format(limit=MAX_BULK) if too_many else None,
         },
     )
 
@@ -473,9 +483,21 @@ def bulk_apply(
     with session_scope(settings) as session:
         listings = list(session.scalars(_bulk_statement(filters).limit(MAX_BULK + 1)))
         if len(listings) > MAX_BULK:
-            raise HTTPException(
+            return templates.TemplateResponse(
+                request,
+                "bulk_confirm.html",
+                {
+                    "request": request,
+                    "count": len(listings),
+                    "decision": decision,
+                    "decision_label": BULK_ACTIONS[decision],
+                    "q": q,
+                    "next_url": _safe_next(next_url) or HOME_PATH,
+                    "filters": filters,
+                    "too_many": True,
+                    "error": BULK_TOO_MANY.format(limit=MAX_BULK),
+                },
                 status_code=400,
-                detail=f"muitos imóveis ({MAX_BULK}+); refine os filtros antes de aplicar em lote",
             )
         for listing in listings:
             row = session.get(Triage, listing.id)
@@ -806,7 +828,7 @@ def _request_too_large(request: Request) -> bool:
     """Cap write bodies; backup uploads have their own limit."""
     if request.url.path.startswith("/backup"):
         return False
-    limit = 2 * 1024 * 1024 if request.url.path.startswith("/admin") else 128 * 1024
+    limit = ADMIN_BODY_LIMIT if request.url.path.startswith("/admin") else WEB_BODY_LIMIT
     length = request.headers.get("content-length", "")
     return length.isdigit() and int(length) > limit
 
@@ -832,7 +854,7 @@ def _csrf_origin_guard(settings: Settings):
     allowed_origins = {host.lower() for host in settings.allowed_host_list}
 
     async def middleware(request: Request, call_next):
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if request.method in UNSAFE_METHODS:
             if _request_too_large(request):
                 return HTMLResponse("Requisição muito grande", status_code=413)
             if not _origin_allowed(request, allowed_origins):

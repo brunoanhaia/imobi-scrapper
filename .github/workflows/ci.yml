@@ -69,5 +69,7 @@ jobs:
 
       - name: Audit Python dependencies
         run: |
-          pip install --only-binary :all: "pip-audit==2.10.1"
-          pip-audit --local --progress-spinner off
+          pip freeze | grep -v '^imovel-scrapper' > /tmp/runtime-reqs.txt
+          python -m venv /tmp/audit
+          /tmp/audit/bin/pip install --only-binary :all: "pip-audit==2.10.1"
+          /tmp/audit/bin/pip-audit -r /tmp/runtime-reqs.txt --progress-spinner off

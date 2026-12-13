@@ -52,7 +52,7 @@ RUN apt-get update \
     && playwright install --with-deps chromium \
     && chmod -R 755 /ms-playwright \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f\"{sys.version_info.major}.{sys.version_info.minor}\")')/site-packages"
+    && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')/site-packages"
 
 # Application code and packaging (changes on every commit).
 # pip is build-time only: removing it and the build tree drops vendored libraries

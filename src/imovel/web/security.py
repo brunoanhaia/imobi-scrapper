@@ -157,8 +157,7 @@ class _AdminInjector:
 
 
 class RequestGuardMiddleware:
-    """
-    Bound request bodies (including chunked ones) and protect sqladmin from CSRF.
+    """Bound request bodies (including chunked ones) and protect sqladmin from CSRF.
 
     sqladmin templates are not ours, so a double-submit token is injected into every admin
     form by a small script; the value lives in a host-only cookie (``__Host-`` on HTTPS) and is

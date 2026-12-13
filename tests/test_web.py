@@ -1174,7 +1174,8 @@ def test_unsafe_listing_urls_are_never_rendered_as_links(client, settings):
     deck = client.get("/deck").text
 
     assert "javascript:" not in detail
-    assert 'href="#"' in detail
+    assert 'id="detail-link"' not in detail
+    assert "Ver no site" not in detail
     assert "javascript:" not in deck
     assert 'data-external="#"' in deck
 
@@ -1444,3 +1445,16 @@ def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
         follow_redirects=False,
     )
     assert response.status_code == 403
+
+
+def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
+    import imovel.web as web
+
+    monkeypatch.setattr(web, "MAX_BULK", 1)
+    _login(client)
+    response = client.post(
+        "/triagem/lote/preview", data={"decision": "no", "next": "/novos"}
+    )
+    assert response.status_code == 200
+    assert "refine os filtros" in response.text
+    assert 'action="/triagem/lote/aplicar"' not in response.text

@@ -30,8 +30,7 @@ def session_active(
     max_age_seconds: float,
     now: float | None = None,
 ) -> bool:
-    """
-    Return whether a signed session is authenticated, current and within both lifetimes.
+    """Return whether a signed session is authenticated, current and within both lifetimes.
 
     The web middleware and the sqladmin backend share this check so a stale cookie cannot be
     accepted by one path after the other rejects it. ``issued_at`` bounds the absolute
@@ -54,8 +53,7 @@ def session_active(
 
 
 class SessionEpoch:
-    """
-    A random token stored in the shared state volume and copied into each session.
+    """A random token stored in the shared state volume and copied into each session.
 
     Rotating the token invalidates every signed session cookie (logout, incident response).
     The file is shared by all workers and survives a restart; losing it only forces a login.

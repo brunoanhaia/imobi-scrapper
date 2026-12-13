@@ -58,8 +58,7 @@ class HttpClient:
         transport: httpx.BaseTransport | None = None,
         validate_outbound: bool = False,
     ) -> None:
-        """
-        Build the underlying client, the throttle and the counters.
+        """Build the underlying client, the throttle and the counters.
 
         ``validate_outbound`` installs the SSRF guard on every request and redirect. It is
         enabled for listing-driven fetches; scrapers keep using admin-configured hosts.

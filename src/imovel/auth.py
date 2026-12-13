@@ -56,8 +56,7 @@ def _overflow_victims(
 
 
 class LoginLimiter:
-    """
-    Process-local failed-login throttle: N failures in a window, then a lockout.
+    """Process-local failed-login throttle: N failures in a window, then a lockout.
 
     Two buckets are used per attempt (IP and username), so rotating ``X-Forwarded-For`` does
     not bypass the per-account budget. The table is pruned and capped to avoid unbounded
@@ -122,8 +121,7 @@ class LoginLimiter:
             self._last_seen.pop(key, None)
 
     def _prune(self, now: float) -> None:
-        """
-        Drop idle buckets and keep the table under ``max_keys``.
+        """Drop idle buckets and keep the table under ``max_keys``.
 
         Active lockouts are the one thing an attacker cannot cheaply recreate (they need the
         failed attempts again), so overflow evicts un-locked buckets first.
@@ -137,8 +135,7 @@ class LoginLimiter:
 
 
 class SharedLoginLimiter:
-    """
-    File-backed login throttle shared by every worker process.
+    """File-backed login throttle shared by every worker process.
 
     The state file lives in ``STATE_DIR`` (the shared volume), is owner-readable only, and is
     protected by an ``flock`` around every read/modify/write.

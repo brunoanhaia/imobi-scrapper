@@ -1,5 +1,4 @@
-"""
-Bounded response reading and manual redirect handling.
+"""Bounded response reading and manual redirect handling.
 
 Both guards exist for scraped, untrusted URLs: a response must not exhaust memory even when
 it is compressed, and automatic redirects must not read intermediate bodies (httpx does that
@@ -73,8 +72,7 @@ def _decoder(encoding: str):
 
 
 def _inflate(decoder, data: bytes, allowance: int) -> bytes:
-    """
-    Decompress ``data`` while never producing more than ``allowance`` bytes.
+    """Decompress ``data`` while never producing more than ``allowance`` bytes.
 
     ``max_length`` bounds the zlib output of each call; ``unconsumed_tail`` feeds the rest
     back in, so a small gzip payload cannot allocate a huge decoded chunk in one step.
@@ -178,8 +176,7 @@ def stream_with_redirects(
     url: str,
     **kwargs: object,
 ) -> Iterator[httpx.Response]:
-    """
-    Open a stream and follow redirects without reading the intermediate bodies.
+    """Open a stream and follow redirects without reading the intermediate bodies.
 
     Each hop is an independent ``send`` so request hooks (the SSRF guard) run per hop. The
     final response is yielded open for the caller to read and close.
