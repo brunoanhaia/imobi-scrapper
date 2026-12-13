@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.5.1...v0.6.0) (2026-12-13)
+
+
+### Features
+
+* bootstrap database secrets and add the first-run setup screen ([#43](https://github.com/brunoanhaia/imobi-scrapper/issues/43)) ([4355374](https://github.com/brunoanhaia/imobi-scrapper/commit/4355374b570d5e8e03a357faeb91bf47651af27b))
+
+
+### Bug Fixes
+
+* close the regressions found in the mobile and Postgres pass ([#39](https://github.com/brunoanhaia/imobi-scrapper/issues/39)) ([59b2d8f](https://github.com/brunoanhaia/imobi-scrapper/commit/59b2d8f10bddb120f3f71e6484c5417b46dcd172))
+
 ## [0.5.1](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.5.0...v0.5.1) (2026-12-13)
 
 
