@@ -205,6 +205,32 @@ def ensure_schema(settings: Settings) -> None:
 
 
 @contextmanager
+def streaming_session(settings: Settings) -> Iterator[Session]:
+    """A dedicated connection for long downloads, outside the shared application pool."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    url = _database_url_with_password(settings)
+    is_sqlite = url.startswith("sqlite")
+    engine = create_engine(
+        url,
+        poolclass=NullPool,
+        future=True,
+        connect_args={"check_same_thread": False} if is_sqlite else {},
+    )
+    session = sessionmaker(bind=engine, expire_on_commit=False, future=True)()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+        engine.dispose()
+
+
+@contextmanager
 def session_scope(settings: Settings) -> Iterator[Session]:
     session = get_session_factory(settings)()
     try:

@@ -28,7 +28,7 @@ from ..admin_account import SetupState, create_admin, initialize_setup, verify_a
 from ..auth import LoginLimiter, login_keys
 from ..backup import BackupManager
 from ..config import Settings
-from ..db import session_scope
+from ..db import session_scope, streaming_session
 from ..detail import DetailFetchError, fetch_detail
 from ..export import SCOPES, iter_csv, iter_json
 from ..health import banner_message, source_health
@@ -1085,13 +1085,13 @@ def _export_scope(request: Request) -> str:
 
 
 def _csv_stream(settings: Settings, filters: Filters, scope: str) -> Iterator[str]:
-    with session_scope(settings) as session:
+    with streaming_session(settings) as session:
         yield "\ufeff"
         yield from iter_csv(session, filters, scope)
 
 
 def _json_stream(settings: Settings, filters: Filters, scope: str) -> Iterator[str]:
-    with session_scope(settings) as session:
+    with streaming_session(settings) as session:
         yield from iter_json(session, filters, scope)
 
 

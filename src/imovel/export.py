@@ -123,6 +123,26 @@ def _history(session: Session, listing_ids: list[int]) -> dict[int, list[Decimal
     return history
 
 
+def rows_for_listings(session: Session, listings: list[Listing]) -> list[dict[str, Any]]:
+    """Enrich an already-loaded listing list with the same columns as the streamed export."""
+    ids = [listing.id for listing in listings]
+    details = _details(session, ids)
+    history = _history(session, ids)
+    counts = _source_counts(
+        session, {listing.group_key_override or listing.group_key for listing in listings}
+    )
+    return [
+        listing_row(
+            listing,
+            getattr(listing, "triage", None),
+            counts.get(listing.group_key_override or listing.group_key, 1),
+            history.get(listing.id, []),
+            details.get(listing.id),
+        )
+        for listing in listings
+    ]
+
+
 def iter_rows(
     session: Session, filters: Filters, scope: str = "todos", chunk_size: int = EXPORT_CHUNK
 ) -> Iterator[dict[str, Any]]:

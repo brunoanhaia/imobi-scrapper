@@ -18,7 +18,8 @@ from starlette.responses import Response, StreamingResponse
 from .admin_account import verify_admin
 from .auth import LoginLimiter, login_keys
 from .config import Settings, get_settings
-from .export import csv_from_rows, json_from_rows, listing_row
+from .db import session_scope
+from .export import csv_from_rows, json_from_rows, rows_for_listings
 from .models import Criteria, Listing, Run, Source, Triage
 from .sessions import SessionEpoch, session_active
 
@@ -126,6 +127,7 @@ class AdminAuth(AuthenticationBackend):
 
 
 class ListingAdmin(ModelView, model=Listing):
+    app_settings: Settings | None = None
     name = "Listing"
     name_plural = "Listings"
     icon = "fa-solid fa-house"
@@ -168,7 +170,9 @@ class ListingAdmin(ModelView, model=Listing):
 
     async def export_data(self, data, export_type: str = "csv", request=None):
         """Same payload as /export.csv and /export.json: listing + triage + derived fields."""
-        rows = [listing_row(obj, getattr(obj, "triage", None)) for obj in data]
+        settings = self.app_settings or get_settings()
+        with session_scope(settings) as session:
+            rows = rows_for_listings(session, list(data))
         if export_type == "csv":
             body = "\ufeff" + csv_from_rows(rows)
             media, extension = "text/csv; charset=utf-8", "csv"
@@ -297,6 +301,7 @@ MODEL_VIEWS = (ListingAdmin, TriageAdmin, SourceAdmin, CriteriaAdmin, RunAdmin)
 def build_admin(
     app, engine, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
 ) -> Admin:
+    ListingAdmin.app_settings = settings
     admin = Admin(
         app,
         engine=engine,
