@@ -129,6 +129,9 @@ the `public` schema, and `/app/app-entrypoint.sh` switches `DATABASE_URL` to it 
 The role is granted `pg_signal_backend` so the web restore can stop stale sessions. If the
 variables are empty, nothing changes and the bootstrap superuser is used.
 
+The `db` service mounts `./scripts/postgres-init.sh`; deploy from a repository checkout (or
+keep that file next to `deploy.compose.yaml`).
+
 **Existing deployment:** init scripts only run on an empty volume, so migrate manually as the
 superuser, connected to the `imovel` database:
 
