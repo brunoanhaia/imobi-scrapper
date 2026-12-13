@@ -201,7 +201,9 @@ Production deployment on Dockhand/Traefik/TinyAuth: [docs/deploy-dockhand.md](do
 
 ## Schema migrations
 
-Alembic owns the schema. The app calls `ensure_schema()` on startup, which:
+Alembic owns the schema. The deploy stack runs a one-shot `migrate` container
+(`alembic upgrade head`) before `app`, `scraper` and `notifier`; the app also calls
+`ensure_schema()` on startup, which:
 
 - upgrades a versioned database (`alembic_version` present) to `head`;
 - creates the current schema and stamps it for a fresh or legacy database.

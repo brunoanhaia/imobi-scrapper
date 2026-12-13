@@ -126,8 +126,9 @@ keeps the newest 500 runs, 730 days of price history and 5,000 triage events by 
 
 ## Schema evolution
 
-Alembic owns the schema (`alembic.ini` + `migrations/`). `db.ensure_schema()` runs on every CLI
-and app start:
+Alembic owns the schema (`alembic.ini` + `migrations/`). The deploy stack runs a one-shot
+`migrate` container (`alembic upgrade head`) before `app`, `scraper` and `notifier`. The app also
+calls `db.ensure_schema()` on every start:
 
 - database with `alembic_version` -> `alembic upgrade head`;
 - fresh or legacy database -> `create_all` + `alembic stamp head`.

@@ -38,6 +38,22 @@ services:
     networks:
       - imovel_db
 
+  migrate:
+    <<: *app
+    container_name: imovel-migrate
+    restart: "no"
+    pids_limit: 64
+    mem_limit: 256m
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - imovel_db
+    labels: []
+    command: ["alembic", "upgrade", "head"]
+
   app:
     <<: *app
     container_name: imovel-app
@@ -99,6 +115,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       imovel_db: {}
       # The on-demand image proxy and the deck link validation fetch upstream pages, so the
@@ -151,6 +169,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - imovel_db
       - imovel_egress
@@ -185,6 +205,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - imovel_db
       - imovel_egress

@@ -1,9 +1,9 @@
 # Deploy on Dockhand behind Traefik and TinyAuth
 
 The production stack is `deploy.compose.yaml`. Dockhand builds the image and runs three
-containers: `db` (Postgres 16), `app` (web UI + backup page), `scraper` (scheduled collector)
-and `notifier` (Telegram digest). The database is never published on the host; only Traefik
-reaches the app.
+containers: `db` (Postgres 16), `migrate` (one-shot Alembic upgrade), `app` (web UI + backup
+page), `scraper` (scheduled collector) and `notifier` (Telegram digest). The database is never
+published on the host; only Traefik reaches the app.
 
 ## Prerequisites
 
@@ -73,8 +73,8 @@ http:
 
 ## First deploy
 
-1. Deploy the stack. `db` becomes healthy, `app` runs the Alembic migrations, `scraper` seeds the
-   criteria/sources and starts the first collection.
+1. Deploy the stack. `db` becomes healthy, `migrate` runs `alembic upgrade head` and exits,
+   then `app` starts; `scraper` seeds the criteria/sources and starts the first collection.
 2. Open `https://<APP_DOMAIN>/healthz` (through TinyAuth) — expect `{"status":"ok"}`.
 3. Log in with `ADMIN_USER` / `ADMIN_PASSWORD`.
 4. Check `/novos` and `/deck`, then `/backup` (see [backup-restore.md](backup-restore.md)).
@@ -114,6 +114,9 @@ http:
 
 - `app` and `db` publish **no** host ports. The only entry point is Traefik, gated by TinyAuth.
 - `notifier` joins `imovel_db` and `imovel_egress`; it only talks to the database and Telegram.
+- `migrate` joins only `imovel_db`, runs once and exits. If it fails, `app`, `scraper` and
+  `notifier` do not start, so a broken migration cannot leave a half-deployed stack serving
+  traffic.
 - `app` joins three networks: `imovel_db` (internal, database only), `imovel_egress` (outbound,
   for the on-demand image proxy and the deck link validation) and `traefik` (ingress). Without
   `imovel_egress` the app cannot download photos that are not already cached, so those cards
