@@ -6,8 +6,8 @@ import ipaddress
 import socket
 from urllib.parse import urlsplit
 
-import httpcore
-import httpx
+import httpcore2
+import httpx2
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -87,15 +87,15 @@ def validate_outbound_url(url: str) -> str:
 
 
 def guarded_event_hooks() -> dict[str, list]:
-    """Return ``httpx`` event hooks that validate the initial request and every redirect."""
+    """Return ``httpx2`` event hooks that validate the initial request and every redirect."""
 
-    def validate_request(request: httpx.Request) -> None:
+    def validate_request(request: httpx2.Request) -> None:
         validate_outbound_url(str(request.url))
 
     return {"request": [validate_request]}
 
 
-class PinnedSyncBackend(httpcore.SyncBackend):
+class PinnedSyncBackend(httpcore2.SyncBackend):
     """Connect to the checked IP instead of resolving the hostname a second time."""
 
     def connect_tcp(
@@ -105,36 +105,36 @@ class PinnedSyncBackend(httpcore.SyncBackend):
         timeout: float | None = None,
         local_address: str | None = None,
         socket_options: list[tuple[int, int, int]] | None = None,
-    ) -> httpcore.NetworkStream:
+    ) -> httpcore2.NetworkStream:
         try:
             addresses = resolve_outbound_addresses(host, port)
         except OutboundURLRejected as error:
-            raise httpcore.ConnectError(str(error)) from error
+            raise httpcore2.ConnectError(str(error)) from error
         last_error: Exception | None = None
         for address in addresses:
             try:
                 return super().connect_tcp(address, port, timeout, local_address, socket_options)
-            except (httpcore.ConnectError, OSError) as error:
+            except (httpcore2.ConnectError, OSError) as error:
                 # A record may be unreachable even when its sibling is fine; keep trying the
                 # validated addresses instead of failing the whole fetch.
                 last_error = error
-        raise httpcore.ConnectError(f"could not connect to {host}") from last_error
+        raise httpcore2.ConnectError(f"could not connect to {host}") from last_error
 
 
-class PinnedTransport(httpx.HTTPTransport):
-    """An ``httpx`` transport whose TCP connections are pinned to validated public IPs.
+class PinnedTransport(httpx2.HTTPTransport):
+    """An ``httpx2`` transport whose TCP connections are pinned to validated public IPs.
 
     TLS still uses the original hostname for SNI and certificate verification because
-    httpcore keeps the origin host for ``server_hostname``.
+    httpcore2 keeps the origin host for ``server_hostname``.
     """
 
     def __init__(self, **kwargs: object) -> None:
-        """Let httpx build its pool, then rebuild it with the pinned network backend."""
+        """Let httpx2 build its pool, then rebuild it with the pinned network backend."""
         super().__init__(**kwargs)
         pool = self._pool  # pylint: disable=access-member-before-definition
-        if not isinstance(pool, httpcore.ConnectionPool) or pool._proxy is not None:
+        if not isinstance(pool, httpcore2.ConnectionPool) or pool._proxy is not None:
             raise RuntimeError("PinnedTransport does not support proxies")
-        self._pool = httpcore.ConnectionPool(
+        self._pool = httpcore2.ConnectionPool(
             ssl_context=pool._ssl_context,
             max_connections=pool._max_connections,
             max_keepalive_connections=pool._max_keepalive_connections,
@@ -143,6 +143,7 @@ class PinnedTransport(httpx.HTTPTransport):
             http2=pool._http2,
             retries=pool._retries,
             local_address=pool._local_address,
+            uds=pool._uds,
             network_backend=PinnedSyncBackend(),
             socket_options=pool._socket_options,
         )

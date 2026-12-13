@@ -6,7 +6,7 @@ import random
 import time
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
 
 from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import Settings
@@ -45,7 +45,7 @@ class HttpError(RuntimeError):
 
 
 class HttpClient:
-    """Thin wrapper around ``httpx.Client`` that is polite by default."""
+    """Thin wrapper around ``httpx2.Client`` that is polite by default."""
 
     # It sleeps ``rate_limit_seconds`` between requests to the same host, retries transient
     # failures with exponential backoff and does not retry WAF blocks (403/412/451), because
@@ -55,7 +55,7 @@ class HttpClient:
         self,
         settings: Settings,
         *,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx2.BaseTransport | None = None,
         validate_outbound: bool = False,
     ) -> None:
         """Build the underlying client, the throttle and the counters.
@@ -67,7 +67,7 @@ class HttpClient:
         client_transport = transport
         if client_transport is None and validate_outbound:
             client_transport = PinnedTransport()
-        self._client = httpx.Client(
+        self._client = httpx2.Client(
             headers={
                 "User-Agent": settings.user_agent,
                 "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
@@ -97,8 +97,8 @@ class HttpClient:
         self._throttle_client.wait(url)
 
     def _read_response(
-        self, response: httpx.Response, method: str, url: str
-    ) -> httpx.Response:
+        self, response: httpx2.Response, method: str, url: str
+    ) -> httpx2.Response:
         """Buffer a response only up to the configured cap and rebuild it."""
         max_bytes = int(getattr(self.settings, "max_response_bytes", 10 * 1024 * 1024))
         try:
@@ -114,14 +114,14 @@ class HttpClient:
             for key, value in response.headers.raw
             if key.lower() not in {b"content-encoding", b"content-length", b"transfer-encoding"}
         ]
-        return httpx.Response(
+        return httpx2.Response(
             response.status_code,
             headers=headers,
             content=body,
             request=response.request,
         )
 
-    def _request(self, method: str, url: str, **kwargs: object) -> httpx.Response:
+    def _request(self, method: str, url: str, **kwargs: object) -> httpx2.Response:
         last_error: Exception | None = None
         for attempt in range(1, self.settings.max_retries + 1):
             self._throttle(url)
@@ -141,7 +141,7 @@ class HttpClient:
                         )
                     else:
                         return self._read_response(response, method, url)
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 last_error = exc
             time.sleep(min(2.0 ** attempt, BACKOFF_CAP_SECONDS))
 
@@ -155,15 +155,15 @@ class HttpClient:
         try:
             with stream_with_redirects(self._client, "GET", url) as response:
                 status = response.status_code
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             self.failed += 1
             raise HttpError(f"GET {url} failed: {exc}") from exc
         if status >= 400:
             self.failed += 1
         return status
 
-    def get(self, url: str, **kwargs: object) -> httpx.Response:
+    def get(self, url: str, **kwargs: object) -> httpx2.Response:
         return self._request("GET", url, **kwargs)
 
-    def post(self, url: str, data: dict | None = None, **kwargs: object) -> httpx.Response:
+    def post(self, url: str, data: dict | None = None, **kwargs: object) -> httpx2.Response:
         return self._request("POST", url, data=data, **kwargs)

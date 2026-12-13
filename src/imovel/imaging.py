@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse, urlsplit
 
-import httpx
+import httpx2
 
 from .bodylimit import BodyLimitExceeded, read_bounded, stream_with_redirects
 from .config import PROJECT_ROOT, Settings
@@ -72,14 +72,14 @@ class ImageProxy:
         self,
         settings: Settings,
         cache_dir: Path | None = None,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx2.BaseTransport | None = None,
     ) -> None:
         """Prepare the cache directory and the upstream HTTP client."""
         self.settings = settings
         self.cache_dir = Path(cache_dir) if cache_dir is not None else PROJECT_ROOT / "data" / "img-cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._user_agent = getattr(settings, "user_agent", "imovel-image-proxy/0.1")
-        self._client = httpx.Client(
+        self._client = httpx2.Client(
             transport=transport if transport is not None else PinnedTransport(),
             follow_redirects=False,
             event_hooks={"request": [self._validate_request]},
@@ -183,7 +183,7 @@ class ImageProxy:
                 return True
         return False
 
-    def _validate_request(self, request: httpx.Request) -> None:
+    def _validate_request(self, request: httpx2.Request) -> None:
         """Apply the allowlist and the private-address guard to every redirect hop."""
         url = str(request.url)
         self._validate_url(url)
@@ -220,7 +220,7 @@ class ImageProxy:
                 except BodyLimitExceeded:
                     logger.warning("image request for %s exceeded %s bytes", host, max_bytes)
                     raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}") from None
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             logger.warning("image request for %s failed: %s", host, exc)
             raise ImageUnavailable(f"failed to fetch image {url}") from exc
         return data, media_type

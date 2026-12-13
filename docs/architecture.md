@@ -23,7 +23,7 @@ Postgres  <--  sqladmin (/admin)
 
 ## Transports
 
-- `HttpClient` — `httpx` for APIs and server-rendered HTML. Retries 408/425/429/5xx with backoff,
+- `HttpClient` — `httpx2` for APIs and server-rendered HTML. Retries 408/425/429/5xx with backoff,
   never retries WAF blocks, throttles per host with jitter.
 - `BrowserClient` — one headless Chromium per source run, reused across pages. Same per-host
   throttle, `--no-sandbox`, `webdriver` flag removed, pt-BR locale. Used by the

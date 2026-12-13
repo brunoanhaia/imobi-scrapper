@@ -8,14 +8,14 @@ from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 
 from imovel.imaging import ImageProxy, ImageUnavailable, ImageURLRejected
 
 PAYLOAD = b"\x89PNG\r\n\x1a\nfake-image-bytes"
 IMAGE_HEADERS = {"Content-Type": "image/png; charset=binary"}
-Handler = Callable[[httpx.Request], httpx.Response]
+Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
 def make_settings(**overrides: object) -> SimpleNamespace:
@@ -34,27 +34,27 @@ def make_settings(**overrides: object) -> SimpleNamespace:
 
 
 def make_image_transport(
-    calls: list[httpx.Request] | None = None,
+    calls: list[httpx2.Request] | None = None,
     content: bytes = PAYLOAD,
     content_type: str = "image/png",
-) -> httpx.MockTransport:
+) -> httpx2.MockTransport:
     """Return a transport that serves a single image and records requests."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if calls is not None:
             calls.append(request)
-        return httpx.Response(200, headers={"Content-Type": content_type}, content=content)
+        return httpx2.Response(200, headers={"Content-Type": content_type}, content=content)
 
-    return httpx.MockTransport(handler)
+    return httpx2.MockTransport(handler)
 
 
-def make_rejecting_transport() -> httpx.MockTransport:
+def make_rejecting_transport() -> httpx2.MockTransport:
     """Return a transport that fails the test if it is ever used."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         pytest.fail(f"unexpected HTTP request to {request.url}")
 
-    return httpx.MockTransport(handler)
+    return httpx2.MockTransport(handler)
 
 
 def test_rejects_non_https_url(tmp_path: Path) -> None:
@@ -82,27 +82,27 @@ def test_rejects_host_not_allowlisted(tmp_path: Path) -> None:
 
 
 def test_rejects_redirect_to_non_allowlisted_host(tmp_path: Path) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.host == "cdn.example.com":
-            return httpx.Response(302, headers={"Location": "https://evil.example.net/photo.jpg"})
+            return httpx2.Response(302, headers={"Location": "https://evil.example.net/photo.jpg"})
         pytest.fail("blocked redirect must not reach the transport")
 
     proxy_settings = make_settings()
-    transport = httpx.MockTransport(handler)
+    transport = httpx2.MockTransport(handler)
     with ImageProxy(proxy_settings, cache_dir=tmp_path / "cache", transport=transport) as proxy:
         with pytest.raises(ImageURLRejected):
             proxy.fetch("https://cdn.example.com/photo.jpg")
 
 
 def test_follows_redirect_between_allowlisted_https_hosts(tmp_path: Path) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.host == "cdn.example.com":
-            return httpx.Response(302, headers={"Location": "https://img10.naventcdn.com/photo.jpg"})
+            return httpx2.Response(302, headers={"Location": "https://img10.naventcdn.com/photo.jpg"})
         assert request.url.host == "img10.naventcdn.com"
-        return httpx.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
+        return httpx2.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
 
     proxy_settings = make_settings(images_allowed_hosts=("cdn.example.com", "naventcdn.com"))
-    with ImageProxy(proxy_settings, cache_dir=tmp_path, transport=httpx.MockTransport(handler)) as proxy:
+    with ImageProxy(proxy_settings, cache_dir=tmp_path, transport=httpx2.MockTransport(handler)) as proxy:
         assert proxy.fetch("https://cdn.example.com/photo.jpg") == (PAYLOAD, "image/png")
 
 
@@ -153,7 +153,7 @@ def test_image_timeout_is_shorter_than_the_scrape_timeout(tmp_path: Path) -> Non
 
 
 def test_caches_downloaded_image(tmp_path: Path) -> None:
-    calls: list[httpx.Request] = []
+    calls: list[httpx2.Request] = []
     proxy_settings = make_settings()
     cache_dir = tmp_path / "cache"
     with ImageProxy(
@@ -189,7 +189,7 @@ def test_cached_svg_is_rejected_and_invalidated(tmp_path: Path) -> None:
 
 def test_existing_dimension_is_upscaled(tmp_path: Path) -> None:
     """A CDN rejects appended params but accepts a replaced dimension (bigger image)."""
-    calls: list[httpx.Request] = []
+    calls: list[httpx2.Request] = []
     proxy = ImageProxy(
         make_settings(images_allowed_hosts=("resizedimgs.zapimoveis.com.br",)),
         cache_dir=tmp_path,
@@ -208,7 +208,7 @@ def test_existing_dimension_is_upscaled(tmp_path: Path) -> None:
 
 def test_url_is_not_rewritten(tmp_path: Path) -> None:
     """Most CDNs already serve sized images; appended params return 404, so URLs pass through."""
-    calls: list[httpx.Request] = []
+    calls: list[httpx2.Request] = []
     proxy = ImageProxy(
         make_settings(images_allowed_hosts=("img.olx.com.br",)),
         cache_dir=tmp_path,
@@ -242,15 +242,15 @@ def test_rejects_payload_over_size_limit(tmp_path: Path) -> None:
 
 
 def test_negative_cache_skips_second_request(tmp_path: Path) -> None:
-    calls: list[httpx.Request] = []
+    calls: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
-        return httpx.Response(404)
+        return httpx2.Response(404)
 
     proxy_settings = make_settings()
     cache_dir = tmp_path / "cache"
-    with ImageProxy(proxy_settings, cache_dir=cache_dir, transport=httpx.MockTransport(handler)) as proxy:
+    with ImageProxy(proxy_settings, cache_dir=cache_dir, transport=httpx2.MockTransport(handler)) as proxy:
         with pytest.raises(ImageUnavailable):
             proxy.fetch("https://cdn.example.com/missing.jpg")
         with pytest.raises(ImageUnavailable):
@@ -261,17 +261,17 @@ def test_negative_cache_skips_second_request(tmp_path: Path) -> None:
 
 
 def test_negative_cache_expires_and_retries(tmp_path: Path) -> None:
-    calls: list[httpx.Request] = []
+    calls: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
         if len(calls) == 1:
-            return httpx.Response(403)
-        return httpx.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
+            return httpx2.Response(403)
+        return httpx2.Response(200, headers=IMAGE_HEADERS, content=PAYLOAD)
 
     proxy_settings = make_settings()
     cache_dir = tmp_path / "cache"
-    with ImageProxy(proxy_settings, cache_dir=cache_dir, transport=httpx.MockTransport(handler)) as proxy:
+    with ImageProxy(proxy_settings, cache_dir=cache_dir, transport=httpx2.MockTransport(handler)) as proxy:
         with pytest.raises(ImageUnavailable):
             proxy.fetch("https://cdn.example.com/photo.jpg")
 
@@ -304,7 +304,7 @@ def test_under_cap_does_not_rescan_the_cache(tmp_path: Path, monkeypatch) -> Non
 
 def test_metadata_is_cached_in_memory(tmp_path: Path) -> None:
     """A cached image must not re-read the JSON sidecar (or re-download) on the next hit."""
-    calls: list[httpx.Request] = []
+    calls: list[httpx2.Request] = []
     cache_dir = tmp_path / "cache"
     url = "https://cdn.example.com/photo.png"
     with ImageProxy(
