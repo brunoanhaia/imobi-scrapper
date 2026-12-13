@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 from decimal import Decimal
+from pathlib import Path
 
 import typer
 from sqlalchemy import select
@@ -14,6 +15,9 @@ from sqlalchemy import select
 from . import __version__
 from .config import get_settings
 from .db import session_scope
+from .digest import run as run_digest
+from .health import source_health
+from .imaging import ImageError, ImageProxy
 from .models import Listing, Run, Source, Triage
 from .pipeline import run_all
 from .probe import probe as run_probe
@@ -221,8 +225,6 @@ def digest(
 ) -> None:
     """Build and send the daily Telegram digest."""
     _setup_logging()
-    from .digest import run as run_digest
-
     result = run_digest(get_settings(), dry_run=dry_run, force=force)
     if dry_run:
         typer.echo(str(result.get("text") or result))
@@ -234,8 +236,6 @@ def digest(
 def doctor() -> None:
     """Check database, sources and image-cache readiness."""
     _setup_logging()
-    from .health import source_health
-
     settings = get_settings()
     with session_scope(settings) as session:
         rows = source_health(session, settings)
@@ -252,10 +252,6 @@ def check_images(
 ) -> None:
     """Probe a sample of stored photos through the same proxy used by the web UI."""
     _setup_logging()
-    from pathlib import Path
-
-    from .imaging import ImageError, ImageProxy
-
     settings = get_settings()
     with session_scope(settings) as session:
         photos = [

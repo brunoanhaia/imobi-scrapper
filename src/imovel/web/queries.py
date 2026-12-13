@@ -140,7 +140,6 @@ def _median_map(session: Session, listings: list[Listing], settings: Settings | 
 def _unique_cards(
     rows,
     limit: int,
-    settings: Settings | None = None,
     insight_map: dict | None = None,
     median_map: dict | None = None,
 ):
@@ -186,7 +185,7 @@ def fetch_deck(
     listings = [listing for listing, _triage in rows]
     insight_map = _insight_map(session, listings, settings)
     median_map = _median_map(session, listings, settings)
-    cards, groups = _unique_cards(rows, limit, settings, insight_map, median_map)
+    cards, groups = _unique_cards(rows, limit, insight_map, median_map)
     counts = _sources_counts(session, set(groups.values()))
     for card in cards:
         group_key = groups.get(card["id"])

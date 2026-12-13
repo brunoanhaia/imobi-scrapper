@@ -92,7 +92,7 @@ def effective(session: Session, settings: Settings) -> EffectiveTelegram:
             token = settings.telegram_bot_token.strip()
             token_source = "ambiente"  # nosec B105 - label, not a credential
     except TelegramError:
-        token = ""
+        token = ""  # nosec B105 - empty default, not a credential
         token_source = "erro"  # nosec B105 - label, not a credential
     chat_id = (row.telegram_chat_id or settings.telegram_chat_id or "").strip()
     hour = int(row.digest_hour if row.digest_hour is not None else settings.digest_hour)

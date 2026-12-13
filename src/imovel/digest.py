@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -74,32 +75,36 @@ def _dead_interested(session: Session) -> list[Listing]:
     )
 
 
-def _format(
-    since: datetime,
-    new_listings: list[Listing],
-    dropped: list[Listing],
-    drops: dict[int, tuple[Decimal, Decimal]],
-    dead: list[Listing],
-    health: list[dict],
-    settings: Settings,
-) -> str:
-    lines = [f"Imóveis Rio Claro — resumo de {since:%d/%m %H:%M}", ""]
-    lines.append(f"Novos imóveis: {len(new_listings)}")
-    lines.extend(_line(listing, settings) for listing in new_listings)
-    if dropped:
-        lines.extend(["", f"Quedas de preço: {len(dropped)}"])
-        for listing in dropped:
-            previous, current = drops[listing.id]
+@dataclass(frozen=True)
+class DigestContent:
+    """Everything the formatter needs, grouped to keep the call small."""
+
+    since: datetime
+    new_listings: list[Listing]
+    dropped: list[Listing]
+    drops: dict[int, tuple[Decimal, Decimal]]
+    dead: list[Listing]
+    health: list[dict]
+
+
+def _format(content: DigestContent, settings: Settings) -> str:
+    lines = [f"Imóveis Rio Claro — resumo de {content.since:%d/%m %H:%M}", ""]
+    lines.append(f"Novos imóveis: {len(content.new_listings)}")
+    lines.extend(_line(listing, settings) for listing in content.new_listings)
+    if content.dropped:
+        lines.extend(["", f"Quedas de preço: {len(content.dropped)}"])
+        for listing in content.dropped:
+            previous, current = content.drops[listing.id]
             lines.append(
                 f"- R$ {Decimal(previous):,.0f} → R$ {Decimal(current):,.0f} · "
                 f"{listing.neighborhood or 'Rio Claro'} · /imovel/{listing.id}".replace(",", ".")
             )
-    if dead:
-        lines.extend(["", f"Interessados fora do ar: {len(dead)}"])
-        lines.extend(f"- /imovel/{listing.id}" for listing in dead)
-    if health:
+    if content.dead:
+        lines.extend(["", f"Interessados fora do ar: {len(content.dead)}"])
+        lines.extend(f"- /imovel/{listing.id}" for listing in content.dead)
+    if content.health:
         lines.extend(["", "Fontes com problema:"])
-        lines.extend(f"- {row['name']}: {row['verdict']}" for row in health)
+        lines.extend(f"- {row['name']}: {row['verdict']}" for row in content.health)
     if len(lines) <= 3:
         lines.append("Nenhuma novidade no período.")
     return "\n".join(lines)
@@ -112,7 +117,8 @@ def build(session: Session, settings: Settings, since=None) -> tuple[str, str]:
     dropped, drops = _dropped(session, since)
     dead = _dead_interested(session)
     health = degraded_sources(source_health(session, settings))
-    text = _format(since, new_listings, dropped, drops, dead, health, settings)
+    content = DigestContent(since, new_listings, dropped, drops, dead, health)
+    text = _format(content, settings)
     return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -149,18 +155,42 @@ def _duplicate(session: Session, payload_hash: str) -> bool:
     )
 
 
+def _skip_reason(
+    current, dry_run: bool, force: bool, now: datetime
+) -> dict[str, object] | None:
+    if not current.enabled or not current.ready:
+        return {"status": "disabled", "reason": "bot desativado ou incompleto"}
+    if not dry_run and not force and now.hour != current.hour:
+        return {"status": "scheduled", "reason": f"aguardando {current.hour:02d}:00"}
+    return None
+
+
+def _send(
+    row: DigestRun, current, text: str, transport
+) -> dict[str, object]:
+    try:
+        telegram.send_message(current.token, current.chat_id, text, transport)
+    except telegram.TelegramError as exc:
+        row.status = "failed"
+        row.error = str(exc)
+        return {"status": "failed", "error": str(exc)}
+    row.status = "sent"
+    row.sent_at = utcnow()
+    return {"status": "sent", "text": text}
+
+
 def run(
     settings: Settings, dry_run: bool = False, transport=None, force: bool = False
 ) -> dict[str, object]:
     """Build and optionally send the digest; records a ``digest_run`` row."""
     with session_scope(settings) as session:
         current = telegram.effective(session, settings)
-        if not current.enabled or not current.ready:
-            session.add(DigestRun(channel="telegram", status="disabled", created_at=utcnow()))
-            return {"status": "disabled", "reason": "bot desativado ou incompleto"}
         now = datetime.now(ZoneInfo(settings.digest_timezone))
-        if not dry_run and not force and now.hour != current.hour:
-            return {"status": "scheduled", "reason": f"aguardando {current.hour:02d}:00"}
+        reason = _skip_reason(current, dry_run, force, now)
+        if reason is not None:
+            if reason["status"] == "disabled":
+                session.add(DigestRun(channel="telegram", status="disabled", created_at=utcnow()))
+            return reason
         last = _last_sent(session)
         if _sent_today(last, now, force):
             return {"status": "skipped", "reason": "já enviado hoje"}
@@ -178,12 +208,4 @@ def run(
         session.flush()
         if dry_run:
             return {"status": "dry-run", "text": text}
-        try:
-            telegram.send_message(current.token, current.chat_id, text, transport)
-        except telegram.TelegramError as exc:
-            row.status = "failed"
-            row.error = str(exc)
-            return {"status": "failed", "error": str(exc)}
-        row.status = "sent"
-        row.sent_at = utcnow()
-        return {"status": "sent", "text": text}
+        return _send(row, current, text, transport)

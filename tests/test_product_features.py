@@ -28,7 +28,7 @@ from imovel.server import create_app
 
 
 def _settings(settings: Settings) -> Settings:
-    settings.admin_password = "secret"
+    settings.admin_password = "secret"  # nosec B105 - test only
     settings.admin_secret_key = "x" * 32
     settings.settings_encryption_key = Fernet.generate_key().decode()
     settings.digest_enabled = True
@@ -78,7 +78,7 @@ def _client(settings: Settings) -> TestClient:
 def _login(client: TestClient) -> None:
     response = client.post(
         "/login",
-        data={"username": "admin", "password": "secret"},
+        data={"username": "admin", "password": "secret"},  # nosec B105 - test only
         follow_redirects=False,
     )
     assert response.status_code == 303
@@ -377,7 +377,7 @@ def test_digest_build_and_disabled_run(settings):
     assert "Novos imóveis" in text
     assert len(payload_hash) == 64
 
-    settings.telegram_bot_token = ""
+    settings.telegram_bot_token = ""  # nosec B105 - empty test value
     settings.telegram_chat_id = ""
     with session_scope(settings) as db:
         telegram.get_row(db).telegram_enabled = False
