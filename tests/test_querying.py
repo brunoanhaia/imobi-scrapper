@@ -1,0 +1,84 @@
+"""Filter parsing and R$/m² expression contracts."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from imovel.models import Listing, Source
+from imovel.querying import Filters, _apply_filters, _decimal
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("250000.50", "250000.50"),
+        ("250000,50", "250000.50"),
+        ("1.250.000", "1250000"),
+        ("1,250,000", "1250000"),
+        ("250.000", "250000"),
+        ("4500.75", "4500.75"),
+        ("0,500", "0.500"),
+    ],
+)
+def test_decimal_accepts_iso_and_brazilian_amounts(raw, expected):
+    """Decimal accepts iso and brazilian amounts."""
+    assert _decimal(raw) == Decimal(expected)
+
+
+def test_filters_round_trip_does_not_multiply_by_100():
+    """Filters round trip does not multiply by 100."""
+    filters = Filters(min_price=Decimal("250000.50"), max_price=Decimal("450000.75"))
+
+    restored = Filters.from_query_string(filters.as_query())
+
+    assert restored.min_price == Decimal("250000.50")
+    assert restored.max_price == Decimal("450000.75")
+
+
+def test_zero_price_filter_is_not_empty():
+    """Zero price filter is not empty."""
+    assert Filters(min_price=Decimal("0")).is_empty is False
+    assert Filters(max_ppm2=Decimal("0")).is_empty is False
+
+
+@pytest.mark.parametrize(("filters", "expected"), [
+    (Filters(max_ppm2=Decimal("5000")), ["fallback", "large"]),
+    (Filters(area_min=Decimal("90")), ["fallback", "large"]),
+    (Filters(land_min=Decimal("150")), ["small", "large"]),
+    (Filters(parking=2), ["large"]),
+    (Filters(parking=0), ["fallback", "small", "large"]),
+])
+def test_numeric_predicates(session, filters, expected):
+    """Numeric predicates."""
+    session.add(Source(id="s", name="S", type="json_ld", config={}))
+    for name, usable, total, land, parking in [
+        ("fallback", None, 100, None, None), ("small", 80, 120, 150, 1), ("large", 110, 110, 180, 2),
+    ]:
+        session.add(Listing(source_id="s", external_id=name, url=f"https://example.com/{name}",
+                            price=500000, area_usable=usable, area_total=total,
+                            area_land=land, parking=parking))
+    session.flush()
+    statement = _apply_filters(select(Listing.external_id), filters).order_by(Listing.id)
+    assert list(session.scalars(statement)) == expected
+
+
+def test_area_parking_and_land_filters_round_trip():
+    """Area parking and land filters round trip."""
+    filters = Filters(bedrooms=2, parking=2, area_min=Decimal("80"), land_min=Decimal("150"))
+
+    restored = Filters.from_query_string(filters.as_query())
+
+    assert restored.bedrooms == 2
+    assert restored.parking == 2
+    assert restored.area_min == Decimal("80")
+    assert restored.land_min == Decimal("150")
+
+
+def test_ambiguous_amount_round_trip():
+    """Ambiguous amount round trip."""
+    filters = Filters.from_query_string("preco_min=000900.000&preco_max=900.000")
+    assert (filters.min_price, filters.max_price) == (900, 900000)
+    assert Filters.from_query_string(filters.as_query()) == filters

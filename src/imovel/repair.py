@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .config import Settings
 from .db import session_scope
-from .models import Listing, Source
+from .models import Listing, ListingDetail, Source
 from .normalize import absolute_image_url, absolute_url
 
 
@@ -43,19 +43,41 @@ def _apply(listing: Listing, url: str | None, photos: list[str], cover: str | No
     return changed
 
 
+def _repair_listing(listing: Listing, host: str, stats: dict[str, int]) -> None:
+    before = list(listing.photos or [])
+    url, photos, cover = _resolved_urls(host, listing)
+    if _apply(listing, url, photos, cover):
+        stats["listings"] += 1
+    if photos != before:
+        stats["photos"] += len(photos)
+
+
+def _repair_detail(detail: ListingDetail, host: str, stats: dict[str, int]) -> None:
+    before = list(detail.photos or [])
+    detail.photos = [
+        fixed
+        for photo in (detail.photos or [])
+        if (fixed := absolute_image_url(host, photo))
+    ]
+    if detail.photos != before:
+        stats["photos"] += len(detail.photos)
+
+
 def repair_relative_urls(settings: Settings, dry_run: bool = False) -> dict[str, int]:
     """Make stored listing/image URLs absolute using each source host."""
     stats = {"listings": 0, "photos": 0}
     with session_scope(settings) as session:
         hosts = _source_hosts(session)
-        for listing in session.scalars(select(Listing).order_by(Listing.id)):
+        statement = select(Listing).order_by(Listing.id).execution_options(yield_per=500)
+        for listing in session.scalars(statement):
             host = hosts.get(listing.source_id, "")
-            if not host:
-                continue
-            url, photos, cover = _resolved_urls(host, listing)
-            if _apply(listing, url, photos, cover):
-                stats["listings"] += 1
-                stats["photos"] += len(photos)
+            if host:
+                _repair_listing(listing, host, stats)
+        for detail in session.scalars(select(ListingDetail)):
+            listing = session.get(Listing, detail.listing_id)
+            host = hosts.get(listing.source_id, "") if listing is not None else ""
+            if host:
+                _repair_detail(detail, host, stats)
         if dry_run:
             session.rollback()
     return stats

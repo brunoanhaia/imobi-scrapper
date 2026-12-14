@@ -14,19 +14,28 @@
 </div>
 
 <ul class="facts">
-  <li><span>Área da casa</span><b>{{ listing.area_usable|dash }} m²</b></li>
+  <li><span>{{ 'Área útil' if listing.property_type == 'apartment' else 'Área da casa' }}</span><b>{{ listing.area_usable|dash }} m²</b></li>
   <li><span>Terreno</span><b>{{ (detail.area_land if detail and detail.area_land else listing.area_land)|dash }} m²</b></li>
   <li><span>Quartos</span><b>{{ listing.bedrooms|dash }}</b></li>
   <li><span>Banheiros</span><b>{{ listing.bathrooms|dash }}</b></li>
   <li><span>Vagas</span><b>{{ listing.parking|dash }}</b></li>
-  <li><span>Condomínio</span><b>{{ (detail.condo_fee if detail and detail.condo_fee else listing.condo_fee)|brl }}</b></li>
-  <li><span>IPTU</span><b>{{ (detail.iptu if detail and detail.iptu else listing.iptu)|brl }}</b></li>
+  {% set condo = detail.condo_fee if detail and detail.condo_fee else listing.condo_fee %}
+  {% set iptu = detail.iptu if detail and detail.iptu else listing.iptu %}
+  <li><span>Condomínio</span><b>{% if condo %}R$ {{ condo|brl }}{% else %}—{% endif %}</b></li>
+  <li><span>IPTU</span><b>{% if iptu %}R$ {{ iptu|brl }}{% else %}—{% endif %}</b></li>
   <li><span>Fonte</span><b>{{ listing.source_id }}</b></li>
-  <li><span>Inserido</span><b>{{ listing.first_seen_at|datetime }}</b></li>
+  <li><span>Inserido</span><b>{{ listing.first_seen_at|datetime(request.app.state.settings.tz) }}</b></li>
   {% if triage and triage.classified_at %}
-    <li><span>Classificado</span><b>{{ triage.classified_at|datetime }}</b></li>
+    <li><span>Classificado</span><b>{{ triage.classified_at|datetime(request.app.state.settings.tz) }}</b></li>
   {% endif %}
 </ul>
+
+{% if description %}
+  <section class="block">
+    <h2>Descrição</h2>
+    <p class="description">{{ description }}</p>
+  </section>
+{% endif %}
 
 {% if enriched %}
   {% if group %}
@@ -93,18 +102,12 @@
       <h2>Histórico de preço</h2>
       <ul class="history">
         {% for point in history %}
-          <li><span>{{ point.seen_at.strftime('%d/%m/%Y') }}</span><b>R$ {{ point.price|brl }}</b></li>
+          <li><span>{{ point.seen_at|date(request.app.state.settings.tz) }}</span><b>R$ {{ point.price|brl }}</b></li>
         {% endfor %}
       </ul>
     </section>
   {% endif %}
 
-  {% if description %}
-    <section class="block">
-      <h2>Descrição</h2>
-      <p class="description">{{ description }}</p>
-    </section>
-  {% endif %}
 
   {% if detail and detail.error and not gone %}
     <p class="warn">Não foi possível carregar os detalhes desta página agora.</p>

@@ -33,18 +33,19 @@
 }
 
 /* Stack: cards sit behind the active one, second and third peek at the bottom. */
-.deck-card:nth-child(3) {
+.deck-card:nth-of-type(3) {
   z-index: 1;
   transform: translate3d(0, 20px, 0) scale(.92);
 }
 
-.deck-card:nth-child(2) {
+.deck-card:nth-of-type(2) {
   z-index: 2;
   transform: translate3d(0, 10px, 0) scale(.96);
 }
 
 .deck-card.is-active {
   z-index: 10;
+  touch-action: none;
   transform: translate3d(0, 0, 0) scale(1);
   cursor: grab;
   pointer-events: auto;

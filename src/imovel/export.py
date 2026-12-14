@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Listing, PriceHistory, Triage
+from .models import Listing, ListingDetail, PriceHistory, Triage
 from .querying import Filters, _apply_filters, _unseen, effective_group_key
 
 SCOPES = {"todos", "novos", "yes", "no", "maybe"}
@@ -98,6 +98,17 @@ def _source_counts(session: Session, group_keys: set[str | None]) -> dict[str, i
     return dict(rows)
 
 
+def _details(session: Session, listing_ids: list[int]) -> dict[int, ListingDetail]:
+    if not listing_ids:
+        return {}
+    return {
+        row.listing_id: row
+        for row in session.scalars(
+            select(ListingDetail).where(ListingDetail.listing_id.in_(listing_ids))
+        )
+    }
+
+
 def _history(session: Session, listing_ids: list[int]) -> dict[int, list[Decimal]]:
     history: dict[int, list[Decimal]] = {}
     if not listing_ids:
@@ -105,11 +116,31 @@ def _history(session: Session, listing_ids: list[int]) -> dict[int, list[Decimal
     for listing_id, price in session.execute(
         select(PriceHistory.listing_id, PriceHistory.price)
         .where(PriceHistory.listing_id.in_(listing_ids))
-        .order_by(PriceHistory.listing_id, PriceHistory.seen_at)
+        .order_by(PriceHistory.listing_id, PriceHistory.seen_at, PriceHistory.id)
     ).all():
         if price is not None:
             history.setdefault(listing_id, []).append(price)
     return history
+
+
+def rows_for_listings(session: Session, listings: list[Listing]) -> list[dict[str, Any]]:
+    """Enrich an already-loaded listing list with the same columns as the streamed export."""
+    ids = [listing.id for listing in listings]
+    details = _details(session, ids)
+    history = _history(session, ids)
+    counts = _source_counts(
+        session, {listing.group_key_override or listing.group_key for listing in listings}
+    )
+    return [
+        listing_row(
+            listing,
+            getattr(listing, "triage", None),
+            counts.get(listing.group_key_override or listing.group_key, 1),
+            history.get(listing.id, []),
+            details.get(listing.id),
+        )
+        for listing in listings
+    ]
 
 
 def iter_rows(
@@ -129,6 +160,7 @@ def iter_rows(
             {listing.group_key_override or listing.group_key for listing, _ in chunk},
         )
         history = _history(session, ids)
+        details = _details(session, ids)
         for listing, triage in chunk:
             key = listing.group_key_override or listing.group_key
             yield listing_row(
@@ -136,6 +168,7 @@ def iter_rows(
                 triage,
                 counts.get(key, 1),
                 history.get(listing.id, []),
+                details.get(listing.id),
             )
         last_id = ids[-1]
 
@@ -149,11 +182,14 @@ def listing_row(
     triage: Triage | None,
     sources_count: int | None = None,
     prices: list[Decimal] | None = None,
+    detail: ListingDetail | None = None,
 ) -> dict[str, Any]:
     """One export row: every listing column, the triage flags and derived values."""
     prices = prices or []
-    area = listing.area_usable or listing.area_land
+    area = listing.area_usable or listing.area_land or listing.area_total
     price = Decimal(listing.price) if listing.price is not None else None
+    description = (detail.description if detail and detail.description else None) or listing.description
+    photos = list(listing.photos or []) or list(detail.photos or [] if detail else [])
     row = {
                 "id": listing.id,
                 "url": listing.url,
@@ -176,7 +212,7 @@ def listing_row(
                 "bathrooms": listing.bathrooms,
                 "parking": listing.parking,
                 "advertiser": listing.advertiser,
-                "photos": " | ".join(listing.photos or []),
+                "photos": photos,
                 "photo_large": listing.photo_large,
                 "sources_count": sources_count or 1,
                 "group_key": listing.group_key_override or listing.group_key,
@@ -184,7 +220,7 @@ def listing_row(
                 "first_seen_at": _iso(listing.first_seen_at),
                 "last_seen_at": _iso(listing.last_seen_at),
                 "link_checked_at": _iso(listing.link_checked_at),
-                "description": listing.description,
+                "description": description,
             }
     row.update(_triage_values(triage))
     row["price_first"] = prices[0] if prices else price
@@ -227,6 +263,8 @@ def _csv_cell(value: Any) -> str:
         return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     if isinstance(value, bool):
         return "sim" if value else "nao"
+    if isinstance(value, list):
+        value = "|".join(value)
     text = str(value)
     if isinstance(value, str) and text.startswith(FORMULA_PREFIXES):
         return "'" + text

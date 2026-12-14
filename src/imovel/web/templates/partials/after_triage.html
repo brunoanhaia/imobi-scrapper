@@ -6,5 +6,8 @@
   <button class="undo"
           hx-post="/triagem/{{ listing_id }}/undo"
           hx-vals='{"mode": "{{ mode }}"}'
-          hx-swap="none"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#undo"></use></svg> Desfazer</button>
+          data-undo="1" hx-swap="none"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#undo"></use></svg> Desfazer</button>
 </div>
+{% if mode == 'detail' %}
+  {% with oob=true %}{% include "partials/triage_buttons.html" %}{% endwith %}
+{% endif %}

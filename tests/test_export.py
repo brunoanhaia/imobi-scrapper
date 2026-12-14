@@ -102,3 +102,29 @@ def test_csv_neutralizes_spreadsheet_formulas():
     assert "'+cmd" in body
     assert "'@SUM" in body
     assert "'-2+3" in body
+
+
+def test_json_export_keeps_photos_as_an_array_and_merges_detail(tmp_path):
+    import json
+
+    from imovel.export import json_from_rows
+    from imovel.models import ListingDetail
+
+    settings = _settings(tmp_path)
+    _seed(settings)
+    with session_scope(settings) as session:
+        listing = session.query(Listing).filter_by(external_id="1").one()
+        listing.photos = []
+        session.add(
+            ListingDetail(
+                listing_id=listing.id,
+                description="Descrição enriquecida",
+                photos=["https://x/detail.jpg"],
+            )
+        )
+        rows = list(iter_rows(session, Filters()))
+
+    payload = json.loads(json_from_rows(rows))
+    first = next(row for row in payload if row["external_id"] == "1")
+    assert first["photos"] == ["https://x/detail.jpg"]
+    assert first["description"] == "Descrição enriquecida"

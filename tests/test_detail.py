@@ -145,7 +145,12 @@ def test_fetch_detail_returns_extracted_detail(monkeypatch, settings, detail_htm
 
     def fake_get(url, _settings):
         calls["url"] = url
-        return SimpleNamespace(status_code=200, text=detail_html)
+        return SimpleNamespace(
+            status_code=200,
+            text=detail_html,
+            headers={"content-type": "text/html"},
+            url=DETAIL_URL,
+        )
 
     monkeypatch.setattr(detail, "_one_shot_get", fake_get)
 
@@ -180,7 +185,12 @@ def test_fetch_detail_reuses_the_provided_client(settings, detail_html):
 
         def get(self, url: str):
             self.urls.append(url)
-            return SimpleNamespace(status_code=200, text=detail_html)
+            return SimpleNamespace(
+                status_code=200,
+                text=detail_html,
+                headers={"content-type": "text/html"},
+                url=DETAIL_URL,
+            )
 
     client = FakeClient()
     result = fetch_detail(DETAIL_URL, settings, client=client)  # type: ignore[arg-type]
@@ -193,7 +203,12 @@ def test_fetch_detail_raises_on_http_error(monkeypatch, settings):
     monkeypatch.setattr(
         detail,
         "_one_shot_get",
-        lambda url, _settings: SimpleNamespace(status_code=404, text="not found"),
+        lambda url, _settings: SimpleNamespace(
+            status_code=404,
+            text="not found",
+            headers={"content-type": "text/html"},
+            url=DETAIL_URL,
+        ),
     )
 
     with pytest.raises(DetailFetchError, match="HTTP 404 for"):
@@ -248,3 +263,71 @@ def test_fetch_detail_stops_reading_at_the_cap(settings):
 
     assert stream.consumed == 2
     assert stream.closed
+
+
+def test_malformed_asset_urls_do_not_abort_extraction():
+    result = extract_detail(
+        '<meta property="og:image" content="https://[::1">',
+        "https://example.com/imovel/1",
+    )
+    assert result.photos == []
+
+
+def test_fetch_detail_rejects_non_html_responses(settings):
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(
+            200, headers={"Content-Type": "application/pdf"}, content=b"%PDF"
+        )
+    )
+    with httpx2.Client(transport=transport) as client:
+        with pytest.raises(DetailFetchError, match="non-html"):
+            fetch_detail("https://example.com/imovel/1", settings, client=client)
+
+
+def test_fetch_detail_wraps_transport_errors(settings):
+    def handler(_request):
+        raise httpx2.ConnectError("no route")
+
+    with httpx2.Client(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(DetailFetchError, match="failed to fetch"):
+            fetch_detail("https://example.com/imovel/1", settings, client=client)
+
+
+def test_fetch_detail_resolves_photos_against_the_redirect_target(settings):
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if request.url.host == "example.com":
+            return httpx2.Response(302, headers={"Location": "https://example.org/listing/1"})
+        return httpx2.Response(
+            200,
+            headers={"Content-Type": "text/html"},
+            text='<meta property="og:image" content="/photo.jpg">',
+        )
+
+    with httpx2.Client(transport=httpx2.MockTransport(handler)) as client:
+        result = fetch_detail("https://example.com/imovel/1", settings, client=client)
+
+    assert "https://example.org/listing/1" in seen
+    assert result.photos == ["https://example.org/photo.jpg"]
+
+
+def test_fee_regex_accepts_a_colon_and_rejects_running_hours():
+    colon = extract_detail("<p>Condomínio: R$ 450,00</p>", DETAIL_URL)
+    hours = extract_detail("<p>Condomínio 24h</p>", DETAIL_URL)
+
+    assert colon.condo_fee == Decimal("450")
+    assert hours.condo_fee is None
+    bare = extract_detail("<p>Condomínio 850 IPTU 100</p>", DETAIL_URL)
+    assert (bare.condo_fee, bare.iptu) == (850, 100)
+
+
+def test_svg_title_does_not_become_the_page_title():
+    html = "<svg><title>WhatsApp</title></svg><title>Casa no Centro</title>"
+    assert extract_detail(html, DETAIL_URL).title == "Casa no Centro"
+
+
+def test_short_relative_photo_path_is_kept():
+    html = '<meta property="og:image" content="/img/123.jpg">'
+    assert extract_detail(html, DETAIL_URL).photos == ["https://www.chavesnamao.com.br/img/123.jpg"]

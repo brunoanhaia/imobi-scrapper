@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,6 +41,10 @@ DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
 
 # Per-host thumbnail rules: host -> value used for the ``action`` query parameter.
 DIMENSION_PATTERN = re.compile(r"dimension=\d+x\d+")
+BIN_SUFFIX = ".bin"
+JSON_SUFFIX = ".json"
+MISS_SUFFIX = ".miss"
+CACHE_SUFFIXES = frozenset({BIN_SUFFIX, JSON_SUFFIX, MISS_SUFFIX})
 
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 DEFAULT_NEGATIVE_TTL_SECONDS = 86400
@@ -90,6 +95,7 @@ class ImageProxy:
             getattr(settings, "images_cache_max_mb", DEFAULT_CACHE_MAX_MB) * 1024 * 1024
         )
         # Measured once: otherwise every write would have to stat the whole cache directory.
+        self._miss_bytes = 0
         self._cache_bytes = self._measure_cache()
         # Media types are tiny but parsing the JSON sidecar on every hit is avoidable.
         self._meta_cache: OrderedDict[str, str] = OrderedDict()
@@ -99,6 +105,7 @@ class ImageProxy:
         self._stats = {"success": 0, "failure": 0, "rejected": 0, "last_error": None}
         if getattr(settings, "images_clear_misses_on_start", False):
             self._clear_misses()
+        self._evict()
 
     def _clear_misses(self) -> int:
         """Remove negative-cache markers so a fixed egress retries immediately."""
@@ -110,7 +117,7 @@ class ImageProxy:
         try:
             for path in self.cache_dir.glob("*.miss"):
                 try:
-                    path.unlink()
+                    self._remove_miss(path)
                     removed += 1
                 except OSError:
                     continue
@@ -157,7 +164,9 @@ class ImageProxy:
             self._record("rejected", "url rejected")
             raise
         effective_url = self._rewrite(url, width)
-        key = self._cache_key(effective_url, width)
+        # The rewrite already carries the width; adding it again would let w=1..4096
+        # create thousands of identical entries for URLs without a dimension parameter.
+        key = self._cache_key(effective_url)
 
         cached = self._read_cache(key)
         if cached is not None:
@@ -171,7 +180,7 @@ class ImageProxy:
                 logger.debug("image negative cache hit for %s", key)
                 self._record("failure", "negative cache")
                 raise ImageUnavailable(f"recent upstream failure for {effective_url}")
-            self._unlink(self._miss_path(key))
+            self._remove_miss(self._miss_path(key))
 
         referer = f"https://{urlparse(url).netloc}/"
         try:
@@ -252,6 +261,8 @@ class ImageProxy:
         headers = {
             "User-Agent": self._user_agent,
             "Referer": referer,
+            # Do not let a gzip/deflate body expand past the byte budget.
+            "Accept-Encoding": "identity",
         }
         max_bytes = int(getattr(self.settings, "images_max_bytes", DEFAULT_MAX_BYTES))
         try:
@@ -259,6 +270,11 @@ class ImageProxy:
                 if response.status_code != 200:
                     logger.warning("image request for %s returned HTTP %s", host, response.status_code)
                     raise ImageUnavailable(f"HTTP {response.status_code} for {url}")
+
+                declared = response.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > max_bytes:
+                    logger.warning("image request for %s declared %s bytes", host, declared)
+                    raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
 
                 media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 if not media_type.startswith("image/"):
@@ -279,9 +295,8 @@ class ImageProxy:
             raise ImageUnavailable(f"failed to fetch image {url}") from exc
         return data, media_type
 
-    def _cache_key(self, url: str, width: int | None) -> str:
-        token = f"{url}|{'' if width is None else width}"
-        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+    def _cache_key(self, url: str) -> str:
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
     def _cached_media_type(self, key: str) -> str | None:
         with self._meta_lock:
@@ -304,7 +319,7 @@ class ImageProxy:
     def _invalidate(self, key: str) -> None:
         """Remove a cache entry (an SVG stored before the download-side rejection landed)."""
         removed = 0
-        for suffix in (".bin", ".json"):
+        for suffix in (BIN_SUFFIX, JSON_SUFFIX):
             path = self.cache_dir / f"{key}{suffix}"
             try:
                 removed += path.stat().st_size
@@ -359,15 +374,32 @@ class ImageProxy:
         except FileNotFoundError:
             return None
         except (OSError, ValueError, KeyError, TypeError):
-            self._unlink(path)
+            self._remove_miss(path)
             return None
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=UTC)
         return (datetime.now(UTC) - created_at).total_seconds()
 
+    def _remove_miss(self, path: Path) -> None:
+        with self._cache_lock:
+            try:
+                size = path.stat().st_size
+                path.unlink()
+            except FileNotFoundError:
+                return
+            self._miss_bytes = max(0, self._miss_bytes - size)
+            self._cache_bytes = max(0, self._cache_bytes - size)
+
     def _write_miss(self, key: str) -> None:
         payload = {"created_at": datetime.now(UTC).isoformat()}
-        self._atomic_write(self._miss_path(key), json.dumps(payload).encode("utf-8"))
+        data = json.dumps(payload).encode("utf-8")
+        path = self._miss_path(key)
+        with self._cache_lock:
+            previous = path.stat().st_size if path.exists() else 0
+            self._atomic_write(path, data)
+            self._miss_bytes += len(data) - previous
+            self._cache_bytes += len(data) - previous
+        self._evict()
 
     def _note_write(self, size: int) -> None:
         """Account a new entry and only scan the cache when the cap may be exceeded."""
@@ -382,50 +414,96 @@ class ImageProxy:
         total = 0
         try:
             for entry in self.cache_dir.iterdir():
-                if not entry.is_file():
+                if not entry.is_file() or entry.suffix not in CACHE_SUFFIXES:
                     continue
                 try:
-                    total += entry.stat().st_size
+                    size = entry.stat().st_size
+                    total += size
+                    if entry.suffix == MISS_SUFFIX:
+                        self._miss_bytes += size
                 except OSError:
                     continue
         except OSError:
             return 0
         return total
 
-    def _evict(self) -> None:
-        """Drop oldest files until the cache shrinks back under 90% of its cap."""
-        with self._cache_lock:
-            if self._cache_bytes <= self._cache_cap:
-                return
-            entries: list[tuple[float, int, Path]] = []
-            total = 0
-            try:
-                for entry in self.cache_dir.iterdir():
-                    if not entry.is_file():
-                        continue
-                    try:
-                        stat = entry.stat()
-                    except OSError:
-                        continue
-                    entries.append((stat.st_mtime, stat.st_size, entry))
-                    total += stat.st_size
-            except OSError:
-                return
-
-            target = int(self._cache_cap * CACHE_TARGET_RATIO)
-            removed = 0
-            for _mtime, size, entry in sorted(entries, key=lambda item: item[0]):
-                if total <= target:
-                    break
+    def _scan_cache(self) -> tuple[dict[str, list[Path]], list[tuple[float, Path, int]], int, int] | None:
+        pairs: dict[str, list[Path]] = {}
+        misses: list[tuple[float, Path, int]] = []
+        miss_bytes = 0
+        total = 0
+        try:
+            for entry in self.cache_dir.iterdir():
+                if not entry.is_file() or entry.suffix not in CACHE_SUFFIXES:
+                    continue
                 try:
-                    entry.unlink()
+                    stat = entry.stat()
                 except OSError:
                     continue
-                self._forget_media_type(entry.stem)
-                total -= size
-                removed += 1
+                total += stat.st_size
+                if entry.suffix == MISS_SUFFIX:
+                    misses.append((stat.st_mtime, entry, stat.st_size))
+                    miss_bytes += stat.st_size
+                else:
+                    pairs.setdefault(entry.stem, []).append(entry)
+        except OSError:
+            return None
+        return pairs, misses, miss_bytes, total
+
+    def _evict_misses(self, misses, miss_bytes: int, total: int, miss_cap: int) -> tuple[int, int]:
+        if miss_bytes <= miss_cap:
+            return miss_bytes, total
+        for _mtime, path, size in sorted(misses):
+            if miss_bytes <= miss_cap * CACHE_TARGET_RATIO:
+                break
+            self._unlink(path)
+            total -= size
+            miss_bytes -= size
+        return miss_bytes, total
+
+    def _evict_pairs(self, pairs: dict[str, list[Path]], total: int) -> tuple[int, int]:
+        cutoff = time.time() - 60
+        entries = []
+        for paths in pairs.values():
+            try:
+                newest = max(path.stat().st_mtime for path in paths)
+            except (OSError, ValueError):
+                continue
+            if newest < cutoff:
+                entries.append((newest, paths))
+        target = int(self._cache_cap * CACHE_TARGET_RATIO)
+        removed = 0
+        for _mtime, paths in sorted(entries, key=lambda item: item[0]):
+            if total <= target:
+                break
+            for path in paths:
+                try:
+                    total -= path.stat().st_size
+                except OSError:
+                    pass
+                self._unlink(path)
+            self._forget_media_type(paths[0].stem)
+            removed += 1
+        return max(0, total), removed
+
+    def _evict(self) -> None:
+        """Drop oldest cache pairs until the directory shrinks under 90% of its cap."""
+        with self._cache_lock:
+            miss_cap = min(self._cache_cap // 10, 1024 * 1024)
+            if self._cache_bytes <= self._cache_cap and self._miss_bytes <= miss_cap:
+                return
+            scanned = self._scan_cache()
+            if scanned is None:
+                return
+            pairs, misses, miss_bytes, total = scanned
+            miss_bytes, total = self._evict_misses(misses, miss_bytes, total, miss_cap)
+            self._miss_bytes = miss_bytes
+            if total <= self._cache_cap:
+                self._cache_bytes = total
+                return
+            total, removed = self._evict_pairs(pairs, total)
             self._cache_bytes = total
-            logger.debug("image cache evicted %s files (%s bytes left)", removed, total)
+            logger.debug("image cache evicted %s entries (%s bytes left)", removed, total)
 
     @staticmethod
     def _atomic_write(path: Path, data: bytes) -> None:

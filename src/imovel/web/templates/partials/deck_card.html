@@ -21,7 +21,7 @@
       <strong class="price">R$ {{ c.price|brl }}</strong>
       {% if c.price_per_sqm %}<span class="ppm2">R$ {{ c.price_per_sqm|brl }}/m²</span>{% endif %}
     </div>
-    <p class="meta strong">{{ c.neighborhood }} · {{ c.property_type }}</p>
+    <p class="meta strong">{{ c.neighborhood }} · {{ c.property_type|type_label }}</p>
     <p class="meta">
       {{ c.bedrooms|dash }} q · {{ c.bathrooms|dash }} ban · {{ c.parking|dash }} vaga
       · {{ c.area_usable|dash }} m²{% if c.area_land %} · terreno {{ c.area_land|dash }} m²{% endif %}
@@ -29,15 +29,15 @@
   </div>
 
   <div class="deck-actions">
-    <button type="submit" name="decision" value="no" class="no" data-decision="no"
+    <button type="submit" name="decision" value="no" class="btn no" data-decision="no"
             aria-label="Não" title="Não (←)">
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#no"></use></svg>
     </button>
-    <button type="submit" name="decision" value="maybe" class="maybe" data-decision="maybe"
-            aria-label="Talvez" title="Talvez (↑)">
+    <button type="submit" name="decision" value="maybe" class="btn maybe" data-decision="maybe"
+            aria-label="Talvez" title="Talvez (Shift+↑)">
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#maybe"></use></svg>
     </button>
-    <button type="submit" name="decision" value="yes" class="yes" data-decision="yes"
+    <button type="submit" name="decision" value="yes" class="btn yes" data-decision="yes"
             aria-label="Interessa" title="Interessa (→)">
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#yes"></use></svg>
     </button>

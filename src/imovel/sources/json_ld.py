@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any, cast
@@ -29,17 +30,26 @@ from . import register
 from .base import Capabilities, RawListing, Scraper, SourceConfig
 
 SCHEMA_TYPE = "@type"
+_SCRIPT_OPEN = re.compile(r"<script\b([^>]*)>", re.IGNORECASE)
+_SCRIPT_CLOSE = re.compile(r"</script\s*>", re.IGNORECASE)
+
 
 def extract_ld_blocks(html: str) -> list[Any]:
-    """Collect JSON-LD blocks with a linear scan (no regex, no backtracking)."""
+    """Collect JSON-LD blocks with a forward scan (linear even on malformed input)."""
     blocks: list[Any] = []
-    for chunk in html.split("<script")[1:]:
-        head, _, rest = chunk.partition(">")
-        if "ld+json" not in head.lower():
+    pos = 0
+    while True:
+        opening = _SCRIPT_OPEN.search(html, pos)
+        if opening is None:
+            break
+        closing = _SCRIPT_CLOSE.search(html, opening.end())
+        if closing is None:
+            break
+        pos = closing.end()
+        if "ld+json" not in opening.group(1).lower():
             continue
-        body, _, _ = rest.partition("</script>")
         try:
-            blocks.append(json.loads(body.strip()))
+            blocks.append(json.loads(html[opening.end():closing.start()].strip()))
         except json.JSONDecodeError:
             continue
     return blocks
@@ -82,6 +92,13 @@ def _first_image(item: dict) -> list[str]:
     return _image_urls(item.get("image") or item.get("photos"))
 
 
+def _area_value(value: object) -> object:
+    """Read a plain area or a schema.org ``QuantitativeValue`` (``value``/``unitText``)."""
+    if isinstance(value, dict):
+        return value.get("value") or value.get("unitText")
+    return value
+
+
 class JsonLdConfig(SourceConfig):
     sale_paths: list[str] = Field(
         description="One path per listing (e.g. 'casas-a-venda/sp-rio-claro')."
@@ -110,24 +127,32 @@ class JsonLdScraper(Scraper):
         last_page = self.max_pages
         while page <= last_page:
             items, reported_total = self._fetch_page(path, page)
-            if page == 1 and reported_total and config.items_per_page > 0:
-                # Portals keep answering past the last result page with an empty/404 page. Use
-                # the count they publish to skip that request; a short page still completes
-                # the run, while a full page at the reported end stays partial (no deactivation).
-                last_page = min(
-                    last_page, max(1, math.ceil(reported_total / config.items_per_page))
-                )
+            if page == 1:
+                last_page = self._page_limit(last_page, reported_total, config)
             if not items:
-                self.complete = False
+                if page == 1 or reported_total is None:
+                    self.complete = False
                 return
-            for offer in items:
-                raw = self._parse_offer(offer, config)
-                if raw is not None:
-                    yield raw
+            yield from self._parse_items(items, config)
             if len(items) < config.items_per_page:
                 return
             page += 1
         self.complete = False
+
+    @staticmethod
+    def _page_limit(last_page: int, total: int | None, config: JsonLdConfig) -> int:
+        if total and config.items_per_page > 0:
+            return min(last_page, max(1, math.ceil(total / config.items_per_page)))
+        return last_page
+
+    def _parse_items(self, items: list[dict], config: JsonLdConfig) -> Iterator[RawListing]:
+        for offer in items:
+            if not isinstance(offer, dict):
+                self.complete = False
+                continue
+            raw = self._parse_offer(offer, config)
+            if raw is not None:
+                yield raw
 
     def _fetch_page(self, path: str, page: int) -> tuple[list[dict], int | None]:
         url = self._page_url(path, page)
@@ -138,16 +163,20 @@ class JsonLdScraper(Scraper):
             return [], None
 
         offers = listing.get("offers") or {}
+        if not isinstance(offers, dict):
+            self.log.warning("unexpected offers shape at %s", url)
+            return [], None
         total = parse_int(offers.get("numberOfItems"))
         if page == 1:
             self.log.info("path %s reports %s listings", path, total)
-        return offers.get("itemListElement") or [], total
+        items = offers.get("itemListElement") or []
+        return (items if isinstance(items, list) else []), total
 
     def _page_url(self, path: str, page: int) -> str:
         base = f"{self.config.host.rstrip('/')}/{path.strip('/')}/"
         if page <= 1:
             return base
-        return f"{base}?{self.json_ld_config.page_param}={page}"
+        return f"{base}{'&' if '?' in base else '?'}{self.json_ld_config.page_param}={page}"
 
     def _identity(
         self, offer: dict, config: JsonLdConfig
@@ -157,9 +186,11 @@ class JsonLdScraper(Scraper):
         listed = listed if isinstance(listed, dict) else {}
         url = offer.get("url") or listed.get("@id") or ""
         if not url:
+            self.complete = False
             return None
 
         address = listed.get("address") or {}
+        address = address if isinstance(address, dict) else {}
         city = city_from_region(address.get("addressRegion")) or config.city
         if not same_city(city, config.city):
             self.log.debug("skipping other city: %s", city)
@@ -168,16 +199,15 @@ class JsonLdScraper(Scraper):
 
     def _measures(self, offer: dict, listed: dict, title: str) -> dict[str, object]:
         address = listed.get("address") or {}
+        address = address if isinstance(address, dict) else {}
         size = listed.get("floorSize") or {}
         lot = listed.get("lotSize")
         text_usable, text_land = parse_areas_from_text(
             " ".join(filter(None, [title, offer.get("description") or ""]))
         )
         return {
-            "area_usable": parse_area(size.get("unitText") if isinstance(size, dict) else size)
-            or text_usable,
-            "area_land": parse_area(lot.get("unitText") if isinstance(lot, dict) else lot)
-            or text_land,
+            "area_usable": parse_area(_area_value(size)) or text_usable,
+            "area_land": parse_area(_area_value(lot)) or text_land,
             "bedrooms": parse_int(listed.get("numberOfBedrooms")),
             "bathrooms": parse_int(listed.get("numberOfBathroomsTotal")),
             "parking": parse_int(listed.get("numberOfParkingSpaces")),
@@ -186,7 +216,9 @@ class JsonLdScraper(Scraper):
 
     @staticmethod
     def _street(listed: dict) -> str | None:
-        street = clean_text((listed.get("address") or {}).get("streetAddress") or "")
+        address = listed.get("address") or {}
+        address = address if isinstance(address, dict) else {}
+        street = clean_text(address.get("streetAddress") or "")
         if not street or "nao informado" in street.lower().replace("ã", "a"):
             return None
         return street
@@ -227,7 +259,9 @@ class JsonLdScraper(Scraper):
 
     @staticmethod
     def _advertiser(offer: dict) -> str | None:
-        return clean_text((offer.get("offeredBy") or {}).get("name") or "") or None
+        offered_by = offer.get("offeredBy") or {}
+        offered_by = offered_by if isinstance(offered_by, dict) else {}
+        return clean_text(offered_by.get("name") or "") or None
 
 
 __all__ = [

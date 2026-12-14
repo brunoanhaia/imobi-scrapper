@@ -19,6 +19,10 @@ class BrowserScraper(Scraper):
         self._browser.__enter__()
         return self._browser
 
+    def close(self) -> None:
+        """Close the browser even when the caller stops iterating early."""
+        self.close_browser()
+
     def close_browser(self) -> None:
         if self._browser is not None:
             self._browser_requests += self._browser.requests

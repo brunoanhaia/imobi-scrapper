@@ -8,8 +8,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from imovel.models import Listing, PriceHistory, Run, Source, Triage
+from imovel.models import Listing, ListingDetail, PriceHistory, Run, Source, Triage
 from imovel.pipeline import (
+    _criteria_with_overrides,
     _deactivate_missing,
     _ingest,
     _is_unique_violation,
@@ -17,6 +18,17 @@ from imovel.pipeline import (
     _upsert,
 )
 from imovel.sources.base import RawListing, Scraper, SourceConfig, SourceSpec
+
+
+@pytest.fixture(autouse=True)
+def _pipeline_source(settings):
+    """SQLite now enforces FKs, so the fake scraper's source must exist."""
+    from imovel.db import create_all, session_scope
+
+    create_all(settings)
+    with session_scope(settings) as db:
+        if db.get(Source, "test") is None:
+            db.add(Source(id="test", name="Test", type="json_ld", config={}, enabled=True))
 
 
 class FakeScraper(Scraper):
@@ -39,7 +51,7 @@ def _raw(external_id: str = "1", price: str = "400000", **overrides) -> RawListi
         "property_type": "house",
         "city": "Rio Claro",
         "neighborhood": "Centro",
-        "price": Decimal(price),
+        "price": Decimal(price) if price is not None else None,
         "area_usable": Decimal("100"),
         "area_land": Decimal("250"),
         "bedrooms": 3,
@@ -120,6 +132,7 @@ def test_ingest_makes_relative_urls_absolute(session, criteria, settings):
 
 
 def test_only_complete_clean_runs_deactivate():
+    """Only complete clean runs deactivate."""
     from types import SimpleNamespace
 
     assert _should_deactivate(SimpleNamespace(complete=True), None) is True
@@ -185,6 +198,7 @@ def test_upsert_recovers_from_a_unique_key_race_without_prefetch(
 
 
 def test_only_unique_violations_are_treated_as_a_race():
+    """Only unique violations are treated as a race."""
     unique = IntegrityError("insert", {}, Exception("UNIQUE constraint failed: listing.url"))
     not_null = IntegrityError("insert", {}, Exception("NOT NULL constraint failed: listing.url"))
 
@@ -193,6 +207,7 @@ def test_only_unique_violations_are_treated_as_a_race():
 
 
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
+    """Ingest keeps only listings in window."""
     raws = [
         _raw("1", "400000"),
         _raw("2", "90000"),  # below window
@@ -215,6 +230,7 @@ def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
 
 
 def test_ingest_respects_neighborhood_filter(session, criteria, settings):
+    """Ingest respects neighborhood filter."""
     criteria.neighborhoods = ["Centro"]
     raws = [_raw("1"), _raw("2", neighborhood="Jardim Claret")]
     run = _new_run(session, criteria)
@@ -225,6 +241,7 @@ def test_ingest_respects_neighborhood_filter(session, criteria, settings):
 
 
 def test_second_run_is_idempotent_and_preserves_triage(session, criteria, settings):
+    """Second run is idempotent and preserves triage."""
     raws = [_raw("1"), _raw("2", "500000")]
 
     run = _new_run(session, criteria)
@@ -249,6 +266,7 @@ def test_second_run_is_idempotent_and_preserves_triage(session, criteria, settin
 
 
 def test_price_change_creates_history(session, criteria, settings):
+    """Price change creates history."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1", "400000")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -261,6 +279,7 @@ def test_price_change_creates_history(session, criteria, settings):
 
 
 def test_deactivate_missing_marks_absent_listings(session, criteria, settings):
+    """Deactivate missing marks absent listings."""
     raws = [_raw("1"), _raw("2")]
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper(raws, settings, criteria), criteria, run, seen_ids=set())
@@ -276,9 +295,7 @@ def test_deactivate_missing_marks_absent_listings(session, criteria, settings):
 
 
 def test_source_row_is_not_touched_by_ingest(session, criteria, settings):
-    session.add(Source(id="test", name="Test", type="json_ld", config={}, enabled=True))
-    session.flush()
-
+    """Source row is not touched by ingest."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -289,12 +306,14 @@ def test_source_row_is_not_touched_by_ingest(session, criteria, settings):
 
 @pytest.mark.parametrize("price", ["100000", "600000"])
 def test_window_boundaries_are_inclusive(session, criteria, settings, price):
+    """Window boundaries are inclusive."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1", price)], settings, criteria), criteria, run, seen_ids=set())
     assert run.kept == 1
 
 
 def test_photo_large_falls_back_to_first_photo(session, criteria, settings):
+    """Photo large falls back to first photo."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -303,9 +322,169 @@ def test_photo_large_falls_back_to_first_photo(session, criteria, settings):
 
 
 def test_photo_large_prefers_explicit_value(session, criteria, settings):
+    """Photo large prefers explicit value."""
     run = _new_run(session, criteria)
     raw = _raw("1", photo_large="https://example.com/large.jpg")
     _ingest(session, _make_scraper([raw], settings, criteria), criteria, run, seen_ids=set())
 
     listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
     assert listing.photo_large == "https://example.com/large.jpg"
+
+
+def test_price_overrides_use_a_transient_criteria_copy(criteria):
+    """--min-price/--max-price must not be persisted by a one-off scrape."""
+    original = (criteria.min_price, criteria.max_price)
+
+    effective = _criteria_with_overrides(criteria, 200_000, 500_000)
+
+    assert effective is not criteria
+    assert effective.min_price == Decimal("200000")
+    assert effective.max_price == Decimal("500000")
+    assert original == (criteria.min_price, criteria.max_price)
+
+
+def test_run_source_records_a_failure_after_a_database_error(settings, monkeypatch):
+    """A failed transaction must still leave a persisted failed Run row."""
+    from sqlalchemy.exc import OperationalError
+
+    import imovel.pipeline as pipeline
+    from imovel.db import session_scope
+
+    def boom(*_args, **_kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("boom"))
+
+    monkeypatch.setattr(pipeline, "_ingest", boom)
+
+    config = {"host": "https://example.com", "sale_paths": ["venda"]}
+    run = pipeline.run_source(settings, ("test", "Test", "json_ld", config, True))
+
+    assert run.status == "failed"
+    assert run.finished_at is not None
+    assert "OperationalError" in run.error
+    with session_scope(settings) as db:
+        persisted = db.get(Run, run.id)
+        assert persisted.status == "failed"
+        assert persisted.finished_at is not None
+
+
+def test_repeated_listing_does_not_consume_the_item_budget(session, criteria, settings):
+    """Repeated listing does not consume the item budget."""
+    run = _new_run(session, criteria)
+    duplicate = _raw("1")
+    _ingest(
+        session,
+        _make_scraper([duplicate, duplicate], settings, criteria),
+        criteria,
+        run,
+        seen_ids=set(),
+    )
+
+    assert run.fetched == 1
+    assert run.kept == 1
+
+
+def test_url_changes_are_applied_to_existing_listings(session, criteria, settings):
+    """Url changes are applied to existing listings."""
+    first = _make_scraper([_raw("1")], settings, criteria)
+    _ingest(session, first, criteria, _new_run(session, criteria), seen_ids=set())
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    listing.detail = ListingDetail(error="HTTP 410")
+    session.flush()
+    second = _make_scraper(
+        [_raw("1", url="https://example.com/imovel/novo")], settings, criteria
+    )
+    _ingest(session, second, criteria, _new_run(session, criteria), seen_ids=set())
+
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    assert listing.url == "https://example.com/imovel/novo"
+    assert session.get(ListingDetail, listing.id) is None
+
+
+def test_a_transient_missing_price_keeps_the_value_and_the_history(session, criteria, settings):
+    """A transient missing price keeps the value and the history."""
+    for price in ("400000", None, "400000"):
+        scraper = _make_scraper([_raw("1", price=price)], settings, criteria)
+        _ingest(
+            session,
+            scraper,
+            criteria,
+            _new_run(session, criteria),
+            seen_ids=set(),
+        )
+
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    history = session.scalars(select(PriceHistory).where(PriceHistory.listing_id == listing.id)).all()
+    assert listing.price == Decimal("400000")
+    assert len(history) == 1
+
+
+def test_deactivation_requires_a_clean_request_log(session, criteria, settings):
+    """Deactivation requires a clean request log."""
+    scraper = _make_scraper([], settings, criteria)
+    assert _should_deactivate(scraper, None, 0) is True
+    assert _should_deactivate(scraper, None, 1) is False
+    assert _should_deactivate(scraper, RuntimeError("x"), 0) is False
+
+
+def test_http_gone_listing_is_not_resurrected_by_the_catalog(session, criteria, settings):
+    """Http gone listing is not resurrected by the catalog."""
+    _ingest(
+        session,
+        _make_scraper([_raw("1")], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    listing.is_active = False
+    listing.deactivated_reason = "http_gone"
+    session.flush()
+
+    _ingest(
+        session,
+        _make_scraper([_raw("1")], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+    assert listing.is_active is False
+    assert listing.deactivated_reason == "http_gone"
+
+    _ingest(
+        session,
+        _make_scraper([_raw("1", url="https://example.com/imovel/republicado")], settings, criteria),
+        criteria,
+        _new_run(session, criteria),
+        seen_ids=set(),
+    )
+    assert listing.is_active is True
+    assert listing.deactivated_reason is None
+    assert listing.link_checked_at is None
+
+
+@pytest.mark.parametrize("failed_flush", [True, False])
+def test_failed_run_only_counts_surviving_writes(settings, monkeypatch, failed_flush):
+    """Failed run only counts surviving writes."""
+    import imovel.pipeline as pipeline
+    from imovel.db import session_scope
+
+    def ingest(session, _scraper, _criteria, run, _seen):
+        for name in ("first", "second"):
+            session.add(Listing(source_id="test", external_id=name, url=f"https://example.com/{name}"))
+            run.created += 1
+            run.kept += 1
+            session.flush()
+            if name == "first":
+                session.commit()
+        if failed_flush:
+            session.add(Listing(source_id="test", external_id="second", url="https://example.com/dup"))
+            session.flush()
+        raise ValueError("parser stopped")
+
+    monkeypatch.setattr(pipeline, "_ingest", ingest)
+    config = {"host": "https://example.com", "sale_paths": ["venda"]}
+    run = pipeline.run_source(settings, ("test", "Test", "json_ld", config, True))
+    assert run.status == "failed"
+    assert ("IntegrityError" if failed_flush else "parser stopped") in run.error
+    with session_scope(settings) as session:
+        assert session.query(Listing).count() == run.kept == run.created == (1 if failed_flush else 2)

@@ -138,6 +138,10 @@ class Scraper(ABC):
     def config(self) -> SourceConfig:
         return self.spec.config
 
+    def close(self) -> None:
+        """Release resources held by the scraper (browser, clients)."""
+        return None
+
     @property
     def max_pages(self) -> int:
         """Per-source page budget, never above the global ceiling from ``criteria``."""
@@ -165,3 +169,27 @@ class Scraper(ABC):
     @abstractmethod
     def fetch(self) -> Iterator[RawListing]:
         """Yield raw listings. Implementations must be polite and respect ``max_pages``."""
+
+
+def _hidden(node) -> bool:
+    attrs = node.attributes
+    if "hidden" in attrs:
+        return True
+    if str(attrs.get("aria-hidden", "")).lower() == "true":
+        return True
+    style = str(attrs.get("style", "")).replace(" ", "").lower()
+    return "display:none" in style or "visibility:hidden" in style
+
+
+def empty_results(tree) -> bool:
+    """Require a visible, explicit empty state before treating missing cards as exhaustion."""
+    for node in tree.css("[hidden], [aria-hidden='true'], [style]"):
+        if _hidden(node):
+            node.decompose()
+    if tree.css_first('[data-qa="NO_RESULTS"], .no-results, .empty-results') is not None:
+        return True
+    text = " ".join(tree.body.text(separator=" ", strip=True).lower().split()) if tree.body else ""
+    return text.startswith("0 imóveis encontrados") or any(message in text for message in (
+        "nenhum imóvel encontrado", "nenhum resultado encontrado", "não encontramos imóveis",
+        "não encontramos resultados",
+    ))

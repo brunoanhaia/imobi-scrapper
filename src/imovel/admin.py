@@ -6,23 +6,28 @@ import io
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
-from sqladmin.filters import BooleanFilter
+from sqladmin.filters import AllUniqueStringValuesFilter, BooleanFilter
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
 from .admin_account import verify_admin
 from .auth import LoginLimiter, login_keys
 from .config import Settings, get_settings
-from .export import csv_from_rows, json_from_rows, listing_row
+from .db import session_scope
+from .export import csv_from_rows, json_from_rows, rows_for_listings
 from .models import Criteria, Listing, Run, Source, Triage
 from .sessions import SessionEpoch, session_active
 
 DEFAULT_COLUMNS = ("id",)
-TZ = ZoneInfo(get_settings().tz)
+@lru_cache(maxsize=1)
+def _tz() -> ZoneInfo:
+    return ZoneInfo(get_settings().tz)
 
 
 def _attr_key(attr: object) -> str:
@@ -36,7 +41,7 @@ def _fmt_datetime(model: object, attr: object) -> str:
         return "-"
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(TZ).strftime("%d/%m/%Y %H:%M")
+    return value.astimezone(_tz()).strftime("%d/%m/%Y %H:%M")
 
 
 def _fmt_brl(model: object, attr: object) -> str:
@@ -123,6 +128,7 @@ class AdminAuth(AuthenticationBackend):
 
 
 class ListingAdmin(ModelView, model=Listing):
+    app_settings: Settings | None = None
     name = "Listing"
     name_plural = "Listings"
     icon = "fa-solid fa-house"
@@ -165,7 +171,9 @@ class ListingAdmin(ModelView, model=Listing):
 
     async def export_data(self, data, export_type: str = "csv", request=None):
         """Same payload as /export.csv and /export.json: listing + triage + derived fields."""
-        rows = [listing_row(obj, getattr(obj, "triage", None)) for obj in data]
+        settings = self.app_settings or get_settings()
+        with session_scope(settings) as session:
+            rows = rows_for_listings(session, list(data))
         if export_type == "csv":
             body = "\ufeff" + csv_from_rows(rows)
             media, extension = "text/csv; charset=utf-8", "csv"
@@ -227,7 +235,11 @@ class TriageAdmin(ModelView, model=Triage):
         Triage.updated_at,
     ]
     column_sortable_list = [Triage.updated_at]
-    column_filters = [BooleanFilter(column=Triage.seen)]
+    column_searchable_list = [Triage.notes]
+    column_filters = [
+        BooleanFilter(column=Triage.seen),
+        AllUniqueStringValuesFilter(column=Triage.interested),
+    ]
     column_formatters = {
         Triage.updated_at: _fmt_datetime,
         Triage.classified_at: _fmt_datetime,
@@ -243,12 +255,28 @@ class SourceAdmin(ModelView, model=Source):
     column_filters = [BooleanFilter(column=Source.enabled)]
 
 
+def _validate_criteria(data: dict) -> None:
+    """Reject an inverted price window or non-list JSON fields from the admin form."""
+    min_price = data.get("min_price")
+    max_price = data.get("max_price")
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(status_code=400, detail="min_price must be <= max_price")
+    for field in ("property_types", "neighborhoods"):
+        value = data.get(field)
+        if value is not None and not isinstance(value, list):
+            raise HTTPException(status_code=400, detail=f"{field} must be a list")
+
+
 class CriteriaAdmin(ModelView, model=Criteria):
     name = "Criteria"
     name_plural = "Criteria"
     icon = "fa-solid fa-sliders"
     can_create = False
     can_delete = False
+
+    async def on_model_change(self, data: dict, _model: object, _is_created: bool, _request: Request) -> None:
+        """Validate the JSON/price fields before sqladmin writes the row."""
+        _validate_criteria(data)
 
 
 class RunAdmin(ModelView, model=Run):
@@ -274,6 +302,8 @@ class RunAdmin(ModelView, model=Run):
         Run.failed_requests,
     ]
     column_default_sort = [(Run.started_at, True)]
+    column_filters = [AllUniqueStringValuesFilter(column=Run.status),
+        AllUniqueStringValuesFilter(column=Run.source_id),]
     column_formatters = {
         Run.started_at: _fmt_datetime,
         Run.finished_at: _fmt_datetime,
@@ -288,6 +318,7 @@ MODEL_VIEWS = (ListingAdmin, TriageAdmin, SourceAdmin, CriteriaAdmin, RunAdmin)
 def build_admin(
     app, engine, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
 ) -> Admin:
+    ListingAdmin.app_settings = settings
     admin = Admin(
         app,
         engine=engine,

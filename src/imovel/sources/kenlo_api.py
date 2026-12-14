@@ -14,6 +14,7 @@ from typing import Any, cast
 from pydantic import Field
 
 from ..normalize import (
+    absolute_url,
     clean_text,
     external_id_from_url,
     guess_property_type,
@@ -40,15 +41,21 @@ PROPERTY_TYPE_MAP = {
 
 def _first(value: Any) -> Decimal | None:
     """Most numeric fields arrive as ``[value, value]`` (min/max pairs)."""
-    if isinstance(value, (list, tuple)):
-        value = value[0] if value else None
-    return parse_decimal(value)
+    values = list(value) if isinstance(value, (list, tuple)) else [value]
+    for candidate in values:
+        number = parse_decimal(candidate)
+        if number is not None and number > 0:
+            return number
+    return None
 
 
 def _first_int(value: Any) -> int | None:
-    if isinstance(value, (list, tuple)):
-        value = value[0] if value else None
-    return parse_int(value)
+    values = list(value) if isinstance(value, (list, tuple)) else [value]
+    for candidate in values:
+        number = parse_int(candidate)
+        if number is not None and number >= 0:
+            return number
+    return None
 
 
 class KenloConfig(SourceConfig):
@@ -79,6 +86,7 @@ class KenloScraper(Scraper):
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.kenlo_config
+        received = 0
         total: int | None = None
 
         for page in range(1, self.max_pages + 1):
@@ -87,29 +95,34 @@ class KenloScraper(Scraper):
                 self.complete = False
                 return
 
-            items = payload.get("data") or []
-            total = self._update_total(payload, total)
-            if not items:
+            items = payload.get("data")
+            if not isinstance(items, list):
+                self.log.warning("unexpected data shape on page %s", page)
                 self.complete = False
                 return
-
+            total = self._update_total(payload, total)
+            received += len(items)
             yield from self._parse_all(items)
-
-            if len(items) < config.items_per_page:
+            if total and received >= total:
                 return
-            if total and page * config.items_per_page >= total:
+            if len(items) < config.items_per_page:
+                if total or not items:
+                    self.complete = False
                 return
         self.complete = False
 
     def _update_total(self, payload: dict[str, Any], total: int | None) -> int | None:
         if total is not None:
             return total
-        count = int(payload.get("count") or 0)
+        count = parse_int(payload.get("count")) or 0
         self.log.info("source reports %s listings for the city route", count)
         return count
 
     def _parse_all(self, items: list[dict[str, Any]]) -> Iterator[RawListing]:
         for item in items:
+            if not isinstance(item, dict):
+                self.complete = False
+                continue
             raw = self._parse_item(item)
             if raw is not None:
                 yield raw
@@ -117,10 +130,14 @@ class KenloScraper(Scraper):
     def _fetch_page(self, page: int) -> dict[str, Any] | None:
         response = self.client.get(self._page_url(page), headers={"Accept": "application/json"})
         try:
-            return response.json()
+            payload = response.json()
         except ValueError:
             self.log.warning("non-JSON response on page %s", page)
             return None
+        if not isinstance(payload, dict):
+            self.log.warning("unexpected JSON shape on page %s", page)
+            return None
+        return payload
 
     def _identity(self, item: dict[str, Any]) -> tuple[str, str, str] | None:
         """URL, reference and title, or ``None`` for a foreign/unusable item."""
@@ -132,7 +149,7 @@ class KenloScraper(Scraper):
         relative_url = clean_text(item.get("url") or "")
         if not relative_url:
             return None
-        url = f"{self.config.host.rstrip('/')}/{relative_url.lstrip('/')}"
+        url = absolute_url(self.config.host, relative_url) or relative_url
         reference = clean_text(item.get("property_full_reference") or "") or external_id_from_url(url)
         title = clean_text(item.get("about_title") or "") or clean_text(item.get("heading1") or "")
         return url, reference, title

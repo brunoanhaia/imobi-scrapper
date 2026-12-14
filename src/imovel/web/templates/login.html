@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 
+{% block title %}Entrar{% endblock %}
+
 {% block content %}
 <div class="login">
   <h1>Entrar</h1>
@@ -10,7 +12,7 @@
     <label>Senha
       <input name="password" type="password" autocomplete="current-password" required>
     </label>
-    {% if error %}<p class="warn">{{ error }}</p>{% endif %}
+    {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
     <button class="btn yes" type="submit">Entrar</button>
   </form>
 </div>

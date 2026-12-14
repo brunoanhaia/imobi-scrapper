@@ -10,7 +10,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy.engine import make_url
 
-from imovel.backup import BackupBusy, BackupManager
+from imovel.backup import SAFETY_KEEP, BackupBusy, BackupError, BackupManager
 from imovel.config import Settings
 
 
@@ -92,3 +92,31 @@ def test_terminate_connections_preserves_credentials_and_tls_options(tmp_path, m
     assert parsed["connect_timeout"] == "7"
     assert parsed["password"] == "p%40ss w0rd'x"
     assert "pg_terminate_backend" in captured["sql"]
+
+
+def test_failed_restore_keeps_the_safety_dump(tmp_path):
+    """A failed _apply must not prune the archive that can still rescue the database."""
+    db = tmp_path / "db.sqlite"
+    with closing(sqlite3.connect(db)) as connection:
+        connection.execute("CREATE TABLE admin (id INTEGER)")
+    manager = BackupManager(
+        Settings(
+            _env_file=None,
+            database_url=f"sqlite:///{db}",
+            backup_dir=str(tmp_path / "backups"),
+            state_dir=str(tmp_path / "state"),
+        )
+    )
+
+    originals = [manager.directory / f"pre-restore-{i}.dump" for i in range(SAFETY_KEEP + 1)]
+    for archive in originals:
+        archive.touch()
+
+    def fail(_uploaded):
+        raise BackupError("boom")
+
+    manager._apply = fail  # type: ignore[method-assign]
+    with pytest.raises(BackupError):
+        manager.restore(db)
+
+    assert set(originals) < set(manager.directory.glob("pre-restore-*.dump"))

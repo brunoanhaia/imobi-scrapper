@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from decimal import Decimal
+from pathlib import Path
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -29,6 +31,7 @@ from .sources import RawListing, Scraper, SourceSpec, get_scraper, load_all
 logger = logging.getLogger(__name__)
 
 MUTABLE_FIELDS = (
+    "url",
     "title",
     "description",
     "purpose",
@@ -86,29 +89,26 @@ def run_all(
     ensure_schema(settings)
     load_all()
 
-    selected, skipped = _select_sources(_snapshot(settings, min_price, max_price), only)
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise ValueError("min_price must be <= max_price")
+    selected, skipped = _select_sources(_snapshot(settings), only)
     for source_id in skipped:
         logger.info("skipping source %s (disabled or not selected)", source_id)
 
     results: list[Run] = []
     for row in selected:
         try:
-            results.append(run_source(settings, row))
+            results.append(
+                run_source(settings, row, min_price=min_price, max_price=max_price)
+            )
         except Exception:  # noqa: BLE001 - one broken source must not stop the others
             logger.exception("source %s crashed outside the run recorder", row[0])
     return results
 
 
-def _snapshot(
-    settings: Settings, min_price: int | None, max_price: int | None
-) -> list[tuple[str, str, str, dict, bool]]:
-    """Read the sources and apply the optional price overrides to the criteria row."""
+def _snapshot(settings: Settings) -> list[tuple[str, str, str, dict, bool]]:
+    """Read the sources once; price overrides are applied to a transient criteria copy."""
     with session_scope(settings) as session:
-        criteria = load_criteria(session, settings)
-        if min_price is not None:
-            criteria.min_price = Decimal(min_price)
-        if max_price is not None:
-            criteria.max_price = Decimal(max_price)
         sources = session.scalars(select(Source).order_by(Source.id)).all()
         return [(s.id, s.name, s.type, dict(s.config or {}), s.enabled) for s in sources]
 
@@ -123,63 +123,133 @@ def _is_selected(row: tuple[str, str, str, dict, bool], only: set[str] | None) -
     return row[4] and (only is None or row[0] in only)
 
 
-def run_source(settings: Settings, row: tuple[str, str, str, dict, bool]) -> Run:
-    source_id, name, type_name, config, _enabled = row
-    logger.info("starting source %s (%s)", source_id, name)
+def _criteria_with_overrides(
+    criteria: Criteria, min_price: int | None, max_price: int | None
+) -> Criteria:
+    """Apply one-off CLI price limits without writing them to the criteria row."""
+    if min_price is None and max_price is None:
+        return criteria
+    return Criteria(
+        id=criteria.id,
+        purpose=criteria.purpose,
+        min_price=Decimal(min_price) if min_price is not None else criteria.min_price,
+        max_price=Decimal(max_price) if max_price is not None else criteria.max_price,
+        property_types=list(criteria.property_types or []),
+        neighborhoods=list(criteria.neighborhoods or []),
+        max_pages_per_source=criteria.max_pages_per_source,
+        max_items_per_run=criteria.max_items_per_run,
+    )
 
-    with session_scope(settings) as session:
-        criteria = load_criteria(session, settings)
-        run = Run(
+
+@dataclass
+class _RunState:
+    """Mutable state shared by the run setup, ingestion and finalization helpers."""
+
+    settings: Settings
+    source_id: str
+    run: Run
+    criteria: Criteria
+    client: HttpClient | None = None
+    scraper: Scraper | None = None
+    seen_ids: set[str] = dataclass_field(default_factory=set)
+    error: Exception | None = None
+
+
+def _copy_client_counters(state: _RunState) -> None:
+    if state.scraper is not None:
+        state.scraper.close()
+        state.run.requests = state.scraper.requests
+        state.run.failed_requests = state.scraper.failed_requests
+    elif state.client is not None:
+        state.run.requests = state.client.requests
+        state.run.failed_requests = state.client.failed
+
+
+def _finish_successful_run(session: Session, state: _RunState) -> None:
+    run = state.run
+    if _should_deactivate(state.scraper, None, run.failed_requests):
+        run.deactivated = _deactivate_missing(session, state.source_id, state.seen_ids)
+    if state.scraper is not None and not state.scraper.complete:
+        logger.info(
+            "source %s: partial enumeration, keeping unseen listings active",
+            state.source_id,
+        )
+    run.status = _status_for(run)
+
+
+def _finalize_run(session: Session, state: _RunState) -> None:
+    _copy_client_counters(state)
+    if state.client is not None:
+        state.client.close()
+    if state.error is None:
+        _finish_successful_run(session, state)
+    else:
+        state.run.status = RunStatus.failed.value
+        state.run.error = f"{type(state.error).__name__}: {state.error}"[:2000]
+    state.run.finished_at = utcnow()
+    session.flush()
+
+
+def _new_run_state(
+    session: Session,
+    settings: Settings,
+    source_id: str,
+    min_price: int | None,
+    max_price: int | None,
+) -> _RunState:
+    criteria = _criteria_with_overrides(
+        load_criteria(session, settings), min_price, max_price
+    )
+    return _RunState(
+        settings=settings,
+        source_id=source_id,
+        run=Run(
             source_id=source_id,
             started_at=utcnow(),
             min_price=criteria.min_price,
             max_price=criteria.max_price,
-        )
-        session.add(run)
-        session.flush()
+        ),
+        criteria=criteria,
+    )
 
-        client: HttpClient | None = None
-        scraper: Scraper | None = None
-        seen_ids: set[str] = set()
-        error: Exception | None = None
+
+def run_source(
+    settings: Settings,
+    row: tuple[str, str, str, dict, bool],
+    min_price: int | None = None,
+    max_price: int | None = None,
+) -> Run:
+    source_id, name, type_name, config, *_ = row
+    if (Path(settings.state_dir) / "maintenance").exists():
+        raise RuntimeError("database maintenance in progress; source skipped")
+    logger.info("starting source %s (%s)", source_id, name)
+
+    with session_scope(settings) as session:
+        state = _new_run_state(session, settings, source_id, min_price, max_price)
+        session.add(state.run)
+        # Persist the audit baseline so rollback restores counters to the last committed batch.
+        session.commit()
+        run_id = state.run.id
 
         try:
-            spec = build_spec(source_id, name, type_name, config)
-            scraper_cls = get_scraper(type_name)
-            client = HttpClient(settings)
-            scraper = scraper_cls(spec, criteria, settings, client)
-            _ingest(session, scraper, criteria, run, seen_ids)
+            state.client = HttpClient(settings)
+            state.scraper = get_scraper(type_name)(
+                build_spec(source_id, name, type_name, config),
+                state.criteria,
+                settings,
+                state.client,
+            )
+            _ingest(session, state.scraper, state.criteria, state.run, state.seen_ids)
         except Exception as exc:  # noqa: BLE001 - recorded in the run row
             logger.exception("source %s failed", source_id)
-            error = exc
+            state.error = exc
+            if not session.is_active or isinstance(exc, DBAPIError):
+                session.rollback()
+                state.run = session.get_one(Run, run_id)
         finally:
-            if scraper is not None:
-                run.requests = scraper.requests
-                run.failed_requests = scraper.failed_requests
-            elif client is not None:
-                run.requests = client.requests
-                run.failed_requests = client.failed
-            if client:
-                client.close()
+            _finalize_run(session, state)
 
-            if error is None:
-                run.deactivated = (
-                    _deactivate_missing(session, source_id, seen_ids)
-                    if _should_deactivate(scraper, error)
-                    else 0
-                )
-                if scraper is not None and not scraper.complete:
-                    logger.info(
-                        "source %s: partial enumeration, keeping unseen listings active",
-                        source_id,
-                    )
-                run.status = _status_for(run)
-            else:
-                run.status = RunStatus.failed.value
-                run.error = f"{type(error).__name__}: {error}"[:2000]
-            run.finished_at = utcnow()
-            session.flush()
-
+        run = state.run
         logger.info(
             "source %s: status=%s fetched=%s kept=%s created=%s updated=%s "
             "out_of_range=%s out_of_scope=%s other_city=%s invalid=%s deactivated=%s",
@@ -200,9 +270,16 @@ def run_source(settings: Settings, row: tuple[str, str, str, dict, bool]) -> Run
         return run
 
 
-def _should_deactivate(scraper: Scraper | None, error: Exception | None) -> bool:
+def _should_deactivate(
+    scraper: Scraper | None, error: Exception | None, failed_requests: int = 0
+) -> bool:
     """Only a clean, complete enumeration may mark the unseen listings as gone."""
-    return error is None and scraper is not None and scraper.complete
+    return (
+        error is None
+        and failed_requests == 0
+        and scraper is not None
+        and scraper.complete
+    )
 
 
 def _status_for(run: Run) -> str:
@@ -266,6 +343,40 @@ def _normalize_urls(raw: RawListing, host: str) -> RawListing:
     )
 
 
+def _reject(scope: _Scope, raw: RawListing, run: Run) -> bool:
+    rejection = scope.rejection(raw)
+    if rejection is None:
+        return False
+    if rejection == "invalid":
+        run.skipped_invalid += 1
+    elif rejection == "scope":
+        run.skipped_out_of_scope += 1
+    elif rejection == "range":
+        run.skipped_out_of_range += 1
+    return True
+
+
+def _persist_item(session: Session, scraper: Scraper, raw: RawListing, run: Run, existing) -> bool:
+    counters = (run.created, run.updated, run.kept)
+    try:
+        # One bad row (DataError/IntegrityError) must not abort the whole source.
+        with session.begin_nested():
+            _upsert(session, scraper.spec.id, raw, run, existing)
+    except Exception as exc:  # noqa: BLE001 - per-item isolation
+        if not session.is_active or isinstance(exc, (OperationalError, InterfaceError)):
+            raise
+        run.created, run.updated, run.kept = counters
+        run.skipped_invalid += 1
+        logger.warning(
+            "source %s: skipped invalid listing %s: %s",
+            scraper.spec.id,
+            raw.external_id,
+            exc,
+        )
+        return False
+    return True
+
+
 def _ingest(
     session: Session,
     scraper: Scraper,
@@ -275,15 +386,16 @@ def _ingest(
 ) -> None:
     scope = _Scope.from_criteria(criteria)
     host = getattr(scraper.spec.config, "host", "")
-    # One query for the source's current listings instead of one SELECT per scraped item.
     existing = {
         listing.external_id: listing
         for listing in session.scalars(
             select(Listing).where(Listing.source_id == scraper.spec.id)
         )
     }
-
     for raw in scraper.fetch():
+        raw = _normalize_urls(raw, host)
+        if raw.external_id in seen_ids:
+            continue
         if run.fetched >= criteria.max_items_per_run:
             scraper.complete = False
             logger.warning(
@@ -292,29 +404,13 @@ def _ingest(
                 criteria.max_items_per_run,
             )
             break
-
         run.fetched += 1
-        raw = _normalize_urls(raw, host)
-
-        if raw.external_id in seen_ids:
-            continue
-
-        rejection = scope.rejection(raw)
-        if rejection == "invalid":
-            run.skipped_invalid += 1
-            continue
-        if rejection == "scope":
-            run.skipped_out_of_scope += 1
-            continue
-        if rejection == "range":
-            run.skipped_out_of_range += 1
-            continue
-
         seen_ids.add(raw.external_id)
-        _upsert(session, scraper.spec.id, raw, run, existing)
-
-        if run.kept and run.kept % COMMIT_EVERY == 0:
-            session.commit()
+        if _reject(scope, raw, run):
+            continue
+        if _persist_item(session, scraper, raw, run, existing):
+            if run.kept and run.kept % COMMIT_EVERY == 0:
+                session.commit()
 
 
 def _upsert(
@@ -390,7 +486,6 @@ def _insert_listing(
     listing = Listing(
         source_id=source_id,
         external_id=raw.external_id,
-        url=raw.url,
         first_seen_at=now,
         last_seen_at=now,
         is_active=True,
@@ -405,15 +500,43 @@ def _insert_listing(
     return listing
 
 
+def _last_history_price(session: Session, listing_id: int) -> Decimal | None:
+    value = session.scalar(
+        select(PriceHistory.price)
+        .where(PriceHistory.listing_id == listing_id)
+        .order_by(PriceHistory.seen_at.desc(), PriceHistory.id.desc())
+        .limit(1)
+    )
+    return Decimal(value) if value is not None else None
+
+
 def _update_listing(session: Session, existing: Listing, raw: RawListing, now, run: Run) -> None:
     previous_price = existing.price
+    previous_url = existing.url
     for field in MUTABLE_FIELDS:
+        # A portal that omits the price in one run must not erase the last known value.
+        if field == "price" and raw.price is None:
+            continue
         setattr(existing, field, getattr(raw, field))
     _apply_derived(existing, raw)
     existing.last_seen_at = now
-    existing.is_active = True
-    if raw.price is not None and Decimal(raw.price) != Decimal(previous_price or 0):
-        session.add(PriceHistory(listing_id=existing.id, price=raw.price, seen_at=now))
+    if existing.deactivated_reason == "http_gone" and raw.url == previous_url:
+        # The catalog API still returns a page that answered 404/410: do not resurrect it.
+        existing.is_active = False
+    else:
+        if raw.url != previous_url:
+            existing.deactivated_reason = None
+            existing.link_checked_at = None
+            existing.link_attempted_at = None
+            existing.detail = None
+        existing.is_active = True
+    if raw.price is not None:
+        current = Decimal(raw.price)
+        changed = previous_price is None or Decimal(previous_price) != current
+        if changed and (
+            previous_price is not None or _last_history_price(session, existing.id) != current
+        ):
+            session.add(PriceHistory(listing_id=existing.id, price=raw.price, seen_at=now))
     run.updated += 1
     run.kept += 1
 
@@ -439,7 +562,7 @@ def _group_key(raw: RawListing) -> str | None:
         neighborhood=raw.neighborhood,
         property_type=raw.property_type,
         bedrooms=raw.bedrooms,
-        area=raw.area_usable or raw.area_land,
+        area=raw.area_usable or raw.area_land or raw.area_total,
         price=raw.price,
     )
 

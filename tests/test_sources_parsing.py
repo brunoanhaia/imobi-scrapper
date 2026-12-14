@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from imovel.sources.imoview_api import ImoviewScraper
-from imovel.sources.json_ld import JsonLdScraper, extract_real_estate_listing
+from imovel.sources.json_ld import JsonLdConfig, JsonLdScraper, extract_real_estate_listing
 from imovel.sources.kenlo_api import KenloScraper
 
 from .conftest import make_spec
@@ -40,6 +41,7 @@ def imoview_scraper(settings, criteria):
 
 
 def test_json_ld_extracts_real_estate_listing():
+    """Json ld extracts real estate listing."""
     html = (FIXTURES / "chavesnamao.html").read_text(encoding="utf-8")
     listing = extract_real_estate_listing(html)
 
@@ -49,6 +51,7 @@ def test_json_ld_extracts_real_estate_listing():
 
 
 def test_json_ld_parse_offer_maps_fields(json_ld_scraper):
+    """Json ld parse offer maps fields."""
     html = (FIXTURES / "chavesnamao.html").read_text(encoding="utf-8")
     offers = extract_real_estate_listing(html)["offers"]["itemListElement"]
     config = json_ld_scraper.json_ld_config
@@ -71,6 +74,7 @@ def test_json_ld_parse_offer_maps_fields(json_ld_scraper):
 
 
 def test_json_ld_skips_other_cities(json_ld_scraper):
+    """Json ld skips other cities."""
     html = (FIXTURES / "chavesnamao.html").read_text(encoding="utf-8")
     offers = extract_real_estate_listing(html)["offers"]["itemListElement"]
 
@@ -79,6 +83,7 @@ def test_json_ld_skips_other_cities(json_ld_scraper):
 
 
 def test_json_ld_stops_at_the_reported_page_count(json_ld_scraper, monkeypatch):
+    """Json ld stops at the reported page count."""
     pages: list[int] = []
 
     def fake_page(_path: str, page: int):
@@ -94,11 +99,13 @@ def test_json_ld_stops_at_the_reported_page_count(json_ld_scraper, monkeypatch):
 
 
 def test_json_ld_short_last_page_completes_the_run(json_ld_scraper, monkeypatch):
+    """Json ld short last page completes the run."""
     pages: list[int] = []
 
     def fake_page(_path: str, page: int):
         pages.append(page)
-        return [{} for _ in range(30 if page == 1 else 20)], 50
+        count = 30 if page == 1 else 20
+        return [{"url": f"https://example.com/{page}-{index}"} for index in range(count)], 50
 
     monkeypatch.setattr(json_ld_scraper, "_fetch_page", fake_page)
     list(json_ld_scraper._fetch_path("casas-a-venda/sp-rio-claro", json_ld_scraper.json_ld_config))
@@ -108,6 +115,7 @@ def test_json_ld_short_last_page_completes_the_run(json_ld_scraper, monkeypatch)
 
 
 def test_json_ld_without_a_reported_total_stops_on_an_empty_page(json_ld_scraper, monkeypatch):
+    """Json ld without a reported total stops on an empty page."""
     pages: list[int] = []
 
     def fake_page(_path: str, page: int):
@@ -122,6 +130,7 @@ def test_json_ld_without_a_reported_total_stops_on_an_empty_page(json_ld_scraper
 
 
 def test_imoview_parse_item_maps_fields(imoview_scraper):
+    """Imoview parse item maps fields."""
     payload = json.loads((FIXTURES / "xavier.json").read_text(encoding="utf-8"))
 
     first = imoview_scraper._parse_item(payload["lista"][0])
@@ -140,6 +149,7 @@ def test_imoview_parse_item_maps_fields(imoview_scraper):
 
 
 def test_imoview_skips_other_cities(imoview_scraper):
+    """Imoview skips other cities."""
     payload = json.loads((FIXTURES / "xavier.json").read_text(encoding="utf-8"))
     assert imoview_scraper._parse_item(payload["lista"][1]) is None
 
@@ -158,6 +168,7 @@ def kenlo_scraper(settings, criteria):
 
 
 def test_zero_values_become_none():
+    """Zero values become none."""
     from imovel.sources.base import RawListing
 
     raw = RawListing(
@@ -175,6 +186,7 @@ def test_zero_values_become_none():
 
 
 def test_kenlo_parse_item_maps_fields(kenlo_scraper):
+    """Kenlo parse item maps fields."""
     payload = json.loads((FIXTURES / "kenlo.json").read_text(encoding="utf-8"))
 
     first = kenlo_scraper._parse_item(payload["data"][0])
@@ -193,5 +205,159 @@ def test_kenlo_parse_item_maps_fields(kenlo_scraper):
 
 
 def test_kenlo_skips_other_cities(kenlo_scraper):
+    """Kenlo skips other cities."""
     payload = json.loads((FIXTURES / "kenlo.json").read_text(encoding="utf-8"))
     assert kenlo_scraper._parse_item(payload["data"][1]) is None
+
+
+def test_json_ld_tolerates_unexpected_shapes():
+    """Json ld tolerates unexpected shapes."""
+    html = """
+    <SCRIPT TYPE="application/ld+json">
+    {"@type":"RealEstateListing","offers":{"numberOfItems":1,"itemListElement":[{
+      "url":"https://example.com/imovel/1",
+      "itemOffered":{"@type":["House","Thing"],"address":"Rua 1",
+                     "offeredBy":"Imobiliária","floorSize":{"value":120}}
+    }]}}
+    </SCRIPT>
+    """
+    listing = extract_real_estate_listing(html)
+    assert listing is not None
+    offer = listing["offers"]["itemListElement"][0]
+    # The parser must not crash on a string address or a list @type.
+    scraper = JsonLdScraper.__new__(JsonLdScraper)
+    scraper.log = logging.getLogger("test-json-ld")
+    config = JsonLdConfig(host="https://example.com", sale_paths=["x"])
+    raw = JsonLdScraper._parse_offer(scraper, offer, config)
+    assert raw is not None
+    assert raw.property_type == "house"
+    assert raw.area_usable == Decimal("120")
+
+
+def test_json_ld_rejects_a_non_dict_offers_shape():
+    """Json ld rejects a non dict offers shape."""
+    from types import SimpleNamespace
+
+    scraper = JsonLdScraper.__new__(JsonLdScraper)
+    html = (
+        '<script type="application/ld+json">'
+        '{"@type":"RealEstateListing","offers":[]}</script>'
+    )
+    scraper.client = SimpleNamespace(get=lambda _url: SimpleNamespace(text=html))
+    scraper.log = logging.getLogger("test-json-ld")
+    scraper._page_url = lambda path, page: "https://example.com/x"
+    assert scraper._fetch_page("x", 1) == ([], None)
+
+
+def test_generic_html_without_page_param_fetches_only_one_page(settings, criteria, monkeypatch):
+    """Generic html without page param fetches only one page."""
+    from imovel.sources.generic_html import GenericHtmlScraper
+
+    spec = make_spec(
+        "generic_html",
+        {
+            "host": "https://example.com",
+            "sale_paths": ["venda"],
+            "selectors": {"card": "div", "title": "h2", "price": ".p", "link": "a"},
+        },
+    )
+    scraper = GenericHtmlScraper(spec, criteria, settings, client=None)
+    calls: list[int] = []
+
+    def fake_page(_path, page, _config):
+        calls.append(page)
+        return [object() for _ in range(12)]
+
+    monkeypatch.setattr(scraper, "_fetch_page", fake_page)
+    monkeypatch.setattr(scraper, "_parse_card", lambda _card: None)
+    list(scraper.fetch())
+
+    assert calls == [1]
+    assert scraper.complete is False
+
+
+def test_navent_page_url_stops_when_the_city_path_cannot_be_paginated(settings, criteria):
+    """Navent page url stops when the city path cannot be paginated."""
+    from imovel.sources.navent_html import NaventScraper
+
+    spec = make_spec(
+        "navent_html", {"host": "https://example.com", "city_path": "imoveis-venda-rio-claro"}
+    )
+    scraper = NaventScraper(spec, criteria, settings, client=None)
+    assert scraper._page_url(1) is not None
+    assert scraper._page_url(2) is None
+
+
+def test_generic_html_empty_second_page_completes_the_run(settings, criteria, monkeypatch):
+    """Generic html empty second page completes the run."""
+    from imovel.sources.generic_html import GenericHtmlScraper
+
+    spec = make_spec(
+        "generic_html",
+        {
+            "host": "https://example.com",
+            "sale_paths": ["venda"],
+            "page_param": "pagina",
+            "selectors": {"card": "div", "title": "h2", "price": ".p", "link": "a"},
+        },
+    )
+    scraper = GenericHtmlScraper(spec, criteria, settings, client=None)
+    calls: list[int] = []
+
+    def fake_page(_path, page, _config):
+        calls.append(page)
+        return [object() for _ in range(12)] if page == 1 else []
+
+    monkeypatch.setattr(scraper, "_fetch_page", fake_page)
+    monkeypatch.setattr(scraper, "_parse_card", lambda _card: None)
+    list(scraper.fetch())
+
+    assert calls == [1, 2]
+    assert scraper.complete is True
+
+
+def test_empty_results_ignores_hidden_markers_and_hidden_text():
+    """Empty results ignores hidden markers and hidden text."""
+    from selectolax.lexbor import LexborHTMLParser
+
+    from imovel.sources.base import empty_results
+
+    hidden = LexborHTMLParser(
+        '<body><div class="no-results" hidden>Nenhum imóvel encontrado</div>'
+        '<p style="display:none">nenhum resultado encontrado</p></body>'
+    )
+    visible = LexborHTMLParser(
+        '<body><div class="no-results">Nenhum imóvel encontrado</div></body>'
+    )
+    text_only = LexborHTMLParser("<body><p>0 imóveis encontrados</p></body>")
+
+    assert empty_results(hidden) is False
+    assert empty_results(visible) is True
+    assert empty_results(text_only) is True
+
+
+def test_json_ld_script_scan_handles_malformed_repeated_openings():
+    """Json ld script scan handles malformed repeated openings."""
+    from imovel.sources.json_ld import extract_ld_blocks
+
+    assert extract_ld_blocks("<script>" * 5000) == []
+
+
+def test_kenlo_zero_counts_are_preserved():
+    """Kenlo zero counts are preserved."""
+    from imovel.sources.kenlo_api import _first_int
+
+    assert _first_int([0, 0]) == 0
+    assert _first_int(3) == 3
+    assert _first_int(None) is None
+
+
+def test_json_ld_malformed_offer_marks_the_run_incomplete():
+    """A malformed offer makes the source incomplete so unseen listings survive."""
+    scraper = JsonLdScraper.__new__(JsonLdScraper)
+    scraper.complete = True
+    scraper.log = logging.getLogger("test-json-ld")
+    config = JsonLdConfig(host="https://example.com", sale_paths=["x"])
+    list(scraper._parse_items([None, {"url": "https://example.com/1"}], config))
+
+    assert scraper.complete is False

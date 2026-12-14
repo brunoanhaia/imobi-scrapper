@@ -140,7 +140,7 @@ def test_status_page_requires_auth(settings):
     settings = _settings(settings)
     create_all(settings)
     with _client(settings) as client:
-        assert client.get("/status", follow_redirects=False).status_code == 307
+        assert client.get("/status", follow_redirects=False).status_code == 303
         _login(client)
         body = client.get("/status").text
         assert "Fontes" in body
@@ -353,9 +353,13 @@ def test_bulk_apply_and_undo(settings):
     with _client(settings) as client:
         _login(client)
         csrf = _csrf(client)
+        data = {"csrf": csrf, "decision": "yes", "q": "", "next": "/novos"}
+        missing = client.post("/triagem/lote/aplicar", data=data)
+        assert missing.status_code == 409
+        data["token"] = re.search(r'name="token" value="([^"]+)"', missing.text)[1]
         response = client.post(
             "/triagem/lote/aplicar",
-            data={"csrf": csrf, "decision": "yes", "q": "", "next": "/novos"},
+            data=data,
             follow_redirects=False,
         )
         assert response.status_code == 303
@@ -377,7 +381,7 @@ def test_bulk_apply_and_undo(settings):
 
 
 def test_group_override_changes_effective_key(settings, monkeypatch):
-    monkeypatch.setattr("imovel.web._ensure_detail", lambda *_: False)
+    monkeypatch.setattr("imovel.web.detail_routes._ensure_detail", lambda *_: False)
     settings = _settings(settings)
     create_all(settings)
     with session_scope(settings) as db:

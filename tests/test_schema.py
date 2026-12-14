@@ -11,7 +11,14 @@ from alembic.config import Config
 from sqlalchemy import inspect
 
 from imovel.config import Settings
-from imovel.db import SchemaError, create_all, ensure_schema, find_migrations_dir, init_engine
+from imovel.db import (
+    SchemaError,
+    create_all,
+    ensure_schema,
+    find_migrations_dir,
+    init_engine,
+    session_scope,
+)
 from imovel.models import Criteria, Source
 from imovel.seed import seed
 
@@ -36,11 +43,15 @@ def test_ensure_schema_creates_and_stamps(tmp_path):
     assert inspector.has_table("alembic_version")
 
     columns = {column["name"] for column in inspector.get_columns("listing")}
-    assert {"group_key", "area_land", "area_usable", "price"} <= columns
+    assert {"group_key", "area_land", "area_usable", "price", "deactivated_reason"} <= columns
 
     triage_columns = {column["name"] for column in inspector.get_columns("triage")}
     assert "classified_at" in triage_columns
 
+    assert "ix_run_started_at" in {i["name"] for i in inspector.get_indexes("run")}
+    assert "ix_price_history_seen_at" in {
+        i["name"] for i in inspector.get_indexes("price_history")
+    }
     indexes = {index["name"] for index in inspector.get_indexes("listing")}
     assert {
         "ix_listing_active_first_seen",
@@ -113,3 +124,67 @@ def test_source_id_length_is_rejected():
     """The admin cannot create a source id that overflows VARCHAR(64)."""
     with pytest.raises(ValueError, match="64"):
         Source(id="x" * 65, name="Too long", type="json_ld")
+
+
+def test_alembic_does_not_disable_the_application_loggers(tmp_path):
+    """fileConfig must not silence loggers that already exist in the process."""
+    import logging
+
+    logger = logging.getLogger("imovel.pipeline")
+    logger.disabled = False
+
+    ensure_schema(_settings(tmp_path))
+
+    assert logger.disabled is False
+
+
+def test_offline_migrations_use_the_injected_url(tmp_path, monkeypatch, capsys):
+    """The alembic CLI must not load/validate the app settings when the URL is provided."""
+    repo = Path(__file__).resolve().parents[1]
+    config = Config(str(repo / "alembic.ini"))
+    config.set_main_option("script_location", str(repo / "migrations"))
+    config.set_main_option("sqlalchemy.url", f"sqlite:///{tmp_path / 'offline.db'}")
+
+    def fail() -> None:
+        raise AssertionError("get_settings must not run when sqlalchemy.url is set")
+
+    monkeypatch.setattr("imovel.config.get_settings", fail)
+
+    command.upgrade(config, "head", sql=True)
+    sql = capsys.readouterr().out
+
+    assert "CREATE TABLE listing" in sql or "create table listing" in sql.lower()
+
+
+def test_seed_uses_the_configured_criteria_defaults(tmp_path):
+    """New installs must honour CRITERIA_MIN_PRICE/MAX_PRICE and the page/item budgets."""
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'seed.db'}",
+        criteria_min_price=250_000,
+        criteria_max_price=750_000,
+        max_pages_per_source=7,
+        max_items_per_run=42,
+    )
+
+    seed(settings)
+
+    with session_scope(settings) as session:
+        criteria = session.get(Criteria, 1)
+        assert criteria.min_price == Decimal("250000")
+        assert criteria.max_price == Decimal("750000")
+        assert criteria.max_pages_per_source == 7
+        assert criteria.max_items_per_run == 42
+
+
+def test_sqlite_enables_foreign_keys_and_accepts_driver_urls(tmp_path):
+    """CASCADE deletes need the pragma, and sqlite+pysqlite URLs must create the parent dir."""
+    nested = tmp_path / "a" / "b" / "db.sqlite"
+    settings = Settings(_env_file=None, database_url=f"sqlite+pysqlite:///{nested}")
+
+    engine = init_engine(settings)
+
+    assert nested.parent.is_dir()
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+        assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000

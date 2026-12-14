@@ -9,7 +9,7 @@ on:
       tag_latest:
         description: "Also tag the built image as :latest on manual runs"
         type: boolean
-        default: true
+        default: false
 
 permissions: {}
 
@@ -39,11 +39,25 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  quality:
+    name: Quality gate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   build-and-push:
-    name: Build, Scan & Push to GHCR
-    needs: release
+    name: Build, Scan & Push ${{ matrix.target }} to GHCR
+    needs: [release, quality]
     if: needs.release.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: web
+            prefix: web-
+          - target: scraper
+            prefix: scraper-
     permissions:
       contents: read
       packages: write
@@ -69,11 +83,11 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
-            type=raw,value=${{ needs.release.outputs.version }},enable=${{ needs.release.outputs.release_created == 'true' }}
-            type=raw,value=${{ needs.release.outputs.major }}.${{ needs.release.outputs.minor }},enable=${{ needs.release.outputs.release_created == 'true' }}
-            type=raw,value=latest,enable=${{ needs.release.outputs.release_created == 'true' || inputs.tag_latest == true }}
-            type=raw,value=edge,enable=${{ needs.release.outputs.release_created != 'true' }}
-            type=sha,prefix=sha-
+            type=raw,value=${{ matrix.prefix }}${{ needs.release.outputs.version }},enable=${{ needs.release.outputs.release_created == 'true' }}
+            type=raw,value=${{ matrix.prefix }}${{ needs.release.outputs.major }}.${{ needs.release.outputs.minor }},enable=${{ needs.release.outputs.release_created == 'true' }}
+            type=raw,value=${{ matrix.prefix }}latest,enable=${{ needs.release.outputs.release_created == 'true' || inputs.tag_latest == true }}
+            type=raw,value=${{ matrix.prefix }}edge,enable=${{ needs.release.outputs.release_created != 'true' }}
+            type=sha,prefix=sha-${{ matrix.target }}-
           labels: |
             org.opencontainers.image.title=imobi-scrapper
             org.opencontainers.image.description=For-sale residential real estate aggregator and triage UI
@@ -85,6 +99,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          target: ${{ matrix.target }}
           platforms: linux/amd64
           load: true
           push: false
@@ -122,6 +137,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          target: ${{ matrix.target }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

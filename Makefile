@@ -11,8 +11,10 @@ test: ## run the offline test suite
 lint: ## ruff check
 	.venv/bin/ruff check .
 
-build: ## rebuild the image
-	TMPDIR=$$PWD/.tmp podman build -q -t imovel-scrapper:latest .
+build: ## rebuild the scraper and web images
+	mkdir -p .tmp
+	TMPDIR=$$PWD/.tmp podman build -q --target scraper -t imovel-scrapper:latest .
+	TMPDIR=$$PWD/.tmp podman build -q --target web -t imovel-web:latest .
 
 up: ## start db + app + scraper
 	$(COMPOSE) up -d

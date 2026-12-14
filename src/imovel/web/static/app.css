@@ -20,6 +20,11 @@
   box-sizing: border-box;
 }
 
+:focus-visible {
+  outline: 3px solid rgb(37 99 235);
+  outline-offset: 2px;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -607,7 +612,7 @@ h1 {
 
 @media (width >= 640px) {
   .actions {
-    grid-template-columns: 1fr 1fr 1.2fr auto;
+    grid-template-columns: repeat(3, 1fr);
   }
 
   .filter-grid {

@@ -10,10 +10,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from .config import PROJECT_ROOT, Settings
 from .models import Base
@@ -26,14 +27,30 @@ class SchemaError(RuntimeError):
 
 _engines: dict[str, Engine] = {}
 _factories: dict[str, sessionmaker[Session]] = {}
+# Serializes Alembic/bootstrap across app, scraper and one-shot migrate containers.
+_SCHEMA_LOCK_KEY = 0x1A0B1E55
 
 
 def _ensure_sqlite_dir(url: str) -> None:
-    if not url.startswith("sqlite"):
+    try:
+        parsed = make_url(url)
+    except ArgumentError:
         return
-    raw_path = url.split("sqlite:///", 1)[-1]
-    if raw_path and raw_path != ":memory:":
-        Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
+    if not parsed.drivername.startswith("sqlite") or not parsed.database:
+        return
+    if parsed.database != ":memory:":
+        Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
+
+
+def _sqlite_pragmas(dbapi_connection, _record) -> None:
+    """Enable the integrity features SQLite does not turn on by default."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA journal_mode=WAL")
+    finally:
+        cursor.close()
 
 
 def _database_url_with_password(settings: Settings) -> str:
@@ -80,6 +97,8 @@ def init_engine(settings: Settings) -> Engine:
         connect_args={"check_same_thread": False} if is_sqlite else {},
         **pool_options,
     )
+    if is_sqlite:
+        event.listen(engine, "connect", _sqlite_pragmas)
     _engines[url] = engine
     _factories[url] = sessionmaker(bind=engine, expire_on_commit=False, future=True)
     return engine
@@ -163,13 +182,50 @@ def ensure_schema(settings: Settings) -> None:
 
     from alembic import command
 
-    if inspect(engine).has_table("alembic_version"):
-        command.upgrade(config, "head")
-        return
+    lock_connection = None
+    if engine.dialect.name == "postgresql":
+        lock_connection = create_engine(engine.url, poolclass=NullPool).connect()
+        lock_connection.execute(text("SELECT pg_advisory_lock(:key)"), {"key": _SCHEMA_LOCK_KEY})
+        lock_connection.commit()
 
-    _assert_current_schema(engine)
-    Base.metadata.create_all(bind=engine)
-    command.stamp(config, "head")
+    try:
+        if inspect(engine).has_table("alembic_version"):
+            command.upgrade(config, "head")
+            return
+
+        _assert_current_schema(engine)
+        Base.metadata.create_all(bind=engine)
+        command.stamp(config, "head")
+    finally:
+        if lock_connection is not None:
+            lock_connection.execute(
+                text("SELECT pg_advisory_unlock(:key)"), {"key": _SCHEMA_LOCK_KEY}
+            )
+            lock_connection.commit()
+            lock_connection.close()
+
+
+@contextmanager
+def streaming_session(settings: Settings) -> Iterator[Session]:
+    """A dedicated connection for long downloads, outside the shared application pool."""
+    url = _database_url_with_password(settings)
+    is_sqlite = url.startswith("sqlite")
+    engine = create_engine(
+        url,
+        poolclass=NullPool,
+        future=True,
+        connect_args={"check_same_thread": False} if is_sqlite else {},
+    )
+    session = sessionmaker(bind=engine, expire_on_commit=False, future=True)()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+        engine.dispose()
 
 
 @contextmanager

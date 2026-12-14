@@ -130,7 +130,8 @@ class HttpClient:
                 with stream_with_redirects(self._client, method, url, **kwargs) as response:
                     if response.status_code in RETRY_STATUS:
                         last_error = HttpError(
-                            f"{method} {url} -> HTTP {response.status_code}"
+                            f"{method} {url} -> HTTP {response.status_code}",
+                            status=response.status_code,
                         )
                     elif response.status_code >= 400:
                         # Fatal for this request: WAF block, missing page, bad payload.
@@ -143,10 +144,14 @@ class HttpClient:
                         return self._read_response(response, method, url)
             except httpx2.HTTPError as exc:
                 last_error = exc
-            time.sleep(min(2.0 ** attempt, BACKOFF_CAP_SECONDS))
+            if attempt < self.settings.max_retries:
+                time.sleep(min(2.0 ** attempt, BACKOFF_CAP_SECONDS))
 
         self.failed += 1
-        raise HttpError(f"{method} {url} failed after {self.settings.max_retries} attempts") from last_error
+        raise HttpError(
+            f"{method} {url} failed after {self.settings.max_retries} attempts",
+            status=getattr(last_error, "status", None),
+        ) from last_error
 
     def status(self, url: str) -> int:
         """Return the final status without downloading the body (link checks)."""

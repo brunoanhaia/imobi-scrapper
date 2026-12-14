@@ -27,7 +27,7 @@
               {% elif row.verdict == 'missing' %}<span class="badge bad">sem run</span>
               {% else %}<span class="badge bad">{{ row.verdict }}</span>{% endif %}
             </td>
-            <td>{{ row.last_run_at|datetime }}{% if row.age_hours is not none %} ({{ row.age_hours }} h){% endif %}</td>
+            <td>{{ row.last_run_at|datetime(request.app.state.settings.tz) }}{% if row.age_hours is not none %} ({{ row.age_hours }} h){% endif %}</td>
             <td>{{ row.kept }}</td>
             <td>{{ row.failed_requests }}</td>
           </tr>
@@ -57,7 +57,7 @@
 <section class="block">
   <h2>Digest</h2>
   {% if digest %}
-    <p>Último: {{ digest.created_at|datetime }} · {{ digest.channel }} · {{ digest.status }}
+    <p>Último: {{ digest.created_at|datetime(request.app.state.settings.tz) }} · {{ digest.channel }} · {{ digest.status }}
       {% if digest.error %}<br><small>{{ digest.error }}</small>{% endif %}
     </p>
   {% else %}

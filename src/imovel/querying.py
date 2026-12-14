@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, quote
 
-from sqlalchemy import false, func, or_, select
+from sqlalchemy import Float, false, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .limits import COUNT_MAX
@@ -16,11 +16,41 @@ from .models import Listing, PriceHistory, Triage, utcnow
 MAX_FILTER_DECIMAL = Decimal("10000000000")
 
 
+def _is_grouping(groups: list[str]) -> bool:
+    if len(groups) > 2:
+        return True
+    return (
+        len(groups) == 2
+        and len(groups[1]) == 3
+        and len(groups[0]) <= 3
+        and groups[0] != "0"
+    )
+
+
+def _normalize_amount(raw: str) -> str:
+    if "," in raw and "." in raw:
+        if raw.rfind(",") > raw.rfind("."):
+            return raw.replace(".", "").replace(",", ".")
+        return raw.replace(",", "")
+    if "," in raw:
+        groups = raw.split(",")
+        return "".join(groups) if _is_grouping(groups) else raw.replace(",", ".")
+    if "." in raw:
+        groups = raw.split(".")
+        return "".join(groups) if _is_grouping(groups) else raw
+    return raw
+
+
 def _decimal(value: str | None) -> Decimal | None:
+    """Parse pt-BR and ISO amounts without turning ``250000.50`` into ``25000050``."""
     if not value:
         return None
+    raw = value.strip().replace("\u00a0", "")
+    if not raw:
+        return None
+    raw = _normalize_amount(raw)
     try:
-        number = Decimal(value.replace(".", "").replace(",", "."))
+        number = Decimal(raw)
     except (InvalidOperation, ValueError, OverflowError):
         return None
     if not number.is_finite():
@@ -28,6 +58,13 @@ def _decimal(value: str | None) -> Decimal | None:
     # Keep the value inside the Numeric(12, 2) domain: hostile/huge filters must not reach
     # the database driver (Postgres rejects them and SQLite can overflow).
     return max(-MAX_FILTER_DECIMAL, min(number, MAX_FILTER_DECIMAL))
+
+def _canonical(value: Decimal) -> str:
+    """Keep a three-digit fraction distinct from a localized thousands group."""
+    raw = str(value)
+    if len(raw.partition(".")[2]) == 3 and "E" not in raw:
+        raw += "0"
+    return quote(raw)
 
 
 def _bedrooms(value: str | None) -> int | None:
@@ -47,6 +84,9 @@ class Filters:
     max_price: Decimal | None = None
     neighborhoods: list[str] = field(default_factory=list)
     bedrooms: int | None = None
+    parking: int | None = None
+    area_min: Decimal | None = None
+    land_min: Decimal | None = None
     max_ppm2: Decimal | None = None
     property_type: str | None = None
     source_id: str | None = None
@@ -63,6 +103,9 @@ class Filters:
             max_price=_decimal(params.get("preco_max")),
             neighborhoods=neighborhoods,
             bedrooms=_bedrooms(params.get("quartos")),
+            parking=_bedrooms(params.get("vagas")),
+            area_min=_decimal(params.get("area_min")),
+            land_min=_decimal(params.get("terreno_min")),
             max_ppm2=_decimal(params.get("ppm2_max")),
             property_type=params.get("tipo") or None,
             source_id=params.get("fonte") or None,
@@ -82,13 +125,19 @@ class Filters:
     def as_query(self) -> str:
         parts: list[str] = []
         if self.min_price is not None:
-            parts.append(f"preco_min={self.min_price}")
+            parts.append(f"preco_min={_canonical(self.min_price)}")
         if self.max_price is not None:
-            parts.append(f"preco_max={self.max_price}")
+            parts.append(f"preco_max={_canonical(self.max_price)}")
         if self.bedrooms:
             parts.append(f"quartos={self.bedrooms}")
+        if self.parking:
+            parts.append(f"vagas={self.parking}")
+        if self.area_min is not None:
+            parts.append(f"area_min={_canonical(self.area_min)}")
+        if self.land_min is not None:
+            parts.append(f"terreno_min={_canonical(self.land_min)}")
         if self.max_ppm2 is not None:
-            parts.append(f"ppm2_max={self.max_ppm2}")
+            parts.append(f"ppm2_max={_canonical(self.max_ppm2)}")
         if self.property_type:
             parts.append(f"tipo={quote(self.property_type)}")
         if self.source_id:
@@ -107,12 +156,16 @@ class Filters:
 
     @property
     def is_empty(self) -> bool:
+        # Decimal("0") is a real bound; the old truthiness test hid a "preço mín. 0" filter.
         return not (
-            self.min_price
-            or self.max_price
+            self.min_price is not None
+            or self.max_price is not None
             or self.neighborhoods
             or self.bedrooms
-            or self.max_ppm2
+            or self.parking
+            or self.area_min is not None
+            or self.land_min is not None
+            or self.max_ppm2 is not None
             or self.property_type
             or self.source_id
             or self.q
@@ -161,23 +214,39 @@ def _deck_scope():
     return or_(current_group_key.is_(None), current_group_key.notin_(triaged_groups))
 
 
-def _apply_filters(statement, filters: Filters):
+def _apply_numeric_filters(statement, filters: Filters):
     if filters.min_price is not None:
         statement = statement.where(Listing.price >= filters.min_price)
     if filters.max_price is not None:
         statement = statement.where(Listing.price <= filters.max_price)
+    if filters.bedrooms:
+        condition = (
+            Listing.bedrooms >= filters.bedrooms if filters.bedrooms <= COUNT_MAX else false()
+        )
+        statement = statement.where(condition)
+    if filters.area_min is not None:
+        statement = statement.where(
+            func.coalesce(Listing.area_usable, Listing.area_total) >= filters.area_min
+        )
+    if filters.land_min is not None:
+        statement = statement.where(Listing.area_land >= filters.land_min)
+    if filters.parking:
+        statement = statement.where(Listing.parking >= filters.parking)
+    if filters.max_ppm2 is not None:
+        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
+        statement = statement.where(
+            Listing.price / func.nullif(func.cast(area, Float), 0.0) <= filters.max_ppm2
+        )
+    return statement
+
+
+def _apply_text_filters(statement, filters: Filters):
     if filters.neighborhoods:
         statement = statement.where(Listing.neighborhood.in_(filters.neighborhoods))
-    if filters.bedrooms:
-        condition = Listing.bedrooms >= filters.bedrooms if filters.bedrooms <= COUNT_MAX else false()
-        statement = statement.where(condition)
     if filters.property_type:
         statement = statement.where(Listing.property_type == filters.property_type)
     if filters.source_id:
         statement = statement.where(Listing.source_id == filters.source_id)
-    if filters.max_ppm2 is not None:
-        area = func.coalesce(Listing.area_usable, Listing.area_land)
-        statement = statement.where(Listing.price / func.nullif(area, 0) <= filters.max_ppm2)
     if filters.q:
         needle = f"%{filters.q}%"
         statement = statement.where(
@@ -188,6 +257,10 @@ def _apply_filters(statement, filters: Filters):
                 Listing.description.ilike(needle),
             )
         )
+    return statement
+
+
+def _apply_status_filters(statement, filters: Filters):
     if filters.new_only:
         statement = statement.where(Listing.first_seen_at >= utcnow() - timedelta(hours=48))
     if filters.complete_only:
@@ -216,5 +289,11 @@ def _apply_filters(statement, filters: Filters):
         )
         statement = statement.where(latest < previous)
     return statement
+
+
+def _apply_filters(statement, filters: Filters):
+    statement = _apply_numeric_filters(statement, filters)
+    statement = _apply_text_filters(statement, filters)
+    return _apply_status_filters(statement, filters)
 
 

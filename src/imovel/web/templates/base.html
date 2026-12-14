@@ -15,10 +15,10 @@
 <body hx-headers='{"X-CSRF-Token": "{{ csrf_token(request) }}"}'>
   <header class="topbar">
     <a class="brand" href="/novos">Imóveis Rio Claro <small class="brand-version">v{{ app_version }}</small></a>
-    {% if request.session.get('authenticated') %}
+    {% if request.session.get('authenticated') and request.url.path not in ['/login', '/setup'] %}
       <a class="link" href="/status">status</a>
       <a class="link" href="/configuracoes/telegram">telegram</a>
-      <a class="link" href="/backup">backup</a>
+      {% if request.app.state.settings.backup_enabled %}<a class="link" href="/backup">backup</a>{% endif %}
       <form method="post" action="/logout" class="logout-form">
         <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
         <button type="submit" class="link">sair</button>
@@ -38,19 +38,26 @@
     {% block content %}{% endblock %}
   </main>
 
-  <nav class="tabbar">
-    <a href="/novos" class="tabbar-link{% if mode in ['novos', 'deck'] %} active{% endif %}">
+  {% if request.session.get('authenticated') and request.url.path not in ['/login', '/setup'] %}
+  {% set query = request.url.remove_query_params(['before', 'cursor', 'page']).query %}
+  {% set suffix = ('?' ~ query) if query else '' %}
+  <nav class="tabbar" aria-label="Navegação principal">
+    <a href="/novos{{ suffix }}" class="tabbar-link{% if mode in ['novos', 'deck'] %} active{% endif %}"{% if mode in ['novos', 'deck'] %} aria-current="page"{% endif %}>
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#list"></use></svg> Novos
     </a>
-    <a href="/interessados" class="tabbar-link{% if mode == 'yes' %} active{% endif %}">
+    <a href="/interessados{{ suffix }}" class="tabbar-link{% if mode == 'yes' %} active{% endif %}"{% if mode == 'yes' %} aria-current="page"{% endif %}>
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#yes"></use></svg> Interessados
     </a>
-    <a href="/talvez" class="tabbar-link{% if mode == 'maybe' %} active{% endif %}">
+    <a href="/talvez{{ suffix }}" class="tabbar-link{% if mode == 'maybe' %} active{% endif %}"{% if mode == 'maybe' %} aria-current="page"{% endif %}>
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#maybe"></use></svg> Talvez
     </a>
+    <a href="/descartados{{ suffix }}" class="tabbar-link{% if mode == 'no' %} active{% endif %}"{% if mode == 'no' %} aria-current="page"{% endif %}>
+      <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#no"></use></svg> Descartados
+    </a>
   </nav>
+  {% endif %}
 
-  <div id="toast" class="toast" aria-live="polite"></div>
+  <output id="toast" class="toast" aria-live="polite"></output>
   {% block scripts %}{% endblock %}
 </body>
 </html>

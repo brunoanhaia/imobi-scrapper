@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .config import Settings
 from .db import session_scope
-from .models import PriceHistory, Run, TriageEvent, utcnow
+from .models import Listing, PriceHistory, Run, TriageEvent, utcnow
+from .triage_history import baseline_checkpoint
 
 
 def prune(
@@ -38,18 +39,66 @@ def _prune_history(session: Session, days: int) -> int:
     if days < 0:
         return 0
     cutoff = utcnow() - timedelta(days=days)
-    return (
-        session.execute(delete(PriceHistory).where(PriceHistory.seen_at < cutoff)).rowcount
-        or 0
+    # Keep both observations needed for price-drop badges and filters on active listings.
+    ranked = (
+        select(
+            PriceHistory.id,
+            func.row_number()
+            .over(
+                partition_by=PriceHistory.listing_id,
+                order_by=(PriceHistory.seen_at.desc(), PriceHistory.id.desc()),
+            )
+            .label("rank"),
+        )
+        .join(Listing, Listing.id == PriceHistory.listing_id)
+        .where(Listing.is_active.is_(True))
+        .subquery()
     )
+    keep_ids = select(ranked.c.id).where(ranked.c.rank <= 2)
+    statement = delete(PriceHistory).where(PriceHistory.seen_at < cutoff)
+    statement = statement.where(PriceHistory.id.notin_(keep_ids))
+    return session.execute(statement).rowcount or 0
 
 
 def _prune_events(session: Session, keep: int) -> int:
     if keep < 0:
         return 0
-    keep_ids = (
+    if keep == 0:
+        return session.execute(delete(TriageEvent)).rowcount or 0
+    keep_query = (
         select(TriageEvent.id)
         .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
         .limit(keep)
     )
-    return session.execute(delete(TriageEvent).where(TriageEvent.id.notin_(keep_ids))).rowcount or 0
+    keep_set = set(session.scalars(keep_query))
+    candidates = session.execute(
+        select(TriageEvent.id, TriageEvent.listing_id).where(TriageEvent.id.notin_(keep_query))
+    ).all()
+    candidate_ids = {event_id for event_id, _listing_id in candidates}
+    affected = sorted({listing_id for _event_id, listing_id in candidates})
+    baselines: list[tuple[int, str, object]] = []
+    for listing_id in affected:
+        events = list(
+            session.scalars(
+                select(TriageEvent)
+                .where(TriageEvent.listing_id == listing_id)
+                .order_by(TriageEvent.created_at, TriageEvent.id)
+            )
+        )
+        deleted = [event for event in events if event.id in candidate_ids]
+        checkpoint = baseline_checkpoint(deleted)
+        if checkpoint is None:
+            continue
+        decision, when = checkpoint
+        retained = [event for event in events if event.id in keep_set]
+        if retained and when >= retained[0].created_at:
+            when = retained[0].created_at - timedelta(microseconds=1)
+        baselines.append((listing_id, decision, when))
+    removed = 0
+    ordered_ids = sorted(candidate_ids)
+    for start in range(0, len(ordered_ids), 1000):
+        batch = ordered_ids[start : start + 1000]
+        removed += session.execute(delete(TriageEvent).where(TriageEvent.id.in_(batch))).rowcount or 0
+    for listing_id, decision, when in baselines:
+        session.add(TriageEvent(listing_id=listing_id, decision=decision, created_at=when))
+    return removed

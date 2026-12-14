@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -21,12 +22,17 @@ class DuplicateGroup:
         return sorted({listing.source_id for listing in self.listings})
 
     def describe(self) -> str:
+        if not self.listings:
+            return "grupo vazio"
         first = self.listings[0]
-        prices = sorted({str(listing.price) for listing in self.listings})
+        prices = sorted(
+            {Decimal(listing.price) for listing in self.listings if listing.price is not None}
+        )
+        price_text = " / ".join(f"{price:,.0f}".replace(",", ".") for price in prices) or "?"
         return (
             f"{first.neighborhood} · {first.property_type or '?'} · "
             f"{first.area_usable or first.area_land or '?'} m² · "
-            f"R$ {' / '.join(prices)} · {', '.join(self.sources)}"
+            f"R$ {price_text} · {', '.join(self.sources)}"
         )
 
 
@@ -45,17 +51,22 @@ def find_cross_source_groups(
         .limit(limit)
     ).scalars()
 
-    groups: list[DuplicateGroup] = []
-    for key in keys:
-        listings = list(
-            session.scalars(
-                select(Listing)
-                .where(effective_group_key() == key, Listing.is_active.is_(True))
-                .order_by(Listing.price)
-            )
-        )
-        groups.append(DuplicateGroup(group_key=key, listings=listings))
-    return groups
+    key_list = list(keys)
+    if not key_list:
+        return []
+    rows = session.scalars(
+        select(Listing)
+        .where(effective_group_key().in_(key_list), Listing.is_active.is_(True))
+        .order_by(Listing.price)
+    ).all()
+    grouped: dict[str, list[Listing]] = {}
+    for listing in rows:
+        grouped.setdefault(listing.group_key_override or listing.group_key, []).append(listing)
+    return [
+        DuplicateGroup(group_key=key, listings=grouped[key])
+        for key in key_list
+        if key in grouped
+    ]
 
 
 def source_summary(session: Session) -> list[dict]:
@@ -66,17 +77,28 @@ def source_summary(session: Session) -> list[dict]:
             func.count(Listing.area_land),
             func.count(effective_group_key()),
         )
+        .where(Listing.is_active.is_(True))
         .group_by(Listing.source_id)
         .order_by(Listing.source_id)
     ).all()
-    names = {source.id: source.name for source in session.scalars(select(Source))}
-    return [
-        {
+    by_id = {
+        source_id: {
             "source_id": source_id,
-            "name": names.get(source_id, source_id),
             "total": total,
             "with_land_area": with_land,
             "grouped": grouped,
         }
         for source_id, total, with_land, grouped in rows
-    ]
+    }
+    result = []
+    for source in session.scalars(select(Source).order_by(Source.id)):
+        entry = by_id.pop(source.id, None) or {
+            "source_id": source.id,
+            "total": 0,
+            "with_land_area": 0,
+            "grouped": 0,
+        }
+        entry["name"] = source.name
+        result.append(entry)
+    result.extend({"name": source_id, **entry} for source_id, entry in by_id.items())
+    return result

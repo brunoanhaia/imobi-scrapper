@@ -89,6 +89,7 @@ def test_blocks_only_heavy_resources(resource_type, expected):
 
 
 def test_zap_group_card(zap_scraper):
+    """Zap group card."""
     cards = _cards("vivareal.html", '[data-cy="rp-property-cd"]')
     raw = zap_scraper._parse_card(cards[0], zap_scraper.zap_config)
 
@@ -106,6 +107,7 @@ def test_zap_group_card(zap_scraper):
 
 
 def test_zap_group_card_with_iptu(zap_scraper):
+    """Zap group card with iptu."""
     cards = _cards("vivareal.html", '[data-cy="rp-property-cd"]')
     raw = zap_scraper._parse_card(cards[1], zap_scraper.zap_config)
 
@@ -115,6 +117,7 @@ def test_zap_group_card_with_iptu(zap_scraper):
 
 
 def test_zap_group_skips_other_cities(zap_scraper):
+    """Zap group skips other cities."""
     cards = _cards("vivareal.html", '[data-cy="rp-property-cd"]')
     html = cards[0].html.replace("Jardim Vila Bela, Rio Claro", "Centro, Araras")
     foreign = HTMLParser(html).css_first('[data-cy="rp-property-cd"]')
@@ -123,6 +126,7 @@ def test_zap_group_skips_other_cities(zap_scraper):
 
 
 def test_navent_card(navent_scraper):
+    """Navent card."""
     prices = _cards("imovelweb.html", '[data-qa="POSTING_CARD_PRICE"]')
     card = _card_of(prices[1])
     raw = navent_scraper._parse_card(card, prices[1], navent_scraper.navent_config)
@@ -141,11 +145,13 @@ def test_navent_card(navent_scraper):
 
 
 def test_navent_url_pagination(navent_scraper):
+    """Navent url pagination."""
     assert navent_scraper._page_url(1).endswith("imoveis-venda-rio-claro-sp.html")
     assert navent_scraper._page_url(3).endswith("imoveis-venda-rio-claro-sp-pagina-3.html")
 
 
 def test_olx_card(olx_scraper):
+    """Olx card."""
     cards = _cards("olx.html", "section.olx-adcard")
     raw = olx_scraper._parse_card(cards[0], olx_scraper.olx_config)
 
@@ -164,6 +170,7 @@ def test_olx_card(olx_scraper):
 
 
 def test_olx_skips_other_cities(olx_scraper):
+    """Olx skips other cities."""
     cards = _cards("olx.html", "section.olx-adcard")
     html = cards[0].html.replace("Rio Claro, Zona Central", "Araras, Centro")
     foreign = HTMLParser(html).css_first("section.olx-adcard")
@@ -171,6 +178,36 @@ def test_olx_skips_other_cities(olx_scraper):
     assert olx_scraper._parse_card(foreign, olx_scraper.olx_config) is None
 
 
+class _PrivateRoute:
+    def __init__(self, url: str, resource_type: str = "xhr") -> None:
+        self.request = SimpleNamespace(url=url, resource_type=resource_type)
+        self.action: str | None = None
+
+    def abort(self) -> None:
+        self.action = "abort"
+
+    def continue_(self) -> None:
+        self.action = "continue"
+
+
+def test_browser_blocks_a_private_subresource(settings):
+    """Browser blocks a private subresource."""
+    client = BrowserClient(settings)
+    route = _PrivateRoute("http://169.254.169.254/latest/meta-data/")
+
+    client._guard_request(route)
+
+    assert route.action == "abort"
+
+
+def test_browser_allows_a_data_uri_subresource(settings):
+    """Browser allows a data uri subresource."""
+    client = BrowserClient(settings)
+    route = _PrivateRoute("data:image/png;base64,AAAA", resource_type="document")
+
+    client._guard_request(route)
+
+    assert route.action == "continue"
 class _FakeContext:
     def add_init_script(self, *_args: object) -> None:
         """Accept the anti-automation init script."""

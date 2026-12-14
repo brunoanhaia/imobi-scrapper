@@ -42,6 +42,8 @@ def test_parse_decimal(raw, expected):
     ("raw", "expected"),
     [
         ("125m²", Decimal("125")),
+        ("80,500 m²", Decimal("80.500")),
+        ("1,250.75 m²", Decimal("1250.75")),
         ("47 m2", Decimal("47")),
         ("1.200", Decimal("1200")),
         ("área de 89,5 metros quadrados", Decimal("89.5")),
@@ -57,6 +59,7 @@ def test_parse_area_accepts_numbers():
 
 
 def test_parse_areas_from_text():
+    assert parse_areas_from_text("(terreno 250 m²) (área útil 80,500 m2)") == (Decimal("80.5"), 250)
     usable, land = parse_areas_from_text("Casa com 120m² construída em terreno de 250m²")
     assert usable == Decimal("120")
     assert land == Decimal("250")
@@ -137,3 +140,64 @@ def test_absolute_url_keeps_absolute_and_rejects_other_schemes():
     assert absolute_url("https://site.com", "data:image/png;base64,x") is None
     assert absolute_url("https://site.com", "javascript:void(0)") is None
     assert absolute_url(None, "foto.jpg") is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (True, None),
+        (float("nan"), None),
+        (float("inf"), None),
+        ("-500", Decimal("-500")),
+        ("1,250,000", Decimal("1250000")),
+        ("1.250.000", Decimal("1250000")),
+    ],
+)
+def test_parse_decimal_rejects_noise_and_reads_grouping(raw, expected):
+    assert parse_decimal(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Terreno na Vila Indaiá", "land"),
+        ("Casa no Condomínio Garden", "house"),
+        ("Casa adaptada para PCD", "house"),
+        ("Galpão comercial", "commercial"),
+        ("Prédio inteiro", "commercial"),
+        ("Sobrado em terreno amplo", "house"),
+    ],
+)
+def test_guess_property_type_uses_whole_words_and_first_mention(text, expected):
+    assert guess_property_type(text) == expected
+
+
+def test_area_text_requires_a_real_unit_suffix():
+    assert parse_areas_from_text("Terreno de 250 mil") == (None, None)
+    usable, _ = parse_areas_from_text("Casa com 120m2 construida")
+    assert usable == Decimal("120")
+
+
+def test_strip_html_decodes_entities():
+    from imovel.normalize import strip_html
+
+    assert strip_html("Casa &amp; quintal&nbsp;grande") == "Casa & quintal grande"
+
+
+def test_absolute_url_requires_a_host():
+    assert absolute_url("https://example.com", "///") is None
+    assert absolute_url("https://example.com", "https://[::1") is None
+
+
+def test_group_key_ignores_blank_neighborhoods():
+    from imovel.normalize import build_group_key
+
+    assert build_group_key(None, "house", 3, Decimal("120"), Decimal("450000")) is None
+    assert build_group_key("   ", "house", 3, Decimal("120"), Decimal("450000")) is None
+
+
+def test_schema_type_accepts_a_list():
+    from imovel.normalize import property_type_from_schema
+
+    assert property_type_from_schema(["Thing", "House"]) == "house"
+    assert property_type_from_schema(["Thing"]) is None

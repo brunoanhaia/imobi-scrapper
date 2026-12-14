@@ -3,7 +3,8 @@
 name: imovel
 
 x-app: &app
-  image: "ghcr.io/brunoanhaia/imobi-scrapper:${IMOBI_VERSION:-latest}"
+  # The web target has no Chromium; the scraper overrides this tag below.
+  image: "ghcr.io/brunoanhaia/imobi-scrapper:web-${IMOBI_VERSION:-latest}"
   restart: unless-stopped
   init: true
   cap_drop:
@@ -61,7 +62,7 @@ x-app-env: &app-env
   ALLOWED_HOSTS: "${APP_DOMAIN:?Set APP_DOMAIN}"
   # * trusts any peer's X-Forwarded-For. The app is not published outside the Docker
   # network, but prefer the Traefik network CIDR here when it is known.
-  FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
+  FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
 
 services:
   db:
@@ -126,7 +127,7 @@ services:
     mem_limit: 512m
     environment: *app-env
     volumes:
-      - imovel_state:/app/data:U
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -159,7 +160,11 @@ services:
 
   scraper:
     <<: *app
+    image: "ghcr.io/brunoanhaia/imobi-scrapper:scraper-${IMOBI_VERSION:-latest}"
     container_name: imovel-scraper
+    stop_grace_period: 30s
+    healthcheck:
+      disable: true
     pids_limit: 256
     mem_limit: 1536m
     environment:
@@ -181,7 +186,7 @@ services:
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       STATE_DIR: /app/data
     volumes:
-      - imovel_state:/app/data:U
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -196,6 +201,7 @@ services:
       - -c
       - |
         set -eu
+        trap 'exit 0' TERM INT
         while [ -f "$${STATE_DIR:-/app/data}/maintenance" ]; do
           sleep 30
         done
@@ -207,19 +213,21 @@ services:
           fi
           imovel scrape || true
           imovel check-links --limit 30 || true
-          sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}"
+          imovel prune || true
+          sleep "$${SCRAPE_INTERVAL_SECONDS:-21600}" & wait $$! || true
         done
 
   notifier:
     <<: *app
     container_name: imovel-notifier
+    stop_grace_period: 30s
     pids_limit: 64
     mem_limit: 256m
     environment: *app-env
     healthcheck:
       disable: true
     volumes:
-      - imovel_state:/app/data:U
+      - imovel_state:/app/data
       - imovel_secrets:/run/secrets:ro
     depends_on:
       db:
@@ -233,9 +241,10 @@ services:
       - sh
       - -c
       - |
+        trap 'exit 0' TERM INT
         while true; do
           imovel digest || true
-          sleep "$${NOTIFIER_INTERVAL_SECONDS:-300}"
+          sleep "$${NOTIFIER_INTERVAL_SECONDS:-300}" & wait $$! || true
         done
 
 volumes:

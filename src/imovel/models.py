@@ -147,12 +147,15 @@ class Listing(Base):
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
+    link_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     link_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # ``http_gone`` keeps a 404/410 listing inactive when the catalog API still returns it.
+    deactivated_reason: Mapped[str | None] = mapped_column(String(32))
 
     source: Mapped[Source] = relationship(back_populates="listings")
     triage: Mapped[Triage | None] = relationship(
-        back_populates="listing", uselist=False, cascade=CASCADE_ALL, lazy="joined"
+        back_populates="listing", uselist=False, cascade=CASCADE_ALL, lazy="selectin"
     )
     detail: Mapped[ListingDetail | None] = relationship(
         back_populates="listing", uselist=False, cascade=CASCADE_ALL
@@ -188,7 +191,7 @@ class Listing(Base):
     @property
     def price_per_sqm(self) -> Decimal | None:
         area = self.area_usable or self.area_land or self.area_total
-        if not self.price or not area or area == 0:
+        if not self.price or not area or area <= 0:
             return None
         return (Decimal(self.price) / Decimal(area)).quantize(Decimal("0.01"))
 
@@ -209,7 +212,7 @@ class PriceHistory(Base):
         ForeignKey(LISTING_ID, ondelete="CASCADE"), index=True
     )
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
-    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     listing: Mapped[Listing] = relationship(back_populates="price_history")
 
@@ -240,7 +243,7 @@ class Run(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source_id: Mapped[str] = mapped_column(String(64), index=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     status: Mapped[str] = mapped_column(String(20), default=RunStatus.ok.value)

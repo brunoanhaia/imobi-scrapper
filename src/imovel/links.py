@@ -1,7 +1,7 @@
 """Batch validation of listing URLs."""
 # Imoview-backed agencies keep listing properties in their API after removing the page, so
 # the page itself is the source of truth. This sweep checks a bounded number of links per run
-# and deactivates the ones that return 404/410, using ``link_checked_at`` to rotate the sample.
+# and deactivates the ones that return 404/410, using ``link_attempted_at`` to rotate the sample.
 # Only sources that answer plain HTTP are checked; the browser-only portals would just return
 # 403 and waste requests.
 
@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import make_url
 
+from .backup import fcntl
 from .config import Settings
 from .db import session_scope
 from .http import HttpClient, HttpError
@@ -75,15 +79,24 @@ def probe_status(url: str, settings: Settings, client=None) -> int | None:
             client.close()
 
 
+def _conclusive(status: int | None) -> bool:
+    """Only a definitive answer rotates the link-check queue."""
+    return status is not None and (200 <= status < 400 or status in DEAD_STATUS)
+
+
 def apply_probe(session, listing, status: int | None) -> bool:
     """Store a probe result; 404/410 deactivate the listing. Returns ``listing.is_active``."""
-    listing.link_checked_at = utcnow()
     if status in DEAD_STATUS:
         listing.is_active = False
-        session.flush()
-        return False
+        listing.deactivated_reason = "http_gone"
+        listing.link_checked_at = utcnow()
+    elif status is not None and 200 <= status < 400:
+        listing.is_active = True
+        listing.deactivated_reason = None
+        listing.link_checked_at = utcnow()
+    # ``None``/5xx/429 are transient: keep the old state and retry on the next sweep.
     session.flush()
-    return True
+    return listing.is_active
 
 
 def validate_listing(session, settings: Settings, listing, client=None, ttl=DEFAULT_TTL) -> bool:
@@ -106,18 +119,42 @@ class LinkCheckResult:
         return f"checked={self.checked} dead={self.dead} failed={self.failed}"
 
 
-def _targets(settings: Settings, limit: int, source_id: str | None) -> list[tuple[int, str]]:
-    with session_scope(settings) as session:
+@contextmanager
+def _sweep_session(settings: Settings):
+    """Pin the database identity through commit, never across network calls."""
+    if make_url(settings.database_url).get_backend_name() == "sqlite":
+        # SQLite restores replace the file under BackupManager's exclusive lock.
+        lock = Path(settings.state_dir) / "backup.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with lock.open("a+") as handle:
+            if fcntl is not None:
+                fcntl.flock(handle, fcntl.LOCK_SH)
+            with session_scope(settings) as session:
+                database = session.get_bind().url.database
+                yield session, Path(database).stat().st_ino if database != ":memory:" else None
+    else:
+        with session_scope(settings) as session:
+            # Both restore paths recreate public.listing. Hold its relation lock so a
+            # concurrent DROP cannot race the identity check and the subsequent writes.
+            session.execute(text("LOCK TABLE public.listing IN ACCESS SHARE MODE"))
+            yield session, session.scalar(text("SELECT 'public.listing'::regclass::oid"))
+
+
+def _targets(settings: Settings, limit: int, source_id: str | None):
+    with _sweep_session(settings) as (session, identity):
         statement = (
             select(Listing.id, Listing.url)
             .join(Source, Source.id == Listing.source_id)
             .where(Listing.is_active.is_(True), Source.type.in_(PLAIN_HTTP_TYPES))
-            .order_by(Listing.link_checked_at.asc().nulls_first(), Listing.first_seen_at.desc())
+            .order_by(
+                func.coalesce(Listing.link_attempted_at, Listing.link_checked_at).asc().nulls_first(),
+                Listing.first_seen_at.desc(), Listing.id.desc(),
+            )
             .limit(limit)
         )
         if source_id:
             statement = statement.where(Listing.source_id == source_id)
-        return [(row[0], row[1]) for row in session.execute(statement).all()]
+        return identity, [(row[0], row[1]) for row in session.execute(statement).all()]
 
 
 def check_links(
@@ -127,19 +164,26 @@ def check_links(
     client: HttpClient | None = None,
     on_progress: Callable[[LinkCheckResult], None] | None = None,
 ) -> LinkCheckResult:
-    targets = _targets(settings, limit, source_id)
+    if (Path(settings.state_dir) / "maintenance").exists():
+        logger.info("database maintenance in progress; skipping link checks")
+        return LinkCheckResult()
+    identity, targets = _targets(settings, limit, source_id)
     result = LinkCheckResult()
     own_client = client is None
     # Reuse one keep-alive pool, but keep the SSRF guard on every redirect hop.
     client = client or HttpClient(settings, validate_outbound=True)
-    statuses: list[tuple[int, int | None]] = []
+    statuses: list[tuple[int, str, int | None]] = []
 
     try:
         for listing_id, url in targets:
             result.checked += 1
             status = probe_status(url, settings, client=client)
             _tally(result, status)
-            statuses.append((listing_id, status))
+            statuses.append((listing_id, url, status))
+            # Do not lose the whole sweep if the process stops after a batch of probes.
+            if len(statuses) >= 25:
+                _store_statuses(settings, statuses, identity)
+                statuses.clear()
             if on_progress is not None:
                 on_progress(result)
     finally:
@@ -147,7 +191,7 @@ def check_links(
             client.close()
 
     # One transaction for the whole sweep, after all the network calls.
-    _store_statuses(settings, statuses)
+    _store_statuses(settings, statuses, identity)
     return result
 
 
@@ -158,13 +202,23 @@ def _tally(result: LinkCheckResult, status: int | None) -> None:
         result.failed += 1
 
 
-def _store_statuses(settings: Settings, statuses: list[tuple[int, int | None]]) -> None:
+def _store_statuses(settings: Settings, statuses: list[tuple[int, str, int | None]], identity) -> None:
     """Persist the check timestamps and deactivate the listings whose page is gone."""
-    with session_scope(settings) as session:
-        for listing_id, status in statuses:
+    if not statuses:
+        return
+    with _sweep_session(settings) as (session, current):
+        if current != identity:
+            return
+        for listing_id, tested_url, status in statuses:
             listing = session.get(Listing, listing_id)
-            if listing is None:
+            if listing is None or listing.url != tested_url:
                 continue
-            listing.link_checked_at = utcnow()
+            listing.link_attempted_at = utcnow()
             if status in DEAD_STATUS:
                 listing.is_active = False
+                listing.deactivated_reason = "http_gone"
+                listing.link_checked_at = utcnow()
+            elif _conclusive(status):
+                listing.is_active = True
+                listing.deactivated_reason = None
+                listing.link_checked_at = utcnow()

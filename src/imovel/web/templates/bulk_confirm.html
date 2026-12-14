@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 
+{% block title %}Confirmar lote{% endblock %}
+
 {% block content %}
 <div class="bulk-confirm">
   <a class="back" href="{{ next_url }}">← voltar</a>
   <h1>{{ decision_label }} em lote</h1>
   <p>
     Isso vai aplicar <b>{{ decision_label }}</b> a
-    <b>{{ count }}</b> {% if count == 1 %}imóvel{% else %}imóveis{% endif %}
+    <b>{% if too_many %}mais de {{ limit|brl }}{% else %}{{ count }}{% endif %}</b> {% if count == 1 %}imóvel{% else %}imóveis{% endif %}
     não visto(s) com os filtros atuais.
   </p>
 
@@ -16,17 +18,26 @@
   {% if filters.property_type %}
     <p><span>Tipo:</span> {{ filters.property_type }}</p>
   {% endif %}
-  {% if filters.min_price or filters.max_price %}
-    <p><span>Preço:</span> {{ filters.min_price or '—' }} a {{ filters.max_price or '—' }}</p>
+  {% if filters.min_price is not none or filters.max_price is not none %}
+    <p><span>Preço:</span>
+      {% if filters.min_price is not none %}R$ {{ filters.min_price|brl }}{% else %}—{% endif %}
+      a
+      {% if filters.max_price is not none %}R$ {{ filters.max_price|brl }}{% else %}—{% endif %}
+    </p>
   {% endif %}
+  {% if filters.bedrooms %}<p><span>Quartos:</span> {{ filters.bedrooms }}+</p>{% endif %}
+  {% if filters.max_ppm2 is not none %}<p><span>R$/m² máx.:</span> R$ {{ filters.max_ppm2|brl }}</p>{% endif %}
+  {% if filters.source_id %}<p><span>Fonte:</span> {{ filters.source_id }}</p>{% endif %}
+  {% if filters.q %}<p><span>Busca:</span> {{ filters.q }}</p>{% endif %}
 
   {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
 
-  {% if not too_many and not error %}
+  {% if not too_many %}
   <form method="post" action="/triagem/lote/aplicar" class="bulk-confirm-form">
     <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <input type="hidden" name="q" value="{{ q }}">
     <input type="hidden" name="decision" value="{{ decision }}">
+    <input type="hidden" name="token" value="{{ token }}">
     <input type="hidden" name="next" value="{{ next_url }}">
     <button class="btn yes" type="submit">Confirmar</button>
     <a class="btn ghost" href="{{ next_url }}">Cancelar</a>
