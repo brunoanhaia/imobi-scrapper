@@ -30,17 +30,26 @@ from . import register
 from .base import Capabilities, RawListing, Scraper, SourceConfig
 
 SCHEMA_TYPE = "@type"
-_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL)
+_SCRIPT_OPEN = re.compile(r"<script\b([^>]*)>", re.IGNORECASE)
+_SCRIPT_CLOSE = re.compile(r"</script\s*>", re.IGNORECASE)
 
 
 def extract_ld_blocks(html: str) -> list[Any]:
-    """Collect JSON-LD blocks, accepting upper/mixed-case script tags."""
+    """Collect JSON-LD blocks with a forward scan (linear even on malformed input)."""
     blocks: list[Any] = []
-    for match in _SCRIPT.finditer(html):
-        if "ld+json" not in match.group(1).lower():
+    pos = 0
+    while True:
+        opening = _SCRIPT_OPEN.search(html, pos)
+        if opening is None:
+            break
+        closing = _SCRIPT_CLOSE.search(html, opening.end())
+        if closing is None:
+            break
+        pos = closing.end()
+        if "ld+json" not in opening.group(1).lower():
             continue
         try:
-            blocks.append(json.loads(match.group(2).strip()))
+            blocks.append(json.loads(html[opening.end():closing.start()].strip()))
         except json.JSONDecodeError:
             continue
     return blocks
@@ -118,27 +127,31 @@ class JsonLdScraper(Scraper):
         last_page = self.max_pages
         while page <= last_page:
             items, reported_total = self._fetch_page(path, page)
-            if page == 1 and reported_total and config.items_per_page > 0:
-                # Portals keep answering past the last result page with an empty/404 page. Use
-                # the count they publish to skip that request; a short page still completes
-                # the run, while a full page at the reported end stays partial (no deactivation).
-                last_page = min(
-                    last_page, max(1, math.ceil(reported_total / config.items_per_page))
-                )
+            if page == 1:
+                last_page = self._page_limit(last_page, reported_total, config)
             if not items:
                 if page == 1 or reported_total is None:
                     self.complete = False
                 return
-            for offer in items:
-                if not isinstance(offer, dict):
-                    continue
-                raw = self._parse_offer(offer, config)
-                if raw is not None:
-                    yield raw
+            yield from self._parse_items(items, config)
             if len(items) < config.items_per_page:
                 return
             page += 1
         self.complete = False
+
+    @staticmethod
+    def _page_limit(last_page: int, total: int | None, config: JsonLdConfig) -> int:
+        if total and config.items_per_page > 0:
+            return min(last_page, max(1, math.ceil(total / config.items_per_page)))
+        return last_page
+
+    def _parse_items(self, items: list[dict], config: JsonLdConfig) -> Iterator[RawListing]:
+        for offer in items:
+            if not isinstance(offer, dict):
+                continue
+            raw = self._parse_offer(offer, config)
+            if raw is not None:
+                yield raw
 
     def _fetch_page(self, path: str, page: int) -> tuple[list[dict], int | None]:
         url = self._page_url(path, page)

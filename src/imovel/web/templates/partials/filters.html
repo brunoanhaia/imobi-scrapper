@@ -66,7 +66,7 @@
         </select>
       </label>
       <label class="field-wide">Bairros
-        <select name="bairro" multiple size="8" aria-label="Bairros (use Ctrl/Cmd para selecionar vários)">
+        <select name="bairro" multiple size="8">
           {% for neighborhood in options.neighborhoods %}
             <option value="{{ neighborhood }}"
               {% if neighborhood in filters.neighborhoods %}selected{% endif %}>{{ neighborhood }}</option>

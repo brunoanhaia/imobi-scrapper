@@ -47,7 +47,11 @@ do_backup() {
     # look like a valid archive to the prune/restore paths.
     tmp="${target}.tmp.$$"
     if pg_dump --format=custom --no-owner --no-privileges --file "$tmp"; then
-        mv "$tmp" "$target"
+        if ! mv "$tmp" "$target"; then
+            rm -f "$tmp"
+            echo "backup failed: could not move $tmp" >&2
+            return 1
+        fi
     else
         rm -f "$tmp"
         echo "backup failed" >&2

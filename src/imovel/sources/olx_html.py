@@ -41,7 +41,10 @@ class OlxScraper(BrowserScraper):
     def _page_url(self, page: int) -> str:
         config = self.olx_config
         base = f"{self.config.host.rstrip('/')}/{config.sale_path.strip('/')}"
-        return base if page <= 1 else f"{base}{'&' if '?' in base else '?'}{config.page_param}={page}"
+        if page <= 1:
+            return base
+        separator = "&" if "?" in base else "?"
+        return f"{base}{separator}{config.page_param}={page}"
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.olx_config
@@ -89,17 +92,28 @@ class OlxScraper(BrowserScraper):
         condo = CONDO_PATTERN.search(info_text)
         return price, parse_decimal(condo.group(1)) if condo else None
 
-    def _details(self, card) -> dict[str, int | None]:
-        found: dict[str, int | None] = {}
+    @staticmethod
+    def _detail_value(field: str, number):
+        if field == "area":
+            return number
+        return int(number) if number else None
+
+    @classmethod
+    def _detail_field(cls, label: str) -> tuple[str, object] | None:
         keys = {"metros": "area", "quarto": "bedrooms", "banheiro": "bathrooms", "vaga": "parking"}
+        number = parse_decimal(label)
+        for needle, field in keys.items():
+            if needle in label:
+                return field, cls._detail_value(field, number)
+        return None
+
+    def _details(self, card) -> dict[str, object]:
+        found: dict[str, object] = {}
         for detail in card.css(".olx-adcard__detail"):
             label = (detail.attributes.get("aria-label") or "").lower()
-            number = parse_decimal(label)
-            for needle, field in keys.items():
-                if needle in label:
-                    found[field] = (
-                        number if field == "area" else (int(number) if number else None)
-                    )
+            parsed = self._detail_field(label)
+            if parsed is not None:
+                found[parsed[0]] = parsed[1]
         return found
 
     def _parse_card(self, card, config: OlxConfig) -> RawListing | None:

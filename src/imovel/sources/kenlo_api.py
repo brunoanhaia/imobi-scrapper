@@ -53,7 +53,7 @@ def _first_int(value: Any) -> int | None:
     values = list(value) if isinstance(value, (list, tuple)) else [value]
     for candidate in values:
         number = parse_int(candidate)
-        if number is not None and number > 0:
+        if number is not None and number >= 0:
             return number
     return None
 

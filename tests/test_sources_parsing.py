@@ -300,3 +300,36 @@ def test_generic_html_empty_second_page_completes_the_run(settings, criteria, mo
 
     assert calls == [1, 2]
     assert scraper.complete is True
+
+
+def test_empty_results_ignores_hidden_markers_and_hidden_text():
+    from selectolax.lexbor import LexborHTMLParser
+
+    from imovel.sources.base import empty_results
+
+    hidden = LexborHTMLParser(
+        '<body><div class="no-results" hidden>Nenhum imóvel encontrado</div>'
+        '<p style="display:none">nenhum resultado encontrado</p></body>'
+    )
+    visible = LexborHTMLParser(
+        '<body><div class="no-results">Nenhum imóvel encontrado</div></body>'
+    )
+    text_only = LexborHTMLParser("<body><p>0 imóveis encontrados</p></body>")
+
+    assert empty_results(hidden) is False
+    assert empty_results(visible) is True
+    assert empty_results(text_only) is True
+
+
+def test_json_ld_script_scan_handles_malformed_repeated_openings():
+    from imovel.sources.json_ld import extract_ld_blocks
+
+    assert extract_ld_blocks("<script>" * 5000) == []
+
+
+def test_kenlo_zero_counts_are_preserved():
+    from imovel.sources.kenlo_api import _first_int
+
+    assert _first_int([0, 0]) == 0
+    assert _first_int(3) == 3
+    assert _first_int(None) is None

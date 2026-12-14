@@ -204,4 +204,22 @@ def test_sweep_discards_success_after_another_manager_restores(db, tmp_path):
                 if r.checked == 1 else None)
     with session_scope(db) as session:
         listing = session.get(Listing, 1)
-        assert not listing.is_active and listing.deactivated_reason == "http_gone"
+        assert not listing.is_active
+        assert listing.deactivated_reason == "http_gone"
+
+
+def test_sweep_session_accepts_an_explicit_sqlite_driver(tmp_path):
+    """sqlite+pysqlite must use the SQLite lock path, not PostgreSQL LOCK TABLE."""
+    from imovel.config import Settings
+    from imovel.db import create_all
+    from imovel.links import _sweep_session
+
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite+pysqlite:///{tmp_path / 'links.db'}",
+        state_dir=str(tmp_path),
+    )
+    create_all(settings)
+    with _sweep_session(settings) as (session, identity):
+        assert session.get_bind().dialect.name == "sqlite"
+        assert identity is not None

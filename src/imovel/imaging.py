@@ -41,6 +41,10 @@ DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
 
 # Per-host thumbnail rules: host -> value used for the ``action`` query parameter.
 DIMENSION_PATTERN = re.compile(r"dimension=\d+x\d+")
+BIN_SUFFIX = ".bin"
+JSON_SUFFIX = ".json"
+MISS_SUFFIX = ".miss"
+CACHE_SUFFIXES = frozenset({BIN_SUFFIX, JSON_SUFFIX, MISS_SUFFIX})
 
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 DEFAULT_NEGATIVE_TTL_SECONDS = 86400
@@ -315,7 +319,7 @@ class ImageProxy:
     def _invalidate(self, key: str) -> None:
         """Remove a cache entry (an SVG stored before the download-side rejection landed)."""
         removed = 0
-        for suffix in (".bin", ".json"):
+        for suffix in (BIN_SUFFIX, JSON_SUFFIX):
             path = self.cache_dir / f"{key}{suffix}"
             try:
                 removed += path.stat().st_size
@@ -410,12 +414,12 @@ class ImageProxy:
         total = 0
         try:
             for entry in self.cache_dir.iterdir():
-                if not entry.is_file() or entry.suffix not in {".bin", ".json", ".miss"}:
+                if not entry.is_file() or entry.suffix not in CACHE_SUFFIXES:
                     continue
                 try:
                     size = entry.stat().st_size
                     total += size
-                    if entry.suffix == ".miss":
+                    if entry.suffix == MISS_SUFFIX:
                         self._miss_bytes += size
                 except OSError:
                     continue
@@ -423,69 +427,82 @@ class ImageProxy:
             return 0
         return total
 
+    def _scan_cache(self) -> tuple[dict[str, list[Path]], list[tuple[float, Path, int]], int, int] | None:
+        pairs: dict[str, list[Path]] = {}
+        misses: list[tuple[float, Path, int]] = []
+        miss_bytes = 0
+        total = 0
+        try:
+            for entry in self.cache_dir.iterdir():
+                if not entry.is_file() or entry.suffix not in CACHE_SUFFIXES:
+                    continue
+                try:
+                    stat = entry.stat()
+                except OSError:
+                    continue
+                total += stat.st_size
+                if entry.suffix == MISS_SUFFIX:
+                    misses.append((stat.st_mtime, entry, stat.st_size))
+                    miss_bytes += stat.st_size
+                else:
+                    pairs.setdefault(entry.stem, []).append(entry)
+        except OSError:
+            return None
+        return pairs, misses, miss_bytes, total
+
+    def _evict_misses(self, misses, miss_bytes: int, total: int, miss_cap: int) -> tuple[int, int]:
+        if miss_bytes <= miss_cap:
+            return miss_bytes, total
+        for _mtime, path, size in sorted(misses):
+            if miss_bytes <= miss_cap * CACHE_TARGET_RATIO:
+                break
+            self._unlink(path)
+            total -= size
+            miss_bytes -= size
+        return miss_bytes, total
+
+    def _evict_pairs(self, pairs: dict[str, list[Path]], total: int) -> tuple[int, int]:
+        cutoff = time.time() - 60
+        entries = []
+        for paths in pairs.values():
+            try:
+                newest = max(path.stat().st_mtime for path in paths)
+            except (OSError, ValueError):
+                continue
+            if newest < cutoff:
+                entries.append((newest, paths))
+        target = int(self._cache_cap * CACHE_TARGET_RATIO)
+        removed = 0
+        for _mtime, paths in sorted(entries, key=lambda item: item[0]):
+            if total <= target:
+                break
+            for path in paths:
+                try:
+                    total -= path.stat().st_size
+                except OSError:
+                    pass
+                self._unlink(path)
+            self._forget_media_type(paths[0].stem)
+            removed += 1
+        return max(0, total), removed
+
     def _evict(self) -> None:
         """Drop oldest cache pairs until the directory shrinks under 90% of its cap."""
         with self._cache_lock:
             miss_cap = min(self._cache_cap // 10, 1024 * 1024)
             if self._cache_bytes <= self._cache_cap and self._miss_bytes <= miss_cap:
                 return
-            pairs: dict[str, list[Path]] = {}
-            misses = []
-            miss_bytes = 0
-            total = 0
-            try:
-                for entry in self.cache_dir.iterdir():
-                    # ``.tmp`` files are being written; ``.miss`` markers have no sidecar.
-                    if not entry.is_file() or entry.suffix not in {".bin", ".json", ".miss"}:
-                        continue
-                    try:
-                        stat = entry.stat()
-                        total += stat.st_size
-                        if entry.suffix == ".miss":
-                            misses.append((stat.st_mtime, entry, stat.st_size))
-                            miss_bytes += stat.st_size
-                        else:
-                            pairs.setdefault(entry.stem, []).append(entry)
-                    except OSError:
-                        continue
-            except OSError:
+            scanned = self._scan_cache()
+            if scanned is None:
                 return
-
-            # Bound negative entries independently; leave room before the next scan.
-            if miss_bytes > miss_cap:
-                for _, path, size in sorted(misses):
-                    if miss_bytes <= miss_cap * CACHE_TARGET_RATIO:
-                        break
-                    self._unlink(path)
-                    total -= size
-                    miss_bytes -= size
+            pairs, misses, miss_bytes, total = scanned
+            miss_bytes, total = self._evict_misses(misses, miss_bytes, total, miss_cap)
             self._miss_bytes = miss_bytes
             if total <= self._cache_cap:
                 self._cache_bytes = total
                 return
-            cutoff = time.time() - 60
-            entries = []
-            for paths in pairs.values():
-                try:
-                    newest = max(path.stat().st_mtime for path in paths)
-                except (OSError, ValueError):
-                    continue
-                if newest < cutoff:
-                    entries.append((newest, paths))
-            target = int(self._cache_cap * CACHE_TARGET_RATIO)
-            removed = 0
-            for _mtime, paths in sorted(entries, key=lambda item: item[0]):
-                if total <= target:
-                    break
-                for path in paths:
-                    try:
-                        total -= path.stat().st_size
-                    except OSError:
-                        pass
-                    self._unlink(path)
-                self._forget_media_type(paths[0].stem)
-                removed += 1
-            self._cache_bytes = max(0, total)
+            total, removed = self._evict_pairs(pairs, total)
+            self._cache_bytes = total
             logger.debug("image cache evicted %s entries (%s bytes left)", removed, total)
 
     @staticmethod

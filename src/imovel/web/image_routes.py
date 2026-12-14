@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -28,7 +29,7 @@ IMAGE_HEADERS = {
 def image(
     request: Request,
     u: str,
-    w: int | None = Query(default=None, ge=1, le=4096),
+    w: Annotated[int | None, Query(ge=1, le=4096)] = None,
 ) -> Response:
     """Proxy an allowlisted image so the browser never talks to the portal directly."""
     if not request.session.get("authenticated"):

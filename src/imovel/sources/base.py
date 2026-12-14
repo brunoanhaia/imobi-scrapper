@@ -171,8 +171,21 @@ class Scraper(ABC):
         """Yield raw listings. Implementations must be polite and respect ``max_pages``."""
 
 
+def _hidden(node) -> bool:
+    attrs = node.attributes
+    if "hidden" in attrs:
+        return True
+    if str(attrs.get("aria-hidden", "")).lower() == "true":
+        return True
+    style = str(attrs.get("style", "")).replace(" ", "").lower()
+    return "display:none" in style or "visibility:hidden" in style
+
+
 def empty_results(tree) -> bool:
-    """Require an explicit empty state before treating missing cards as exhaustion."""
+    """Require a visible, explicit empty state before treating missing cards as exhaustion."""
+    for node in list(tree.css("[hidden], [aria-hidden='true'], [style]")):
+        if _hidden(node):
+            node.decompose()
     if tree.css_first('[data-qa="NO_RESULTS"], .no-results, .empty-results') is not None:
         return True
     text = " ".join(tree.body.text(separator=" ", strip=True).lower().split()) if tree.body else ""

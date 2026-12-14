@@ -150,12 +150,14 @@ def _admin_csrf(client: TestClient) -> None:
 
 
 def test_requires_login(client):
+    """Requires login."""
     response = client.get("/novos", follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
 
 
 def test_htmx_requires_login_uses_hx_redirect(client):
+    """Htmx requires login uses hx redirect."""
     response = client.get(
         "/novos", headers={"HX-Request": "true"}, follow_redirects=False
     )
@@ -164,6 +166,7 @@ def test_htmx_requires_login_uses_hx_redirect(client):
 
 
 def test_login_rejects_wrong_password(client):
+    """Login rejects wrong password."""
     response = client.post(
         "/login",
         data={"username": "admin", "password": "wrong-password"},  # nosec B105 - test only
@@ -172,6 +175,7 @@ def test_login_rejects_wrong_password(client):
 
 
 def test_login_accepts_admin_credentials(client):
+    """Login accepts admin credentials."""
     _login(client)
     assert client.get("/novos").status_code == 200
 
@@ -246,6 +250,7 @@ def test_base_template_exposes_version(client):
 
 
 def test_list_shows_cards_with_price_and_neighborhood(client):
+    """List shows cards with price and neighborhood."""
     _login(client)
     body = client.get("/novos").text
     assert 'id="card-1"' in body
@@ -255,6 +260,7 @@ def test_list_shows_cards_with_price_and_neighborhood(client):
 
 
 def test_filters_apply(client):
+    """Filters apply."""
     _login(client)
     body = client.get("/novos?preco_max=400000").text
     assert 'id="card-2"' in body
@@ -422,6 +428,7 @@ def test_bulk_notice_is_rendered(client):
 
 
 def test_triage_yes_moves_listing_to_interessados(client):
+    """Triage yes moves listing to interessados."""
     _login(client)
     listing_id = 1
 
@@ -439,6 +446,7 @@ def test_triage_yes_moves_listing_to_interessados(client):
 
 
 def test_triage_maybe_goes_to_talvez(client):
+    """Triage maybe goes to talvez."""
     _login(client)
     client.post("/triagem/1", data={"decision": "maybe", "mode": "novos"})
     assert 'id="card-1"' in client.get("/talvez").text
@@ -446,6 +454,7 @@ def test_triage_maybe_goes_to_talvez(client):
 
 
 def test_undo_restores_listing_to_novos(client):
+    """Undo restores listing to novos."""
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
     assert 'id="card-1"' not in client.get("/novos").text
@@ -487,16 +496,19 @@ def test_login_page_hides_the_logout_form(client):
 
 
 def test_triage_rejects_unknown_decision(client):
+    """Triage rejects unknown decision."""
     _login(client)
     assert client.post("/triagem/1", data={"decision": "banana"}).status_code == 400
 
 
 def test_triage_unknown_listing(client):
+    """Triage unknown listing."""
     _login(client)
     assert client.post("/triagem/999", data={"decision": "yes"}).status_code == 404
 
 
 def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatch):
+    """Detail renders instantly without touching the portal."""
     _login(client)
 
     def boom(*_args, **_kwargs):
@@ -515,6 +527,7 @@ def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatc
 
 
 def test_detail_extra_enriches_the_page(client):
+    """Detail extra enriches the page."""
     _login(client)
     body = client.get("/imovel/1/extra").text
     assert "Descrição completa do imóvel." in body
@@ -525,6 +538,7 @@ def test_detail_extra_enriches_the_page(client):
 
 
 def test_image_proxy_falls_back_to_placeholder(client):
+    """Image proxy falls back to placeholder."""
     _login(client)
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.status_code == 200
@@ -538,6 +552,7 @@ def test_image_proxy_requires_authentication(client):
 
 
 def test_deck_renders_one_card_per_group(client):
+    """Deck renders one card per group."""
     _login(client)
     body = client.get("/deck").text
     assert 'id="deck"' in body
@@ -607,6 +622,7 @@ def test_maintenance_flag_file_blocks_pages(client):
 
 
 def test_deck_uses_the_large_photo(client):
+    """Deck uses the large photo."""
     _login(client)
     body = client.get("/deck").text
     assert "2-large.jpg" in body
@@ -614,6 +630,7 @@ def test_deck_uses_the_large_photo(client):
 
 
 def test_deck_form_post_redirects_with_flash(client):
+    """Deck form post redirects with flash."""
     _login(client)
     response = client.post(
         "/triagem/1",
@@ -630,6 +647,7 @@ def test_deck_form_post_redirects_with_flash(client):
 
 
 def test_deck_rejects_absolute_redirect(client):
+    """Deck rejects absolute redirect."""
     _login(client)
     response = client.post(
         "/triagem/1",
@@ -641,6 +659,7 @@ def test_deck_rejects_absolute_redirect(client):
 
 
 def test_deck_failure_renders_the_same_card_again(client):
+    """Deck failure renders the same card again."""
     _login(client)
     response = client.post(
         "/triagem/999",
@@ -655,6 +674,7 @@ def test_deck_failure_renders_the_same_card_again(client):
 
 
 def test_deck_failed_card_is_rendered_with_the_flag(client):
+    """Deck failed card is rendered with the flag."""
     _login(client)
     page = client.get("/deck?flash=error&card=1").text
 
@@ -663,12 +683,14 @@ def test_deck_failed_card_is_rendered_with_the_flag(client):
 
 
 def test_card_does_not_send_the_user_straight_to_the_portal(client):
+    """Card does not send the user straight to the portal."""
     _login(client)
     body = client.get("/novos").text
     assert "example.com/imovel/1" not in body
 
 
 def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
+    """Gone listing is deactivated and flagged."""
     _login(client)
     from imovel.detail import DetailFetchError
 
@@ -813,6 +835,7 @@ def test_undo_appends_an_event_instead_of_deleting(client):
 
 
 def test_undo_with_next_returns_to_the_deck(client):
+    """Undo with next returns to the deck."""
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "next": "/deck"})
 
@@ -825,6 +848,7 @@ def test_undo_with_next_returns_to_the_deck(client):
 
 
 def test_deck_flash_offers_undo(client):
+    """Deck flash offers undo."""
     _login(client)
     page = client.get("/deck?flash=maybe&decided=1").text
 
@@ -837,6 +861,7 @@ def _csv_header(text: str) -> list[str]:
 
 
 def test_export_csv_contains_every_field_and_the_url(client):
+    """Export csv contains every field and the url."""
     _login(client)
     response = client.get("/export.csv")
 
@@ -854,6 +879,7 @@ def test_export_csv_contains_every_field_and_the_url(client):
 
 
 def test_export_csv_has_rows_and_a_real_url(client):
+    """Export csv has rows and a real url."""
     _login(client)
     lines = client.get("/export.csv").text.lstrip("\ufeff").splitlines()
 
@@ -862,6 +888,7 @@ def test_export_csv_has_rows_and_a_real_url(client):
 
 
 def test_export_csv_respects_filters_and_scope(client):
+    """Export csv respects filters and scope."""
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "next": "/deck"})
 
@@ -875,6 +902,7 @@ def test_export_csv_respects_filters_and_scope(client):
 
 
 def test_export_json_has_number_types_and_all_keys(client):
+    """Export json has number types and all keys."""
     _login(client)
     payload = client.get("/export.json").json()
 
@@ -889,6 +917,7 @@ def test_export_json_has_number_types_and_all_keys(client):
 
 
 def test_export_requires_login(client):
+    """Export requires login."""
     assert client.get("/export.csv", follow_redirects=False).status_code == 303
 
 
@@ -918,12 +947,14 @@ def _csrf(client: TestClient) -> str:
 
 
 def test_backup_page_requires_login(client):
+    """Backup page requires login."""
     response = client.get("/backup", follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
 
 
 def test_backup_download_returns_a_sqlite_dump(client):
+    """Backup download returns a sqlite dump."""
     _login(client)
     token = _csrf(client)
     response = client.post("/backup/download", data={"csrf": token})
@@ -934,12 +965,14 @@ def test_backup_download_returns_a_sqlite_dump(client):
 
 
 def test_backup_download_rejects_a_missing_csrf(client):
+    """Backup download rejects a missing csrf."""
     _login(client)
     response = client.post("/backup/download", data={})
     assert response.status_code == 422
 
 
 def test_restore_roundtrip_restores_the_previous_state(client, settings):
+    """Restore roundtrip restores the previous state."""
     _login(client)
     dump = client.post("/backup/download", data={"csrf": _csrf(client)}).content
 
@@ -976,6 +1009,7 @@ def test_restore_roundtrip_restores_the_previous_state(client, settings):
 
 
 def test_restore_rejects_a_wrong_password(client):
+    """Restore rejects a wrong password."""
     _login(client)
     token = _csrf(client)
     response = client.post(
@@ -988,6 +1022,7 @@ def test_restore_rejects_a_wrong_password(client):
 
 
 def test_restore_rejects_an_invalid_archive(client):
+    """Restore rejects an invalid archive."""
     _login(client)
     token = _csrf(client)
     response = client.post(
@@ -1000,6 +1035,7 @@ def test_restore_rejects_an_invalid_archive(client):
 
 
 def test_restore_reports_missing_columns_in_an_unversioned_archive(client, tmp_path):
+    """Restore reports missing columns in an unversioned archive."""
     archive = tmp_path / "legacy.dump"
     with closing(sqlite3.connect(archive)) as connection:
         connection.execute("CREATE TABLE listing (id INTEGER PRIMARY KEY, source_id VARCHAR(64))")
@@ -1016,6 +1052,7 @@ def test_restore_reports_missing_columns_in_an_unversioned_archive(client, tmp_p
 
 
 def test_restore_requires_the_confirmation_word(client):
+    """Restore requires the confirmation word."""
     _login(client)
     token = _csrf(client)
     response = client.post(
@@ -1028,6 +1065,7 @@ def test_restore_requires_the_confirmation_word(client):
 
 
 def test_maintenance_blocks_the_triage_pages(client):
+    """Maintenance blocks the triage pages."""
     _login(client)
     client.app.state.backup.maintenance.set()
     try:
@@ -1038,6 +1076,7 @@ def test_maintenance_blocks_the_triage_pages(client):
 
 
 def test_backup_can_be_disabled(settings, monkeypatch):
+    """Backup can be disabled."""
     monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", lambda *args, **kwargs: None)
     disabled = settings.model_copy(update={"backup_enabled": False})
     app = create_app(disabled, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
@@ -1047,6 +1086,7 @@ def test_backup_can_be_disabled(settings, monkeypatch):
 
 
 def test_allowed_hosts_rejects_unknown_domains(settings):
+    """Allowed hosts rejects unknown domains."""
     restricted = settings.model_copy(update={"allowed_hosts": "imoveis.example.com"})
     app = create_app(restricted, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as client:
@@ -1072,12 +1112,14 @@ def test_triage_accepts_the_form_field_token(client):
 
 
 def test_triage_rejects_a_wrong_csrf_token(client):
+    """Triage rejects a wrong csrf token."""
     _login(client)
     client.headers["X-CSRF-Token"] = "wrong"
     assert client.post("/triagem/1", data={"decision": "yes"}).status_code == 400
 
 
 def test_login_rejects_non_ascii_credentials_without_crashing(client):
+    """Login rejects non ascii credentials without crashing."""
     response = client.post(
         "/login",
         data={"username": "usuário", "password": "x"},  # nosec B105 - test only
@@ -1086,6 +1128,7 @@ def test_login_rejects_non_ascii_credentials_without_crashing(client):
 
 
 def test_admin_login_uses_the_shared_limiter(client):
+    """Admin login uses the shared limiter."""
     _admin_csrf(client)
     for _ in range(5):
         response = client.post(
@@ -1103,6 +1146,7 @@ def test_admin_login_uses_the_shared_limiter(client):
 
 
 def test_baseline_security_headers_are_sent(client):
+    """Baseline security headers are sent."""
     response = client.get("/login")
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
@@ -1110,6 +1154,7 @@ def test_baseline_security_headers_are_sent(client):
 
 
 def test_security_headers_skip_the_admin_csp_but_keep_the_rest(client):
+    """Security headers skip the admin csp but keep the rest."""
     response = client.get("/admin/login")
     assert "content-security-policy" not in response.headers
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -1117,6 +1162,7 @@ def test_security_headers_skip_the_admin_csp_but_keep_the_rest(client):
 
 
 def test_detail_uses_a_safe_back_link(client):
+    """Detail uses a safe back link."""
     _login(client)
     body = client.get("/imovel/1").text
     assert "javascript:" not in body
@@ -1124,11 +1170,13 @@ def test_detail_uses_a_safe_back_link(client):
 
 
 def test_invalid_page_number_is_tolerated(client):
+    """Invalid page number is tolerated."""
     _login(client)
     assert client.get("/novos?page=abc").status_code == 200
 
 
 def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
+    """Image proxy sets nosniff and bounds the width."""
     _login(client)
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -1140,6 +1188,7 @@ def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
 
 
 def test_restore_rejects_a_non_ascii_password_without_crashing(client):
+    """Restore rejects a non ascii password without crashing."""
     _login(client)
     token = _csrf(client)
     response = client.post(
@@ -1152,6 +1201,7 @@ def test_restore_rejects_a_non_ascii_password_without_crashing(client):
 
 
 def test_cross_site_origin_is_rejected(client):
+    """Cross site origin is rejected."""
     response = client.post(
         "/login",
         data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
@@ -1161,6 +1211,7 @@ def test_cross_site_origin_is_rejected(client):
 
 
 def test_cross_site_fetch_metadata_is_rejected(client):
+    """Cross site fetch metadata is rejected."""
     response = client.post(
         "/admin/login",
         data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
@@ -1170,6 +1221,7 @@ def test_cross_site_fetch_metadata_is_rejected(client):
 
 
 def test_same_origin_post_is_allowed(client):
+    """Same origin post is allowed."""
     response = client.post(
         "/login",
         data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
@@ -1180,6 +1232,7 @@ def test_same_origin_post_is_allowed(client):
 
 
 def test_safe_next_rejects_tricky_targets():
+    """Safe next rejects tricky targets."""
     from imovel.web import _safe_next
 
     assert _safe_next("/novos") == "/novos"
@@ -1197,6 +1250,7 @@ def test_safe_next_rejects_tricky_targets():
 
 
 def test_exports_are_not_stored_by_shared_caches(client):
+    """Exports are not stored by shared caches."""
     _login(client)
     response = client.get("/export.csv")
     assert response.status_code == 200
@@ -1205,6 +1259,7 @@ def test_exports_are_not_stored_by_shared_caches(client):
 
 
 def test_openapi_is_disabled_for_a_public_host(settings):
+    """Openapi is disabled for a public host."""
     public = settings.model_copy(
         update={
             "allowed_hosts": "imoveis.example.com",
@@ -1220,6 +1275,7 @@ def test_openapi_is_disabled_for_a_public_host(settings):
 
 
 def test_https_sessions_use_the_host_cookie_prefix(settings):
+    """Https sessions use the host cookie prefix."""
     secure = settings.model_copy(update={"session_https_only": True})
     app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
@@ -1261,6 +1317,7 @@ def test_unsafe_listing_urls_are_never_rendered_as_links(client, settings):
 
 
 def test_htmx_mode_is_html_escaped(client):
+    """Htmx mode is html escaped."""
     _login(client)
     response = client.post(
         "/triagem/1",
@@ -1271,6 +1328,7 @@ def test_htmx_mode_is_html_escaped(client):
 
 
 def test_a_cookie_signed_with_another_key_is_rejected(client):
+    """A cookie signed with another key is rejected."""
     import json
     from base64 import b64encode
 
@@ -1285,6 +1343,7 @@ def test_a_cookie_signed_with_another_key_is_rejected(client):
 
 
 def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
+    """Host prefixed session is shared by web and admin."""
     secure = settings.model_copy(update={"session_https_only": True})
     app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
@@ -1311,6 +1370,7 @@ def test_null_origin_from_a_same_origin_form_is_allowed(client):
 
 
 def test_null_origin_without_fetch_metadata_is_rejected(client):
+    """Null origin without fetch metadata is rejected."""
     response = client.post(
         "/login",
         data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
@@ -1320,6 +1380,7 @@ def test_null_origin_without_fetch_metadata_is_rejected(client):
 
 
 def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
+    """Bulk apply refuses above the cap."""
     monkeypatch.setattr("imovel.web.triage_routes.MAX_BULK", 1)
     _login(client)
     response = client.post(
@@ -1330,6 +1391,7 @@ def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
 
 
 def test_oversized_form_is_rejected(client):
+    """Oversized form is rejected."""
     response = client.post(
         "/login",
         content=b"x" * (128 * 1024 + 1),
@@ -1339,6 +1401,7 @@ def test_oversized_form_is_rejected(client):
 
 
 def test_admin_login_requires_a_csrf_token(client):
+    """Admin login requires a csrf token."""
     response = client.post(
         "/admin/login",
         data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
@@ -1347,6 +1410,7 @@ def test_admin_login_requires_a_csrf_token(client):
 
 
 def test_admin_login_rejects_a_wrong_csrf_token(client):
+    """Admin login rejects a wrong csrf token."""
     _admin_csrf(client)
     client.headers["X-CSRF-Token"] = "wrong"
     response = client.post(
@@ -1357,6 +1421,7 @@ def test_admin_login_rejects_a_wrong_csrf_token(client):
 
 
 def test_admin_page_injects_the_csrf_token(client):
+    """Admin page injects the csrf token."""
     response = client.get("/admin/login")
     assert 'name="admin-csrf-token"' in response.text
     assert "admin-csrf-token" in response.text
@@ -1364,6 +1429,7 @@ def test_admin_page_injects_the_csrf_token(client):
 
 
 def test_oversized_chunked_form_is_rejected(client):
+    """Oversized chunked form is rejected."""
     def chunks():
         for _ in range(130):
             yield b"x" * 1024
@@ -1407,6 +1473,7 @@ def test_logout_invalidates_a_copied_cookie(client):
 
 
 def test_an_idle_session_is_rejected(client):
+    """An idle session is rejected."""
     epoch = client.app.state.session_epoch.current()
     client.headers["cookie"] = (
         "session="
@@ -1423,6 +1490,7 @@ def test_an_idle_session_is_rejected(client):
 
 
 def test_admin_logout_requires_the_csrf_token(client):
+    """Admin logout requires the csrf token."""
     _admin_csrf(client)
     token = client.cookies.get("admin_csrf")
     assert token
@@ -1453,6 +1521,7 @@ def test_admin_rejects_a_copied_cookie_after_logout(client):
 
 
 def test_a_session_past_the_absolute_lifetime_is_rejected(client):
+    """A session past the absolute lifetime is rejected."""
     epoch = client.app.state.session_epoch.current()
     now = __import__("time").time()
     client.headers["cookie"] = (
@@ -1471,12 +1540,14 @@ def test_a_session_past_the_absolute_lifetime_is_rejected(client):
 
 
 def test_a_legacy_cookie_without_an_epoch_is_rejected(client):
+    """A legacy cookie without an epoch is rejected."""
     client.headers["cookie"] = "session=" + _forged_session({"authenticated": True})
     response = client.get("/novos", follow_redirects=False)
     assert response.status_code == 303
 
 
 def test_admin_login_failure_injects_the_csrf_token(client):
+    """Admin login failure injects the csrf token."""
     _admin_csrf(client)
     response = client.post(
         "/admin/login",
@@ -1487,6 +1558,7 @@ def test_admin_login_failure_injects_the_csrf_token(client):
 
 
 def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
+    """Admin multipart csrf is accepted from the query string."""
     _admin_csrf(client)
     client.post(
         "/admin/login",
@@ -1511,6 +1583,7 @@ def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
 
 
 def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
+    """Image proxy revokes a copied cookie after logout."""
     _login(client)
     copied = client.cookies.get("session")
     assert copied
@@ -1526,6 +1599,7 @@ def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
 
 
 def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
+    """Bulk preview refuses above the cap."""
     monkeypatch.setattr("imovel.web.triage_routes.MAX_BULK", 1)
     _login(client)
     response = client.post(
@@ -1574,6 +1648,7 @@ def test_long_external_ids_are_hashed_instead_of_raising():
 
 
 def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):
+    """Bedroom minimum remains active in export and links."""
     _login(client)
     with session_scope(settings) as session:
         session.get(Listing, 1).bedrooms = 100
@@ -1592,6 +1667,7 @@ def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):
 
 def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
 
+    """List stops requesting more pages at the limit."""
     _login(client)
     # Simulate the query reporting more matches on every page.
     monkeypatch.setattr("imovel.web.listings_routes.MAX_PAGE", 2)
@@ -1631,6 +1707,7 @@ def test_next_url_keeps_the_active_sort(client, monkeypatch):
 
 
 def test_filter_form_keeps_the_active_sort(client):
+    """Filter form keeps the active sort."""
     _login(client)
 
     body = client.get("/novos?sort=ppm2").text
@@ -1639,6 +1716,7 @@ def test_filter_form_keeps_the_active_sort(client):
 
 
 def test_descartados_honours_the_sort_parameter(client):
+    """Descartados honours the sort parameter."""
     _login(client)
 
     body = client.get("/descartados?sort=price").text
@@ -1647,6 +1725,7 @@ def test_descartados_honours_the_sort_parameter(client):
 
 
 def test_price_order_has_an_id_tie_breaker():
+    """Price order has an id tie breaker."""
     from sqlalchemy.dialects import postgresql
 
     from imovel.web.queries import _order
@@ -1657,6 +1736,7 @@ def test_price_order_has_an_id_tie_breaker():
 
 
 def test_restore_password_is_rate_limited(client):
+    """Restore password is rate limited."""
     _login(client)
     token = _csrf(client)
     for _ in range(5):
@@ -1676,6 +1756,7 @@ def test_restore_password_is_rate_limited(client):
 
 
 def test_restore_reports_backup_busy_as_conflict(client, monkeypatch):
+    """Restore reports backup busy as conflict."""
     from imovel.backup import BackupBusy
 
     _login(client)
@@ -1695,6 +1776,7 @@ def test_restore_reports_backup_busy_as_conflict(client, monkeypatch):
 
 
 def test_deck_ignores_a_non_numeric_decided_id(client):
+    """Deck ignores a non numeric decided id."""
     _login(client)
 
     body = client.get("/deck?flash=yes&decided=abc").text
@@ -1703,6 +1785,7 @@ def test_deck_ignores_a_non_numeric_decided_id(client):
 
 
 def test_undo_restores_the_previous_decision(client):
+    """Undo restores the previous decision."""
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
     client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
@@ -1718,6 +1801,7 @@ def test_undo_restores_the_previous_decision(client):
 
 
 def test_undo_outside_novos_removes_the_card(client):
+    """Undo outside novos removes the card."""
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
 
@@ -1727,6 +1811,7 @@ def test_undo_outside_novos_removes_the_card(client):
 
 
 def test_deck_skips_many_duplicates_of_one_group(client):
+    """Deck skips many duplicates of one group."""
     newest = datetime.now(UTC) + timedelta(days=2)
     with session_scope(client.app.state.settings) as session:
         for index in range(20):
@@ -1759,6 +1844,7 @@ def test_deck_skips_many_duplicates_of_one_group(client):
 
 
 def test_inactive_favourite_stays_visible(client, settings):
+    """Inactive favourite stays visible."""
     _login(client)
     with session_scope(settings) as session:
         listing = session.get(Listing, 1)
@@ -1775,6 +1861,7 @@ def test_inactive_favourite_stays_visible(client, settings):
 
 
 def test_detail_shows_the_local_description_immediately(client, settings):
+    """Detail shows the local description immediately."""
     _login(client)
     with session_scope(settings) as session:
         session.get(Listing, 1).description = "Descrição local disponível"
@@ -1785,6 +1872,7 @@ def test_detail_shows_the_local_description_immediately(client, settings):
 
 
 def test_login_page_hides_the_authenticated_chrome(client):
+    """Login page hides the authenticated chrome."""
     body = client.get("/login").text
 
     assert 'class="tabbar"' not in body
@@ -1792,6 +1880,7 @@ def test_login_page_hides_the_authenticated_chrome(client):
 
 
 def test_novos_marks_the_active_tab(client):
+    """Novos marks the active tab."""
     _login(client)
 
     body = client.get("/novos").text
@@ -1801,6 +1890,7 @@ def test_novos_marks_the_active_tab(client):
 
 
 def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
+    """Maintenance guard allows login and keeps readyz json."""
     client.app.state.backup.maintenance.set()
 
     assert client.get("/login").status_code == 200
@@ -1812,6 +1902,7 @@ def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
 
 
 def test_deck_buttons_have_the_btn_class(client):
+    """Deck buttons have the btn class."""
     _login(client)
 
     body = client.get("/deck").text
@@ -1822,6 +1913,7 @@ def test_deck_buttons_have_the_btn_class(client):
 
 
 def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
+    """Deck css uses nth of type and allows vertical swipes."""
     from pathlib import Path
 
     css = (Path(__file__).resolve().parents[1] / "src/imovel/web/static/deck.css").read_text()
@@ -1831,6 +1923,7 @@ def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
+    """Recent pagination uses a keyset cursor."""
     from imovel.web.queries import card_payload
 
     _login(client)
@@ -1849,6 +1942,7 @@ def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
 
 
 def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
+    """Price pagination uses a keyset cursor."""
     from imovel.web.queries import card_payload
 
     _login(client)
@@ -1876,6 +1970,7 @@ def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
 
 
 def test_price_keyset_does_not_repeat_equal_prices(client, settings):
+    """Price keyset does not repeat equal prices."""
     from imovel.web.queries import fetch_cards
 
     with session_scope(settings) as session:
@@ -1903,6 +1998,7 @@ def test_price_keyset_does_not_repeat_equal_prices(client, settings):
 
 
 def test_bulk_apply_rejects_a_changed_preview(client):
+    """Bulk apply rejects a changed preview."""
     _login(client)
     preview = client.post(
         "/triagem/lote/preview", data={"decision": "no", "q": ""}
@@ -1923,6 +2019,7 @@ def test_bulk_apply_rejects_a_changed_preview(client):
 
 
 def test_safety_dump_can_be_restored_without_downloading(client):
+    """Safety dump can be restored without downloading."""
     _login(client)
     token = _csrf(client)
     manager = client.app.state.backup
@@ -1939,6 +2036,7 @@ def test_safety_dump_can_be_restored_without_downloading(client):
 
 
 def test_criteria_admin_rejects_inverted_prices_and_non_list_json():
+    """Criteria admin rejects inverted prices and non list json."""
     from starlette.exceptions import HTTPException
 
     from imovel.admin import _validate_criteria
@@ -1950,6 +2048,7 @@ def test_criteria_admin_rejects_inverted_prices_and_non_list_json():
 
 
 def test_repeated_undo_updates_detail_buttons(client):
+    """Repeated undo updates detail buttons."""
     _login(client)
     for decision in ("yes", "no", "maybe"):
         saved = client.post("/triagem/1", data={"mode": "detail", "decision": decision})
@@ -1961,6 +2060,7 @@ def test_repeated_undo_updates_detail_buttons(client):
 
 
 def test_invalid_safety_dump_is_rejected_before_replacement(client):
+    """Invalid safety dump is rejected before replacement."""
     _login(client)
     manager = client.app.state.backup
     path = manager._safety_path()
@@ -1975,6 +2075,7 @@ def test_invalid_safety_dump_is_rejected_before_replacement(client):
 
 @pytest.mark.parametrize("sort", ["recent", "ppm2"])
 def test_cursor_tracks_sql_order_across_ties(client, settings, monkeypatch, sort):
+    """Cursor tracks sql order across ties."""
     from urllib.parse import parse_qs, urlsplit
 
     from imovel.web import queries
@@ -1999,3 +2100,22 @@ def test_cursor_tracks_sql_order_across_ties(client, settings, monkeypatch, sort
             url = next_list_url("/novos", cards, "", sort, 1)
             cursor = parse_qs(urlsplit(url).query)["cursor"][0]
         assert ids == [3, 1, 2]
+
+
+def test_prune_then_undo_keeps_the_replay_baseline(client):
+    """Pruning old events must preserve the state needed by later undos."""
+    from imovel.maintenance import prune
+
+    _login(client)
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+    prune(client.app.state.settings, keep_events=2)
+
+    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+
+    with session_scope(client.app.state.settings) as session:
+        row = session.get(Triage, 1)
+        assert row.seen is True
+        assert row.interested == "yes"

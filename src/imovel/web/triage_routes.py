@@ -14,6 +14,7 @@ from ..insights import for_listing as insights_for_listing
 from ..market import for_listing as market_for_listing
 from ..models import Listing, Triage, TriageEvent, utcnow
 from ..querying import _unseen
+from ..triage_history import replay_stack
 from .auth_routes import HOME_PATH
 from .common import ensure_auth, require_csrf, settings_of, templates
 from .queries import Filters, card_payload, sources_count
@@ -104,13 +105,7 @@ def _decision_stack(session, listing_id: int) -> list:
         )
         .order_by(TriageEvent.created_at, TriageEvent.id)
     )
-    stack = []
-    for event in history:
-        if event.decision in DECISIONS:
-            choice = event.decision if event.decision != "seen" else (stack[-1][0] if stack else None)
-            stack.append((choice, event.created_at))
-        elif stack:
-            stack.pop()
+    stack = replay_stack(history)
     if stack:
         stack.pop()
     return stack

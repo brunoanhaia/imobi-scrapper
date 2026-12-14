@@ -30,8 +30,8 @@ def login_page(request: Request) -> Response:
 @router.post(LOGIN_PATH, response_class=HTMLResponse)
 def login(
     request: Request,
-    username: str = Form(...),
-    password: str = Form(...),
+    username: Annotated[str, Form()],
+    password: Annotated[str, Form()],
 ) -> Response:
     """Validate the administrator credentials with a shared IP/user throttle."""
     settings = settings_of(request)

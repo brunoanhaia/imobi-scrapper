@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .config import Settings
 from .db import session_scope
 from .models import Listing, PriceHistory, Run, TriageEvent, utcnow
+from .triage_history import baseline_decision
 
 
 def prune(
@@ -62,9 +63,44 @@ def _prune_history(session: Session, days: int) -> int:
 def _prune_events(session: Session, keep: int) -> int:
     if keep < 0:
         return 0
-    keep_ids = (
-        select(TriageEvent.id)
-        .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
-        .limit(keep)
+    if keep == 0:
+        return session.execute(delete(TriageEvent)).rowcount or 0
+    keep_ids = list(
+        session.scalars(
+            select(TriageEvent.id)
+            .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
+            .limit(keep)
+        )
     )
-    return session.execute(delete(TriageEvent).where(TriageEvent.id.notin_(keep_ids))).rowcount or 0
+    keep_set = set(keep_ids)
+    affected = list(
+        session.scalars(
+            select(TriageEvent.listing_id)
+            .where(TriageEvent.id.notin_(keep_set))
+            .distinct()
+        )
+    )
+    baselines: list[tuple[int, str, object]] = []
+    for listing_id in affected:
+        events = list(
+            session.scalars(
+                select(TriageEvent)
+                .where(TriageEvent.listing_id == listing_id)
+                .order_by(TriageEvent.created_at, TriageEvent.id)
+            )
+        )
+        deleted = [event for event in events if event.id not in keep_set]
+        decision = baseline_decision(deleted)
+        if decision is None:
+            continue
+        retained = [event for event in events if event.id in keep_set]
+        when = (
+            retained[0].created_at - timedelta(microseconds=1)
+            if retained
+            else deleted[-1].created_at + timedelta(microseconds=1)
+        )
+        baselines.append((listing_id, decision, when))
+    removed = session.execute(delete(TriageEvent).where(TriageEvent.id.notin_(keep_set))).rowcount or 0
+    for listing_id, decision, when in baselines:
+        session.add(TriageEvent(listing_id=listing_id, decision=decision, created_at=when))
+    return removed

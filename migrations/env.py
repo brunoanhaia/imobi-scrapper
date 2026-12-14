@@ -15,6 +15,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from imovel.models import Base  # noqa: E402
 
 config = context.config
+SQLALCHEMY_URL = "sqlalchemy.url"
 
 if config.config_file_name is not None:
     # Keep the application loggers (uvicorn access logs included) alive: the default
@@ -24,11 +25,11 @@ if config.config_file_name is not None:
 # alembic uses %-interpolation on option values; passwords may contain %.
 # When the app drives the migration it already passed the URL, so only load the application
 # settings (which validate the deployment environment) when running the alembic CLI alone.
-if not config.get_main_option("sqlalchemy.url"):
+if not config.get_main_option(SQLALCHEMY_URL):
     from imovel.config import get_settings  # noqa: PLC0415
 
     config.set_main_option(
-        "sqlalchemy.url", get_settings().database_url.replace("%", "%%")
+        SQLALCHEMY_URL, get_settings().database_url.replace("%", "%%")
     )
 
 target_metadata = Base.metadata
@@ -36,7 +37,7 @@ target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=config.get_main_option("sqlalchemy.url"),
+        url=config.get_main_option(SQLALCHEMY_URL),
         target_metadata=target_metadata,
         literal_binds=True,
         compare_type=True,

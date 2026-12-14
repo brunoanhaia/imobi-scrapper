@@ -107,27 +107,35 @@ class GenericHtmlScraper(Scraper):
             yield from self._fetch_path(path, config)
 
     def _fetch_path(self, path: str, config: GenericHtmlConfig) -> Iterator[RawListing]:
-        pages = (
-            range(config.page_start, self.max_pages + config.page_start)
-            if config.page_param
-            else [config.page_start]
-        )
-        for page in pages:
+        for page in self._pages(config):
             cards = self._fetch_page(path, page, config)
             if not cards:
                 if cards is None:
                     self.complete = False
                 return
-            for card in cards:
-                raw = self._parse_card(card)
-                if raw is not None:
-                    yield raw
-            if len(cards) < config.items_per_page:
-                return
-            if not config.page_param:
-                self.complete = False
+            yield from self._parse_cards(cards)
+            if not self._next_page(cards, config):
                 return
         self.complete = False
+
+    def _pages(self, config: GenericHtmlConfig):
+        if config.page_param:
+            return range(config.page_start, self.max_pages + config.page_start)
+        return [config.page_start]
+
+    def _parse_cards(self, cards) -> Iterator[RawListing]:
+        for card in cards:
+            raw = self._parse_card(card)
+            if raw is not None:
+                yield raw
+
+    def _next_page(self, cards, config: GenericHtmlConfig) -> bool:
+        if len(cards) < config.items_per_page:
+            return False
+        if not config.page_param:
+            self.complete = False
+            return False
+        return True
 
     def _fetch_page(self, path: str, page: int, config: GenericHtmlConfig) -> list | None:
         url = self._page_url(path, page)

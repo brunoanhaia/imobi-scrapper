@@ -56,3 +56,12 @@ def test_loop_stops_on_sigterm():
     text = SCRIPT.read_text(encoding="utf-8")
     loop = text.split("loop)", 1)[1].split(";;", 1)[0]
     assert "trap 'exit 0' TERM INT" in loop
+
+
+def test_backup_checks_the_atomic_rename():
+    """A failed mv must remove the temp archive and report failure before pruning."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    do_backup = text.split("do_backup()", 1)[1].split("\n}", 1)[0]
+    assert 'if ! mv "$tmp" "$target"' in do_backup
+    assert 'rm -f "$tmp"' in do_backup
+    assert "return 1" in do_backup

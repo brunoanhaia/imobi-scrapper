@@ -329,7 +329,7 @@ def test_price_overrides_use_a_transient_criteria_copy(criteria):
     assert effective is not criteria
     assert effective.min_price == Decimal("200000")
     assert effective.max_price == Decimal("500000")
-    assert (criteria.min_price, criteria.max_price) == original
+    assert original == (criteria.min_price, criteria.max_price)
 
 
 def test_run_source_records_a_failure_after_a_database_error(settings, monkeypatch):

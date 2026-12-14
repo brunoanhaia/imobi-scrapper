@@ -55,7 +55,10 @@ class ZapGroupScraper(BrowserScraper):
     def _page_url(self, page: int) -> str:
         config = self.zap_config
         base = f"{self.config.host.rstrip('/')}/{config.city_path.strip('/')}/"
-        return base if page <= 1 else f"{base}{'&' if '?' in base else '?'}{config.page_param}={page}"
+        if page <= 1:
+            return base
+        separator = "&" if "?" in base else "?"
+        return f"{base}{separator}{config.page_param}={page}"
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.zap_config

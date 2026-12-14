@@ -70,8 +70,9 @@
 
   async function sendQueued(item, csrf) {
     var body = new URLSearchParams({ decision: item.decision, mode: 'queue', csrf: csrf });
+    var response;
     try {
-      var response = await window.fetch('/triagem/' + item.id, {
+      response = await window.fetch('/triagem/' + item.id, {
         method: 'POST',
         body: body,
         credentials: 'same-origin',
@@ -175,7 +176,7 @@
   function adjustListingCount(delta) {
     var count = document.getElementById('listing-count');
     if (!count) return;
-    var current = parseInt(count.textContent || '0', 10);
+    var current = Number.parseInt(count.textContent || '0', 10);
     count.textContent = String(Math.max(0, current + delta));
   }
 

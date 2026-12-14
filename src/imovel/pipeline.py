@@ -343,6 +343,40 @@ def _normalize_urls(raw: RawListing, host: str) -> RawListing:
     )
 
 
+def _reject(scope: _Scope, raw: RawListing, run: Run) -> bool:
+    rejection = scope.rejection(raw)
+    if rejection is None:
+        return False
+    if rejection == "invalid":
+        run.skipped_invalid += 1
+    elif rejection == "scope":
+        run.skipped_out_of_scope += 1
+    elif rejection == "range":
+        run.skipped_out_of_range += 1
+    return True
+
+
+def _persist_item(session: Session, scraper: Scraper, raw: RawListing, run: Run, existing) -> bool:
+    counters = (run.created, run.updated, run.kept)
+    try:
+        # One bad row (DataError/IntegrityError) must not abort the whole source.
+        with session.begin_nested():
+            _upsert(session, scraper.spec.id, raw, run, existing)
+    except Exception as exc:  # noqa: BLE001 - per-item isolation
+        if not session.is_active or isinstance(exc, (OperationalError, InterfaceError)):
+            raise
+        run.created, run.updated, run.kept = counters
+        run.skipped_invalid += 1
+        logger.warning(
+            "source %s: skipped invalid listing %s: %s",
+            scraper.spec.id,
+            raw.external_id,
+            exc,
+        )
+        return False
+    return True
+
+
 def _ingest(
     session: Session,
     scraper: Scraper,
@@ -352,18 +386,14 @@ def _ingest(
 ) -> None:
     scope = _Scope.from_criteria(criteria)
     host = getattr(scraper.spec.config, "host", "")
-    # One query for the source's current listings instead of one SELECT per scraped item.
     existing = {
         listing.external_id: listing
         for listing in session.scalars(
             select(Listing).where(Listing.source_id == scraper.spec.id)
         )
     }
-
     for raw in scraper.fetch():
         raw = _normalize_urls(raw, host)
-
-        # Deduplicate before the item cap so a repeated page cannot exhaust the budget.
         if raw.external_id in seen_ids:
             continue
         if run.fetched >= criteria.max_items_per_run:
@@ -374,43 +404,13 @@ def _ingest(
                 criteria.max_items_per_run,
             )
             break
-
         run.fetched += 1
-        # Rejected items are still "seen": a second occurrence must not be counted again,
-        # and a filter edit must not deactivate an existing listing.
         seen_ids.add(raw.external_id)
-
-        rejection = scope.rejection(raw)
-        if rejection == "invalid":
-            run.skipped_invalid += 1
+        if _reject(scope, raw, run):
             continue
-        if rejection == "scope":
-            run.skipped_out_of_scope += 1
-            continue
-        if rejection == "range":
-            run.skipped_out_of_range += 1
-            continue
-
-        counters = (run.created, run.updated, run.kept)
-        try:
-            # One bad row (DataError/IntegrityError) must not abort the whole source.
-            with session.begin_nested():
-                _upsert(session, scraper.spec.id, raw, run, existing)
-        except Exception as exc:  # noqa: BLE001 - per-item isolation
-            if not session.is_active or isinstance(exc, (OperationalError, InterfaceError)):
-                raise
-            run.created, run.updated, run.kept = counters
-            run.skipped_invalid += 1
-            logger.warning(
-                "source %s: skipped invalid listing %s: %s",
-                scraper.spec.id,
-                raw.external_id,
-                exc,
-            )
-            continue
-
-        if run.kept and run.kept % COMMIT_EVERY == 0:
-            session.commit()
+        if _persist_item(session, scraper, raw, run, existing):
+            if run.kept and run.kept % COMMIT_EVERY == 0:
+                session.commit()
 
 
 def _upsert(

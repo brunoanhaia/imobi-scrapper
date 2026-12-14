@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import func, select, text
+from sqlalchemy.engine import make_url
 
 from .backup import fcntl
 from .config import Settings
@@ -121,7 +122,7 @@ class LinkCheckResult:
 @contextmanager
 def _sweep_session(settings: Settings):
     """Pin the database identity through commit, never across network calls."""
-    if settings.database_url.startswith("sqlite:"):
+    if make_url(settings.database_url).get_backend_name() == "sqlite":
         # SQLite restores replace the file under BackupManager's exclusive lock.
         lock = Path(settings.state_dir) / "backup.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)

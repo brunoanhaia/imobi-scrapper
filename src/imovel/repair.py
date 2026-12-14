@@ -43,6 +43,26 @@ def _apply(listing: Listing, url: str | None, photos: list[str], cover: str | No
     return changed
 
 
+def _repair_listing(listing: Listing, host: str, stats: dict[str, int]) -> None:
+    before = list(listing.photos or [])
+    url, photos, cover = _resolved_urls(host, listing)
+    if _apply(listing, url, photos, cover):
+        stats["listings"] += 1
+    if photos != before:
+        stats["photos"] += len(photos)
+
+
+def _repair_detail(detail: ListingDetail, host: str, stats: dict[str, int]) -> None:
+    before = list(detail.photos or [])
+    detail.photos = [
+        fixed
+        for photo in (detail.photos or [])
+        if (fixed := absolute_image_url(host, photo))
+    ]
+    if detail.photos != before:
+        stats["photos"] += len(detail.photos)
+
+
 def repair_relative_urls(settings: Settings, dry_run: bool = False) -> dict[str, int]:
     """Make stored listing/image URLs absolute using each source host."""
     stats = {"listings": 0, "photos": 0}
@@ -51,31 +71,13 @@ def repair_relative_urls(settings: Settings, dry_run: bool = False) -> dict[str,
         statement = select(Listing).order_by(Listing.id).execution_options(yield_per=500)
         for listing in session.scalars(statement):
             host = hosts.get(listing.source_id, "")
-            if not host:
-                continue
-            before = list(listing.photos or [])
-            url, photos, cover = _resolved_urls(host, listing)
-            if _apply(listing, url, photos, cover):
-                stats["listings"] += 1
-            if photos != before:
-                stats["photos"] += len(photos)
-        # The enriched detail has its own photo list; repair it with the same source host.
-        details = session.scalars(select(ListingDetail)).all()
-        for detail in details:
+            if host:
+                _repair_listing(listing, host, stats)
+        for detail in session.scalars(select(ListingDetail)):
             listing = session.get(Listing, detail.listing_id)
-            if listing is None:
-                continue
-            host = hosts.get(listing.source_id, "")
-            if not host:
-                continue
-            before = list(detail.photos or [])
-            detail.photos = [
-                fixed
-                for photo in (detail.photos or [])
-                if (fixed := absolute_image_url(host, photo))
-            ]
-            if detail.photos != before:
-                stats["photos"] += len(detail.photos)
+            host = hosts.get(listing.source_id, "") if listing is not None else ""
+            if host:
+                _repair_detail(detail, host, stats)
         if dry_run:
             session.rollback()
     return stats
