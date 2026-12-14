@@ -63,6 +63,35 @@ def _save_upload(file: UploadFile, limit: int, directory: Path) -> Path:
     return path
 
 
+def _restore_keys(request: Request) -> tuple:
+    limiter = request.app.state.login_limiter
+    keys = login_keys(request.client.host if request.client else None, "restore")
+    return limiter, keys
+
+
+def _restore_lockout(request: Request) -> Response | None:
+    limiter, keys = _restore_keys(request)
+    wait = max(limiter.locked_for(key) for key in keys)
+    if wait <= 0:
+        return None
+    return _error_page(
+        request,
+        f"Muitas tentativas. Tente novamente em {int(wait) + 1}s.",
+        status_code=429,
+    )
+
+
+def _verify_restore_password(request: Request, settings, password: str) -> Response | None:
+    limiter, keys = _restore_keys(request)
+    if verify_admin_password(settings, password):
+        for key in keys:
+            limiter.reset(key)
+        return None
+    for key in keys:
+        limiter.register_failure(key)
+    return _error_page(request, "Senha do admin incorreta.")
+
+
 router = APIRouter()
 
 
@@ -123,23 +152,14 @@ async def backup_restore(
     if not settings.backup_enabled:
         raise HTTPException(status_code=404, detail=BACKUP_DISABLED)
     verify_csrf(request, csrf)
-    limiter = request.app.state.login_limiter
-    keys = login_keys(request.client.host if request.client else None, "restore")
-    wait = max(limiter.locked_for(key) for key in keys)
-    if wait > 0:
-        return _error_page(
-            request,
-            f"Muitas tentativas. Tente novamente em {int(wait) + 1}s.",
-            status_code=429,
-        )
+    locked = _restore_lockout(request)
+    if locked is not None:
+        return locked
     if confirmation.strip().upper() != "RESTAURAR":
         return _error_page(request, "Digite RESTAURAR para confirmar a substituição dos dados.")
-    if not verify_admin_password(settings, password):
-        for key in keys:
-            limiter.register_failure(key)
-        return _error_page(request, "Senha do admin incorreta.")
-    for key in keys:
-        limiter.reset(key)
+    rejected = _verify_restore_password(request, settings, password)
+    if rejected is not None:
+        return rejected
 
     manager: BackupManager = request.app.state.backup
     limit = settings.backup_max_upload_mb * 1024 * 1024
@@ -158,6 +178,45 @@ async def backup_restore(
         return _error_page(request, str(error))
     finally:
         path.unlink(missing_ok=True)
+    return RedirectResponse("/backup?ok=1", status_code=303)
+
+
+@router.post(
+    "/backup/safety/{name}/restore",
+    response_class=HTMLResponse,
+    responses={400: {"description": CSRF_INVALID}, 404: {"description": NOT_FOUND}},
+)
+async def backup_safety_restore(
+    name: str,
+    request: Request,
+    password: str = Form(...),
+    confirmation: str = Form(...),
+    csrf: str = Form(...),
+) -> Response:
+    """Restore one of the safety dumps without a round-trip download/upload."""
+    ensure_auth(request)
+    settings = settings_of(request)
+    if not settings.backup_enabled:
+        raise HTTPException(status_code=404, detail=BACKUP_DISABLED)
+    verify_csrf(request, csrf)
+    locked = _restore_lockout(request)
+    if locked is not None:
+        return locked
+    if confirmation.strip().upper() != "RESTAURAR":
+        return _error_page(request, "Digite RESTAURAR para confirmar a substituição dos dados.")
+    rejected = _verify_restore_password(request, settings, password)
+    if rejected is not None:
+        return rejected
+    manager: BackupManager = request.app.state.backup
+    path = manager.safety_path(name)
+    if path is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    try:
+        await run_in_threadpool(manager.restore, path)
+    except BackupBusy as error:
+        return _error_page(request, str(error), status_code=409)
+    except BackupError as error:
+        return _error_page(request, str(error))
     return RedirectResponse("/backup?ok=1", status_code=303)
 
 

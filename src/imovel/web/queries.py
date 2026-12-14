@@ -42,6 +42,20 @@ def _card_statement(filters: Filters, *, include_inactive: bool = False):
     return _apply_filters(statement, filters)
 
 
+def sources_count(session: Session, listing: Listing) -> int:
+    """Distinct active sources advertising the same group, for a single card."""
+    key = listing.group_key_override or listing.group_key
+    if not key:
+        return 1
+    count = session.scalar(
+        select(func.count(func.distinct(Listing.source_id))).where(
+            func.coalesce(Listing.group_key_override, Listing.group_key) == key,
+            Listing.is_active.is_(True),
+        )
+    )
+    return count or 1
+
+
 def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, int]:
     """Distinct active sources per group key, in one query for the whole page."""
     keys = {key for key in group_keys if key}

@@ -61,7 +61,7 @@ def settings(tmp_path) -> Settings:
 @pytest.fixture(autouse=True)
 def _no_external_validation(monkeypatch):
     """The deck checks the top link in a background task; tests must never hit the network."""
-    monkeypatch.setattr("imovel.web.probe_status", lambda *args, **kwargs: 200)
+    monkeypatch.setattr("imovel.web.listings_routes.probe_status", lambda *args, **kwargs: 200)
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def client(settings, monkeypatch):
             area_land=Decimal("250"),
         )
 
-    monkeypatch.setattr("imovel.web.fetch_detail", fake_detail)
+    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", fake_detail)
 
     app = create_app(settings, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     events: list[str] = []
@@ -495,7 +495,7 @@ def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatc
     def boom(*_args, **_kwargs):
         raise AssertionError("the main page must not wait for the external fetch")
 
-    monkeypatch.setattr("imovel.web.fetch_detail", boom)
+    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", boom)
     response = client.get("/imovel/1")
 
     assert response.status_code == 200
@@ -573,13 +573,12 @@ def test_htmx_cards_partial_skips_count_and_filter_options(client, monkeypatch):
     """Infinite scroll renders only cards: it must not run COUNT or the filter GROUP BYs."""
     _login(client)
 
-    import imovel.web as web
     import imovel.web.queries as queries
 
     def boom(*_args, **_kwargs):
         raise AssertionError("the cards partial must not run this query")
 
-    monkeypatch.setattr(web, "filter_options", boom)
+    monkeypatch.setattr("imovel.web.listings_routes.filter_options", boom)
     monkeypatch.setattr(queries, "_count_groups", boom)
 
     response = client.get("/novos", headers={"HX-Request": "true"})
@@ -669,7 +668,7 @@ def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
     def gone(url: str, _settings, **_kwargs):
         raise DetailFetchError(f"HTTP 410 for {url}", status=410)
 
-    monkeypatch.setattr("imovel.web.fetch_detail", gone)
+    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", gone)
 
     body = client.get("/imovel/2/extra").text
     assert "saiu do ar" in body
@@ -691,7 +690,7 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch, suff
     def boom(*_args, **_kwargs):
         pytest.fail("should not fetch again inside the retry window")
 
-    monkeypatch.setattr("imovel.web.fetch_detail", boom)
+    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", boom)
     response = client.get(f"/imovel/2{suffix}")
 
     assert response.status_code == 200
@@ -705,7 +704,6 @@ def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkey
     """A 410 must not block the render; it disappears from the next deck load."""
     _login(client)
 
-    import imovel.web as web
 
     events: list[str] = client.body_events
     events.clear()
@@ -714,7 +712,7 @@ def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkey
         events.append(f"probe:{url}")
         return 410 if url.endswith("/imovel/2") else 200
 
-    monkeypatch.setattr(web, "probe_status", fake_probe)
+    monkeypatch.setattr("imovel.web.listings_routes.probe_status", fake_probe)
 
     first = client.get("/deck").text
     assert 'data-id="2"' in first  # the response never waits on the portal
@@ -734,7 +732,7 @@ def test_link_check_discards_a_result_when_the_listing_identity_changed(client, 
             session.get(Listing, 2).url = "https://example.com/imovel/replacement"
         return 410
 
-    monkeypatch.setattr(web, "probe_status", fake_probe)
+    monkeypatch.setattr("imovel.web.listings_routes.probe_status", fake_probe)
     web._revalidate_off_request(settings, 2, client.app.state.backup)
 
     with session_scope(settings) as session:
@@ -758,7 +756,7 @@ def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypat
         restored = True
         return 410
 
-    monkeypatch.setattr(web, "probe_status", fake_probe)
+    monkeypatch.setattr("imovel.web.listings_routes.probe_status", fake_probe)
     web._revalidate_off_request(settings, 2, backup)
 
     assert restored
@@ -783,9 +781,8 @@ def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
     """Transport errors must never hide a property."""
     _login(client)
 
-    import imovel.web as web
 
-    monkeypatch.setattr(web, "probe_status", lambda *a, **k: None)
+    monkeypatch.setattr("imovel.web.listings_routes.probe_status", lambda *a, **k: None)
 
     body = client.get("/deck").text
     assert 'class="deck-card' in body
@@ -1034,7 +1031,7 @@ def test_maintenance_blocks_the_triage_pages(client):
 
 
 def test_backup_can_be_disabled(settings, monkeypatch):
-    monkeypatch.setattr("imovel.web.fetch_detail", lambda *args, **kwargs: None)
+    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", lambda *args, **kwargs: None)
     disabled = settings.model_copy(update={"backup_enabled": False})
     app = create_app(disabled, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as client:
@@ -1316,9 +1313,7 @@ def test_null_origin_without_fetch_metadata_is_rejected(client):
 
 
 def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
-    import imovel.web as web
-
-    monkeypatch.setattr(web, "MAX_BULK", 1)
+    monkeypatch.setattr("imovel.web.triage_routes.MAX_BULK", 1)
     _login(client)
     response = client.post(
         "/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"}
@@ -1524,9 +1519,7 @@ def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
 
 
 def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
-    import imovel.web as web
-
-    monkeypatch.setattr(web, "MAX_BULK", 1)
+    monkeypatch.setattr("imovel.web.triage_routes.MAX_BULK", 1)
     _login(client)
     response = client.post(
         "/triagem/lote/preview", data={"decision": "no", "next": "/novos"}
@@ -1591,18 +1584,17 @@ def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):
 
 
 def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
-    from imovel import web
 
     _login(client)
     # Simulate the query reporting more matches on every page.
-    monkeypatch.setattr(web, "MAX_PAGE", 2)
+    monkeypatch.setattr("imovel.web.listings_routes.MAX_PAGE", 2)
 
     def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None):
         requested_pages.append(page)
         return [], True, None
 
     requested_pages = []
-    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
     for page, expected in ((1, 2), (2, None), (3, None)):
         response = client.get(f"/novos?page={page}", headers={"HX-Request": "true"})
         assert response.status_code == 200
@@ -1617,14 +1609,13 @@ def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
 
 def test_next_url_keeps_the_active_sort(client, monkeypatch):
     """Changing sort and scrolling must not fall back to the default order."""
-    from imovel import web
 
     _login(client)
 
     def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None):
         return [], True, 0
 
-    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
     response = client.get("/novos?sort=price", headers={"HX-Request": "true"})
     sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
 
@@ -1827,7 +1818,6 @@ def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
-    from imovel import web
     from imovel.web.queries import card_payload
 
     _login(client)
@@ -1837,7 +1827,7 @@ def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
     def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, before_id=None):
         return [card], True, 1
 
-    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
     response = client.get("/novos?sort=recent", headers={"HX-Request": "true"})
     sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
 
@@ -1846,7 +1836,6 @@ def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
 
 
 def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
-    from imovel import web
     from imovel.web.queries import card_payload
 
     _login(client)
@@ -1865,7 +1854,7 @@ def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
     ):
         return [card], True, 1
 
-    monkeypatch.setattr(web, "fetch_cards", fetch_cards)
+    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
     response = client.get("/novos?sort=price", headers={"HX-Request": "true"})
     sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
 
@@ -1918,3 +1907,30 @@ def test_bulk_apply_rejects_a_changed_preview(client):
         assert session.scalar(
             select(func.count()).select_from(TriageEvent).where(TriageEvent.decision == "no")
         ) == 0
+
+
+def test_safety_dump_can_be_restored_without_downloading(client):
+    _login(client)
+    token = _csrf(client)
+    manager = client.app.state.backup
+    path = manager._safety_path()
+    manager.dump(path)
+
+    response = client.post(
+        f"/backup/safety/{path.name}/restore",
+        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+
+
+def test_criteria_admin_rejects_inverted_prices_and_non_list_json():
+    from starlette.exceptions import HTTPException
+
+    from imovel.admin import _validate_criteria
+
+    with pytest.raises(HTTPException):
+        _validate_criteria({"min_price": Decimal("500"), "max_price": Decimal("100")})
+    with pytest.raises(HTTPException):
+        _validate_criteria({"property_types": "house"})

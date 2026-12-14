@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from sqladmin.filters import AllUniqueStringValuesFilter, BooleanFilter
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
@@ -254,12 +255,28 @@ class SourceAdmin(ModelView, model=Source):
     column_filters = [BooleanFilter(column=Source.enabled)]
 
 
+def _validate_criteria(data: dict) -> None:
+    """Reject an inverted price window or non-list JSON fields from the admin form."""
+    min_price = data.get("min_price")
+    max_price = data.get("max_price")
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(status_code=400, detail="min_price must be <= max_price")
+    for field in ("property_types", "neighborhoods"):
+        value = data.get(field)
+        if value is not None and not isinstance(value, list):
+            raise HTTPException(status_code=400, detail=f"{field} must be a list")
+
+
 class CriteriaAdmin(ModelView, model=Criteria):
     name = "Criteria"
     name_plural = "Criteria"
     icon = "fa-solid fa-sliders"
     can_create = False
     can_delete = False
+
+    async def on_model_change(self, data: dict, model: object, is_created: bool, request: Request) -> None:
+        """Validate the JSON/price fields before sqladmin writes the row."""
+        _validate_criteria(data)
 
 
 class RunAdmin(ModelView, model=Run):

@@ -377,7 +377,7 @@ def test_bulk_apply_and_undo(settings):
 
 
 def test_group_override_changes_effective_key(settings, monkeypatch):
-    monkeypatch.setattr("imovel.web._ensure_detail", lambda *_: False)
+    monkeypatch.setattr("imovel.web.detail_routes._ensure_detail", lambda *_: False)
     settings = _settings(settings)
     create_all(settings)
     with session_scope(settings) as db:
