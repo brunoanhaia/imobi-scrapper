@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.7.0...v0.8.0) (2026-12-14)
+
+
+### Features
+
+* trim JSON-LD pagination and remember the Chromium sandbox fallback ([#47](https://github.com/brunoanhaia/imobi-scrapper/issues/47)) ([d274c03](https://github.com/brunoanhaia/imobi-scrapper/commit/d274c0320f99b389e2602418fb93212cdf6e613d))
+
+
+### Bug Fixes
+
+* address the open bug reports ([#48](https://github.com/brunoanhaia/imobi-scrapper/issues/48)-[#71](https://github.com/brunoanhaia/imobi-scrapper/issues/71)) ([#72](https://github.com/brunoanhaia/imobi-scrapper/issues/72)) ([86f368c](https://github.com/brunoanhaia/imobi-scrapper/commit/86f368c4d54b82a5f0cbdae2eda45fcf6fbce865))
+* lock only the listing table during link revalidation ([#45](https://github.com/brunoanhaia/imobi-scrapper/issues/45)) ([b966a33](https://github.com/brunoanhaia/imobi-scrapper/commit/b966a330c2d451ed08af6e359776bea69952e17a))
+
 ## [0.7.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.6.0...v0.7.0) (2026-12-13)
 
 
