@@ -225,8 +225,6 @@ def test_json_ld_tolerates_unexpected_shapes():
     assert listing is not None
     offer = listing["offers"]["itemListElement"][0]
     # The parser must not crash on a string address or a list @type.
-    import logging
-
     scraper = JsonLdScraper.__new__(JsonLdScraper)
     scraper.log = logging.getLogger("test-json-ld")
     config = JsonLdConfig(host="https://example.com", sale_paths=["x"])
