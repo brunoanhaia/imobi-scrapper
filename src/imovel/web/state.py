@@ -50,3 +50,16 @@ def bulk_statement(filters):
 def bulk_token(listings: list[Listing]) -> str:
     """Stable fingerprint of the previewed ids, so apply refuses a changed set."""
     return hashlib.sha256(",".join(str(listing.id) for listing in listings).encode()).hexdigest()[:16]
+
+
+def next_list_url(path: str, cards: list[dict], query: str, sort: str, page: int) -> str:
+    """Build the sentinel URL for the next page, using a stable cursor per sort."""
+    if sort == "recent" and cards:
+        parts = (query, f"sort={sort}", f"before={cards[-1]['id']}")
+    elif sort in {"price", "ppm2"} and cards:
+        value = cards[-1].get("price" if sort == "price" else "price_per_sqm")
+        token = "null" if value is None else str(value)
+        parts = (query, f"sort={sort}", f"cursor={token}:{cards[-1]['id']}")
+    else:
+        parts = (query, f"sort={sort}", f"page={page + 1}")
+    return f"{path}?{'&'.join(part for part in parts if part)}"

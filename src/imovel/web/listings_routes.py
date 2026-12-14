@@ -27,7 +27,7 @@ from .queries import (
     sources_count,
 )
 from .saved_filters import default_query, list_saved
-from .state import BULK_ACTIONS, BULK_DECISIONS, MAX_PAGE
+from .state import BULK_ACTIONS, BULK_DECISIONS, MAX_PAGE, next_list_url
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -84,17 +84,6 @@ def _list_data(session, request: Request, filters, settings, spec: _ListSpec) ->
     return data, page, partial
 
 
-def _next_url(path: str, cards: list[dict], query: str, spec: _ListSpec, page: int) -> str:
-    if spec.sort == "recent" and cards:
-        parts = (query, f"sort={spec.sort}", f"before={cards[-1]['id']}")
-    elif spec.sort in {"price", "ppm2"} and cards:
-        value = cards[-1].get("price" if spec.sort == "price" else "price_per_sqm")
-        token = "null" if value is None else str(value)
-        parts = (query, f"sort={spec.sort}", f"cursor={token}:{cards[-1]['id']}")
-    else:
-        parts = (query, f"sort={spec.sort}", f"page={page + 1}")
-    url = f"{path}?{'&'.join(part for part in parts if part)}"
-    return url
 
 
 def _bulk_state(request: Request) -> dict:
@@ -123,7 +112,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         "request": request,
         **data,
         "has_next": data["has_next"] and page < MAX_PAGE,
-        "next_url": _next_url(request.url.path, data["cards"], query, spec, page),
+        "next_url": next_list_url(request.url.path, data["cards"], query, spec.sort, page),
         "mode": spec.mode,
         "sort": spec.sort,
         "filters": filters,
