@@ -106,6 +106,20 @@ def _is_grouping(groups: list[str], area: bool) -> bool:
     return not area
 
 
+def _normalize_separators(raw: str, area: bool) -> str:
+    if "," in raw and "." in raw:
+        if raw.rfind(",") > raw.rfind("."):
+            return raw.replace(".", "").replace(",", ".")
+        return raw.replace(",", "")
+    if "," in raw:
+        groups = raw.split(",")
+        return "".join(groups) if _is_grouping(groups, area) else raw.replace(",", ".")
+    if "." in raw:
+        groups = raw.split(".")
+        return "".join(groups) if _is_grouping(groups, False) else raw
+    return raw
+
+
 def _clean_number(raw: str, *, area: bool = False) -> str:
     """Turn a Brazilian/ISO formatted number into something ``Decimal`` accepts."""
     raw = raw.strip().rstrip(".,")
@@ -114,20 +128,8 @@ def _clean_number(raw: str, *, area: bool = False) -> str:
     negative = raw.startswith("-")
     if negative:
         raw = raw[1:]
-    if "," in raw and "." in raw:
-        if raw.rfind(",") > raw.rfind("."):
-            raw = raw.replace(".", "").replace(",", ".")
-        else:
-            raw = raw.replace(",", "")
-    elif "," in raw:
-        groups = raw.split(",")
-        raw = "".join(groups) if _is_grouping(groups, area) else raw.replace(",", ".")
-    elif "." in raw:
-        groups = raw.split(".")
-        if _is_grouping(groups, False):
-            raw = "".join(groups)
+    raw = _normalize_separators(raw, area)
     return ("-" if negative else "") + raw
-
 
 def parse_int(value: object) -> int | None:
     if value is None or value == "":
