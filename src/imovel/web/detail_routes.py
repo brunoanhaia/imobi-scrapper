@@ -127,62 +127,67 @@ def _as_aware(value):
     return value
 
 
+def _local_detail(session, listing: Listing, listing_id: int) -> dict:
+    """Everything already stored for the detail page (no external fetch)."""
+    detail_row = session.get(ListingDetail, listing_id)
+    photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
+        listing.photos or []
+    )
+    group = []
+    key = listing.group_key_override or listing.group_key
+    if key:
+        group = list(
+            session.scalars(
+                select(Listing)
+                .where(
+                    effective_group_key() == key,
+                    Listing.is_active.is_(True),
+                    Listing.id != listing.id,
+                )
+                .order_by(Listing.price.asc().nulls_last())
+            )
+        )
+    history = list(
+        session.scalars(
+            select(PriceHistory)
+            .where(PriceHistory.listing_id == listing_id)
+            .order_by(PriceHistory.seen_at, PriceHistory.id)
+        )
+    )
+    return {
+        "detail": detail_row,
+        "triage": session.get(Triage, listing_id),
+        "photos": photos,
+        "group": group,
+        "history": history,
+        "description": (detail_row.description if detail_row else None)
+        or listing.description
+        or "",
+    }
+
+
 @router.get(
     "/imovel/{listing_id}",
     response_class=HTMLResponse,
     responses={404: {"description": LISTING_NOT_FOUND}},
 )
-# pylint: disable=too-many-branches,too-many-locals,too-many-statements
-def detail(listing_id: int, request: Request) -> Response:  # noqa: C901
+def detail(listing_id: int, request: Request) -> Response:
     """Instant view: everything already stored locally, no external fetch."""
     ensure_auth(request)
     settings = settings_of(request)
-
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
-        detail_row = session.get(ListingDetail, listing_id)
-        verdict = _cached_verdict(session, listing, detail_row)
-        triage_row = session.get(Triage, listing_id)
-        photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
-            listing.photos or []
-        )
-        group = []
-        key = listing.group_key_override or listing.group_key
-        if key:
-            group = list(
-                session.scalars(
-                    select(Listing)
-                    .where(
-                        effective_group_key() == key,
-                        Listing.is_active.is_(True),
-                        Listing.id != listing.id,
-                    )
-                    .order_by(Listing.price.asc().nulls_last())
-                )
-            )
-        history = list(
-            session.scalars(
-                select(PriceHistory)
-                .where(PriceHistory.listing_id == listing_id)
-                .order_by(PriceHistory.seen_at, PriceHistory.id)
-            )
-        )
-        description = (detail_row.description if detail_row else None) or listing.description or ""
+        local = _local_detail(session, listing, listing_id)
+        verdict = _cached_verdict(session, listing, local["detail"])
         context = {
             "request": request,
             "listing": listing,
-            "detail": detail_row,
-            "triage": triage_row,
-            "photos": photos,
-            "group": group,
-            "history": history,
-            "description": description,
+            **local,
             "gone": verdict is True or not listing.is_active,
-            "enriched": detail_row is not None,
+            "enriched": local["detail"] is not None,
         }
-
     return templates.TemplateResponse(request, "detail.html", context)
 
 
@@ -191,63 +196,26 @@ def detail(listing_id: int, request: Request) -> Response:  # noqa: C901
     response_class=HTMLResponse,
     responses={404: {"description": LISTING_NOT_FOUND}},
 )
-# pylint: disable=too-many-branches,too-many-locals,too-many-statements
-def detail_extra(listing_id: int, request: Request) -> Response:  # noqa: C901
+def detail_extra(listing_id: int, request: Request) -> Response:
     """Slow part, fetched in its own request so the page above renders immediately."""
     ensure_auth(request)
     settings = settings_of(request)
     gone = _ensure_detail(
         settings, listing_id, request.app.state.detail_client, request.app.state.backup
     )
-
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
-        detail_row = session.get(ListingDetail, listing_id)
-        triage_row = session.get(Triage, listing_id)
-
-        photos = list(detail_row.photos) if detail_row and detail_row.photos else list(
-            listing.photos or []
-        )
-        group = []
-        key = listing.group_key_override or listing.group_key
-        if key:
-            group = list(
-                session.scalars(
-                    select(Listing)
-                    .where(
-                        effective_group_key() == key,
-                        Listing.is_active.is_(True),
-                        Listing.id != listing.id,
-                    )
-                    .order_by(Listing.price.asc().nulls_last())
-                )
-            )
-        history = list(
-            session.scalars(
-                select(PriceHistory)
-                .where(PriceHistory.listing_id == listing_id)
-                .order_by(PriceHistory.seen_at, PriceHistory.id)
-            )
-        )
-
+        local = _local_detail(session, listing, listing_id)
         merge_search = request.query_params.get("mesclar_busca", "").strip()[:120]
         context = {
             "request": request,
             "listing": listing,
-            "detail": detail_row,
-            "triage": triage_row,
-            "photos": photos,
-            "group": group,
+            **local,
             "merge_search": merge_search,
             "merge_targets": merge_targets(session, listing_id, merge_search),
-            "history": history,
-            "description": (detail_row.description if detail_row else None)
-            or listing.description
-            or "",
             "gone": gone or not listing.is_active,
             "enriched": True,
         }
-
     return templates.TemplateResponse(request, "partials/detail_extra.html", context)

@@ -201,12 +201,60 @@ def bulk_preview(
     )
 
 
+def _bulk_confirm(
+    request: Request,
+    listings: list[Listing],
+    decision: str,
+    q: str,
+    next_url: str,
+    filters: Filters,
+    *,
+    error: str,
+    status_code: int,
+) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "bulk_confirm.html",
+        {
+            "request": request,
+            "count": len(listings),
+            "decision": decision,
+            "decision_label": BULK_ACTIONS[decision],
+            "q": q,
+            "next_url": safe_next(next_url) or HOME_PATH,
+            "filters": filters,
+            "too_many": status_code == 400,
+            "token": bulk_token(listings),
+            "error": error,
+        },
+        status_code=status_code,
+    )
+
+
+def _apply_bulk(session, listings: list[Listing], decision: str, now, batch_id: str) -> None:
+    ids = [listing.id for listing in listings]
+    existing = {
+        row.listing_id: row
+        for row in session.scalars(select(Triage).where(Triage.listing_id.in_(ids)))
+    }
+    for listing in listings:
+        row = existing.get(listing.id)
+        if row is None:
+            row = Triage(listing_id=listing.id)
+            session.add(row)
+        row.seen = True
+        row.interested = decision
+        row.classified_at = now
+        row.updated_at = now
+        session.add(TriageEvent(listing_id=listing.id, decision=decision, batch_id=batch_id))
+
+
 @router.post(
     "/triagem/lote/aplicar",
     responses={400: {"description": INVALID_DECISION}},
 )
 # pylint: disable=too-many-branches
-def bulk_apply(  # noqa: C901
+def bulk_apply(
     request: Request,
     q: str = Form(""),
     token: str = Form(""),
@@ -225,57 +273,18 @@ def bulk_apply(  # noqa: C901
     with session_scope(settings) as session:
         listings = list(session.scalars(bulk_statement(filters).limit(MAX_BULK + 1)))
         if token and token != bulk_token(listings):
-            return templates.TemplateResponse(
-                request,
-                "bulk_confirm.html",
-                {
-                    "request": request,
-                    "count": len(listings),
-                    "decision": decision,
-                    "decision_label": BULK_ACTIONS[decision],
-                    "q": q,
-                    "next_url": safe_next(next_url) or HOME_PATH,
-                    "filters": filters,
-                    "too_many": False,
-                    "token": bulk_token(listings),
-                    "error": "A lista mudou desde a prévia. Confirme novamente.",
-                },
+            return _bulk_confirm(
+                request, listings, decision, q, next_url, filters,
+                error="A lista mudou desde a prévia. Confirme novamente.",
                 status_code=409,
             )
         if len(listings) > MAX_BULK:
-            return templates.TemplateResponse(
-                request,
-                "bulk_confirm.html",
-                {
-                    "request": request,
-                    "count": len(listings),
-                    "decision": decision,
-                    "decision_label": BULK_ACTIONS[decision],
-                    "q": q,
-                    "next_url": safe_next(next_url) or HOME_PATH,
-                    "filters": filters,
-                    "too_many": True,
-                    "token": bulk_token(listings),
-                    "error": BULK_TOO_MANY.format(limit=MAX_BULK),
-                },
+            return _bulk_confirm(
+                request, listings, decision, q, next_url, filters,
+                error=BULK_TOO_MANY.format(limit=MAX_BULK),
                 status_code=400,
             )
-        existing_triage = {
-            row.listing_id: row
-            for row in session.scalars(
-                select(Triage).where(Triage.listing_id.in_([listing.id for listing in listings]))
-            )
-        }
-        for listing in listings:
-            row = existing_triage.get(listing.id)
-            if row is None:
-                row = Triage(listing_id=listing.id)
-                session.add(row)
-            row.seen = True
-            row.interested = decision
-            row.classified_at = now
-            row.updated_at = now
-            session.add(TriageEvent(listing_id=listing.id, decision=decision, batch_id=batch_id))
+        _apply_bulk(session, listings, decision, now, batch_id)
     target = safe_next(next_url) or HOME_PATH
     return RedirectResponse(
         with_params(target, bulk=decision, count=len(listings), batch=batch_id), 303

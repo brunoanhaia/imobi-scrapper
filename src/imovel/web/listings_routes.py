@@ -37,11 +37,7 @@ def home() -> Response:
     return RedirectResponse("/novos")
 
 
-# pylint: disable=too-many-branches,too-many-locals,too-many-statements,too-many-return-statements
-def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:  # noqa: C901
-    ensure_auth(request)
-    settings = settings_of(request)
-    filters = Filters.from_params(request.query_params)
+def _page_params(request: Request) -> tuple[int, int | None, str | None, bool]:
     try:
         page = min(max(1, int(request.query_params.get("page") or 1)), MAX_PAGE)
     except (ValueError, OverflowError):
@@ -51,65 +47,81 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response: 
     except (ValueError, OverflowError):
         before_id = None
     cursor = request.query_params.get("cursor")
-
     partial = request.headers.get("HX-Request") == "true"
-    with session_scope(settings) as session:
-        fetch_kwargs = {
-            "mode": mode,
-            "page": page,
-            "sort": sort,
-            "with_total": not partial,
-            "settings": settings,
-        }
-        if before_id is not None:
-            fetch_kwargs["before_id"] = before_id
-        if cursor:
-            fetch_kwargs["cursor"] = cursor
-        cards, has_next, total = fetch_cards(session, filters, **fetch_kwargs)
-        # The infinite-scroll partial re-renders cards only: skip the two filter GROUP BYs.
-        options = (
-            {"neighborhoods": [], "sources": []} if partial else filter_options(session)
-        )
-        saved_filters = list_saved(session)
-        health_banner = banner_message(source_health(session, settings))
+    return page, before_id, cursor, partial
 
-    query = filters.as_query()
+
+def _list_data(session, filters, mode, page, sort, partial, settings, before_id, cursor) -> dict:
+    fetch_kwargs = {
+        "mode": mode,
+        "page": page,
+        "sort": sort,
+        "with_total": not partial,
+        "settings": settings,
+    }
+    if before_id is not None:
+        fetch_kwargs["before_id"] = before_id
+    if cursor:
+        fetch_kwargs["cursor"] = cursor
+    cards, has_next, total = fetch_cards(session, filters, **fetch_kwargs)
+    return {
+        "cards": cards,
+        "has_next": has_next,
+        "total": total,
+        "options": {"neighborhoods": [], "sources": []} if partial else filter_options(session),
+        "saved_filters": list_saved(session),
+        "health_banner": banner_message(source_health(session, settings)),
+    }
+
+
+def _next_url(request: Request, cards: list[dict], query: str, sort: str, page: int) -> str:
     if sort == "recent" and cards:
-        next_params = [part for part in (query, f"sort={sort}", f"before={cards[-1]['id']}") if part]
+        parts = (query, f"sort={sort}", f"before={cards[-1]['id']}")
     elif sort in {"price", "ppm2"} and cards:
         value = cards[-1].get("price" if sort == "price" else "price_per_sqm")
         token = "null" if value is None else str(value)
-        next_params = [part for part in (query, f"sort={sort}", f"cursor={token}:{cards[-1]['id']}") if part]
+        parts = (query, f"sort={sort}", f"cursor={token}:{cards[-1]['id']}")
     else:
-        next_params = [part for part in (query, f"sort={sort}", f"page={page + 1}") if part]
-    next_url = f"{request.url.path}?{'&'.join(next_params)}"
+        parts = (query, f"sort={sort}", f"page={page + 1}")
+    return f"{request.url.path}?{'&'.join(part for part in parts if part)}"
+
+
+def _bulk_state(request: Request) -> dict:
     bulk = request.query_params.get("bulk")
     bulk = bulk if bulk in BULK_DECISIONS else None
-    bulk_count_raw = request.query_params.get("count")
-    bulk_count = int(bulk_count_raw) if bulk_count_raw and bulk_count_raw.isdigit() else 0
-    bulk_batch = request.query_params.get("batch") if bulk else None
-    bulk_undo_raw = request.query_params.get("bulk_undo")
-    bulk_undo = int(bulk_undo_raw) if bulk_undo_raw and bulk_undo_raw.isdigit() else None
+    count = request.query_params.get("count")
+    undo = request.query_params.get("bulk_undo")
+    return {
+        "bulk": bulk,
+        "bulk_count": int(count) if count and count.isdigit() else 0,
+        "bulk_batch": request.query_params.get("batch") if bulk else None,
+        "bulk_undo": int(undo) if undo and undo.isdigit() else None,
+        "bulk_action": BULK_ACTIONS.get(bulk) if bulk else None,
+    }
+
+
+def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
+    ensure_auth(request)
+    settings = settings_of(request)
+    filters = Filters.from_params(request.query_params)
+    page, before_id, cursor, partial = _page_params(request)
+    with session_scope(settings) as session:
+        data = _list_data(
+            session, filters, mode, page, sort, partial, settings, before_id, cursor
+        )
+    query = filters.as_query()
     context = {
         "request": request,
-        "cards": cards,
-        "has_next": has_next and page < MAX_PAGE,
-        "next_url": next_url,
-        "total": total,
+        **data,
+        "has_next": data["has_next"] and page < MAX_PAGE,
+        "next_url": _next_url(request, data["cards"], query, sort, page),
         "mode": mode,
         "sort": sort,
         "filters": filters,
         "query": query,
-        "options": options,
-        "saved_filters": saved_filters,
-        "health_banner": health_banner,
         "title": title,
         "current_url": f"{request.url.path}?{'&'.join(part for part in (query, f'sort={sort}') if part)}",
-        "bulk": bulk,
-        "bulk_count": bulk_count,
-        "bulk_batch": bulk_batch,
-        "bulk_undo": bulk_undo,
-        "bulk_action": BULK_ACTIONS.get(bulk) if bulk else None,
+        **_bulk_state(request),
         "export_scope": {"novos": "novos", "yes": "yes", "maybe": "maybe", "no": "no"}.get(
             mode, "todos"
         ),
