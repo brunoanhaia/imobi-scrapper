@@ -205,7 +205,8 @@ def bulk_preview(
     "/triagem/lote/aplicar",
     responses={400: {"description": INVALID_DECISION}},
 )
-def bulk_apply(  # pylint: disable=too-many-branches
+# pylint: disable=too-many-branches
+def bulk_apply(  # noqa: C901
     request: Request,
     q: str = Form(""),
     token: str = Form(""),

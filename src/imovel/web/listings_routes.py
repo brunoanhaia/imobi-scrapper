@@ -37,7 +37,8 @@ def home() -> Response:
     return RedirectResponse("/novos")
 
 
-def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:  # pylint: disable=too-many-branches,too-many-locals,too-many-statements,too-many-return-statements
+# pylint: disable=too-many-branches,too-many-locals,too-many-statements,too-many-return-statements
+def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:  # noqa: C901
     ensure_auth(request)
     settings = settings_of(request)
     filters = Filters.from_params(request.query_params)

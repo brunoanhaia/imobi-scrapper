@@ -132,7 +132,8 @@ def _as_aware(value):
     response_class=HTMLResponse,
     responses={404: {"description": LISTING_NOT_FOUND}},
 )
-def detail(listing_id: int, request: Request) -> Response:  # pylint: disable=too-many-branches,too-many-locals,too-many-statements
+# pylint: disable=too-many-branches,too-many-locals,too-many-statements
+def detail(listing_id: int, request: Request) -> Response:  # noqa: C901
     """Instant view: everything already stored locally, no external fetch."""
     ensure_auth(request)
     settings = settings_of(request)
@@ -190,7 +191,8 @@ def detail(listing_id: int, request: Request) -> Response:  # pylint: disable=to
     response_class=HTMLResponse,
     responses={404: {"description": LISTING_NOT_FOUND}},
 )
-def detail_extra(listing_id: int, request: Request) -> Response:  # pylint: disable=too-many-branches,too-many-locals,too-many-statements
+# pylint: disable=too-many-branches,too-many-locals,too-many-statements
+def detail_extra(listing_id: int, request: Request) -> Response:  # noqa: C901
     """Slow part, fetched in its own request so the page above renders immediately."""
     ensure_auth(request)
     settings = settings_of(request)

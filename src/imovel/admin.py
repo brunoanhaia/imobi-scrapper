@@ -274,7 +274,7 @@ class CriteriaAdmin(ModelView, model=Criteria):
     can_create = False
     can_delete = False
 
-    async def on_model_change(self, data: dict, _model: object, is_created: bool, request: Request) -> None:
+    async def on_model_change(self, data: dict, _model: object, _is_created: bool, request: Request) -> None:
         """Validate the JSON/price fields before sqladmin writes the row."""
         _validate_criteria(data)
 
