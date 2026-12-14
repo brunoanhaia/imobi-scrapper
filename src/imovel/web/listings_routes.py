@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -51,11 +52,19 @@ def _page_params(request: Request) -> tuple[int, int | None, str | None, bool]:
     return page, before_id, cursor, partial
 
 
-def _list_data(session, filters, mode, page, sort, partial, settings, before_id, cursor) -> dict:
+@dataclass(frozen=True)
+class _ListSpec:
+    mode: str
+    sort: str
+    title: str
+
+
+def _list_data(session, request: Request, filters, settings, spec: _ListSpec) -> tuple[dict, int, bool]:
+    page, before_id, cursor, partial = _page_params(request)
     fetch_kwargs = {
-        "mode": mode,
+        "mode": spec.mode,
         "page": page,
-        "sort": sort,
+        "sort": spec.sort,
         "with_total": not partial,
         "settings": settings,
     }
@@ -64,7 +73,7 @@ def _list_data(session, filters, mode, page, sort, partial, settings, before_id,
     if cursor:
         fetch_kwargs["cursor"] = cursor
     cards, has_next, total = fetch_cards(session, filters, **fetch_kwargs)
-    return {
+    data = {
         "cards": cards,
         "has_next": has_next,
         "total": total,
@@ -72,18 +81,20 @@ def _list_data(session, filters, mode, page, sort, partial, settings, before_id,
         "saved_filters": list_saved(session),
         "health_banner": banner_message(source_health(session, settings)),
     }
+    return data, page, partial
 
 
-def _next_url(request: Request, cards: list[dict], query: str, sort: str, page: int) -> str:
-    if sort == "recent" and cards:
-        parts = (query, f"sort={sort}", f"before={cards[-1]['id']}")
-    elif sort in {"price", "ppm2"} and cards:
-        value = cards[-1].get("price" if sort == "price" else "price_per_sqm")
+def _next_url(request: Request, cards: list[dict], query: str, spec: _ListSpec, page: int) -> str:
+    if spec.sort == "recent" and cards:
+        parts = (query, f"sort={spec.sort}", f"before={cards[-1]['id']}")
+    elif spec.sort in {"price", "ppm2"} and cards:
+        value = cards[-1].get("price" if spec.sort == "price" else "price_per_sqm")
         token = "null" if value is None else str(value)
-        parts = (query, f"sort={sort}", f"cursor={token}:{cards[-1]['id']}")
+        parts = (query, f"sort={spec.sort}", f"cursor={token}:{cards[-1]['id']}")
     else:
-        parts = (query, f"sort={sort}", f"page={page + 1}")
-    return f"{request.url.path}?{'&'.join(part for part in parts if part)}"
+        parts = (query, f"sort={spec.sort}", f"page={page + 1}")
+    url = f"{request.url.path}?{'&'.join(part for part in parts if part)}"
+    return url
 
 
 def _bulk_state(request: Request) -> dict:
@@ -104,22 +115,20 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
     ensure_auth(request)
     settings = settings_of(request)
     filters = Filters.from_params(request.query_params)
-    page, before_id, cursor, partial = _page_params(request)
+    spec = _ListSpec(mode=mode, sort=sort, title=title)
     with session_scope(settings) as session:
-        data = _list_data(
-            session, filters, mode, page, sort, partial, settings, before_id, cursor
-        )
+        data, page, partial = _list_data(session, request, filters, settings, spec)
     query = filters.as_query()
     context = {
         "request": request,
         **data,
         "has_next": data["has_next"] and page < MAX_PAGE,
-        "next_url": _next_url(request, data["cards"], query, sort, page),
-        "mode": mode,
-        "sort": sort,
+        "next_url": _next_url(request, data["cards"], query, spec, page),
+        "mode": spec.mode,
+        "sort": spec.sort,
         "filters": filters,
         "query": query,
-        "title": title,
+        "title": spec.title,
         "current_url": f"{request.url.path}?{'&'.join(part for part in (query, f'sort={sort}') if part)}",
         **_bulk_state(request),
         "export_scope": {"novos": "novos", "yes": "yes", "maybe": "maybe", "no": "no"}.get(

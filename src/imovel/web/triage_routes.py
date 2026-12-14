@@ -204,10 +204,7 @@ def bulk_preview(
 def _bulk_confirm(
     request: Request,
     listings: list[Listing],
-    decision: str,
-    q: str,
-    next_url: str,
-    filters: Filters,
+    confirm: dict,
     *,
     error: str,
     status_code: int,
@@ -218,11 +215,7 @@ def _bulk_confirm(
         {
             "request": request,
             "count": len(listings),
-            "decision": decision,
-            "decision_label": BULK_ACTIONS[decision],
-            "q": q,
-            "next_url": safe_next(next_url) or HOME_PATH,
-            "filters": filters,
+            **confirm,
             "too_many": status_code == 400,
             "token": bulk_token(listings),
             "error": error,
@@ -270,17 +263,28 @@ def bulk_apply(
     filters = Filters.from_query_string(q)
     now = utcnow()
     batch_id = uuid4().hex
+    confirm = {
+        "decision": decision,
+        "decision_label": BULK_ACTIONS[decision],
+        "q": q,
+        "next_url": safe_next(next_url) or HOME_PATH,
+        "filters": filters,
+    }
     with session_scope(settings) as session:
         listings = list(session.scalars(bulk_statement(filters).limit(MAX_BULK + 1)))
         if token and token != bulk_token(listings):
             return _bulk_confirm(
-                request, listings, decision, q, next_url, filters,
+                request,
+                listings,
+                confirm,
                 error="A lista mudou desde a prévia. Confirme novamente.",
                 status_code=409,
             )
         if len(listings) > MAX_BULK:
             return _bulk_confirm(
-                request, listings, decision, q, next_url, filters,
+                request,
+                listings,
+                confirm,
                 error=BULK_TOO_MANY.format(limit=MAX_BULK),
                 status_code=400,
             )
