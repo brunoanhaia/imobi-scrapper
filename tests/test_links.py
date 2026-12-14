@@ -211,7 +211,6 @@ def test_sweep_discards_success_after_another_manager_restores(db, tmp_path):
 def test_sweep_session_accepts_an_explicit_sqlite_driver(tmp_path):
     """sqlite+pysqlite must use the SQLite lock path, not PostgreSQL LOCK TABLE."""
     from imovel.config import Settings
-    from imovel.db import create_all
     from imovel.links import _sweep_session
 
     settings = Settings(

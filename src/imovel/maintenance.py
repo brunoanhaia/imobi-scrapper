@@ -65,14 +65,13 @@ def _prune_events(session: Session, keep: int) -> int:
         return 0
     if keep == 0:
         return session.execute(delete(TriageEvent)).rowcount or 0
-    keep_ids = list(
+    keep_set = set(
         session.scalars(
             select(TriageEvent.id)
             .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
             .limit(keep)
         )
     )
-    keep_set = set(keep_ids)
     affected = list(
         session.scalars(
             select(TriageEvent.listing_id)

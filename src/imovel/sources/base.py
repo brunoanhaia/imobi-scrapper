@@ -183,7 +183,7 @@ def _hidden(node) -> bool:
 
 def empty_results(tree) -> bool:
     """Require a visible, explicit empty state before treating missing cards as exhaustion."""
-    for node in list(tree.css("[hidden], [aria-hidden='true'], [style]")):
+    for node in tree.css("[hidden], [aria-hidden='true'], [style]"):
         if _hidden(node):
             node.decompose()
     if tree.css_first('[data-qa="NO_RESULTS"], .no-results, .empty-results') is not None:

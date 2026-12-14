@@ -2035,14 +2035,22 @@ def test_safety_dump_can_be_restored_without_downloading(client):
     assert response.status_code == 303
 
 
-def test_criteria_admin_rejects_inverted_prices_and_non_list_json():
-    """Criteria admin rejects inverted prices and non list json."""
+def test_criteria_admin_rejects_inverted_prices():
+    """Criteria admin rejects an inverted price window."""
     from starlette.exceptions import HTTPException
 
     from imovel.admin import _validate_criteria
 
     with pytest.raises(HTTPException):
         _validate_criteria({"min_price": Decimal("500"), "max_price": Decimal("100")})
+
+
+def test_criteria_admin_rejects_non_list_json():
+    """Criteria admin rejects a non-list JSON field."""
+    from starlette.exceptions import HTTPException
+
+    from imovel.admin import _validate_criteria
+
     with pytest.raises(HTTPException):
         _validate_criteria({"property_types": "house"})
 
