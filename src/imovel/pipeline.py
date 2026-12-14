@@ -190,44 +190,56 @@ def _finalize_run(session: Session, state: _RunState) -> None:
     session.flush()
 
 
+def _new_run_state(
+    session: Session,
+    settings: Settings,
+    source_id: str,
+    min_price: int | None,
+    max_price: int | None,
+) -> _RunState:
+    criteria = _criteria_with_overrides(
+        load_criteria(session, settings), min_price, max_price
+    )
+    return _RunState(
+        settings=settings,
+        source_id=source_id,
+        run=Run(
+            source_id=source_id,
+            started_at=utcnow(),
+            min_price=criteria.min_price,
+            max_price=criteria.max_price,
+        ),
+        criteria=criteria,
+    )
+
+
 def run_source(
     settings: Settings,
     row: tuple[str, str, str, dict, bool],
     min_price: int | None = None,
     max_price: int | None = None,
 ) -> Run:
-    source_id, name, type_name, config, _enabled = row
+    source_id, name, type_name, config, *_ = row
     if (Path(settings.state_dir) / "maintenance").exists():
         raise RuntimeError("database maintenance in progress; source skipped")
     logger.info("starting source %s (%s)", source_id, name)
 
     with session_scope(settings) as session:
-        criteria = _criteria_with_overrides(
-            load_criteria(session, settings), min_price, max_price
-        )
-        state = _RunState(
-            settings=settings,
-            source_id=source_id,
-            run=Run(
-                source_id=source_id,
-                started_at=utcnow(),
-                min_price=criteria.min_price,
-                max_price=criteria.max_price,
-            ),
-            criteria=criteria,
-        )
+        state = _new_run_state(session, settings, source_id, min_price, max_price)
         session.add(state.run)
         # Persist the audit baseline so rollback restores counters to the last committed batch.
         session.commit()
         run_id = state.run.id
 
         try:
-            spec = build_spec(source_id, name, type_name, config)
             state.client = HttpClient(settings)
             state.scraper = get_scraper(type_name)(
-                spec, criteria, settings, state.client
+                build_spec(source_id, name, type_name, config),
+                state.criteria,
+                settings,
+                state.client,
             )
-            _ingest(session, state.scraper, criteria, state.run, state.seen_ids)
+            _ingest(session, state.scraper, state.criteria, state.run, state.seen_ids)
         except Exception as exc:  # noqa: BLE001 - recorded in the run row
             logger.exception("source %s failed", source_id)
             state.error = exc

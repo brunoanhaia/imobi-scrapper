@@ -80,17 +80,30 @@ def parse_decimal(value: str | int | float | Decimal | None, *, area: bool = Fal
         number = Decimal(str(value))
         return number if number.is_finite() else None
 
+    number = _decimal_from_text(value, area)
+    return number if number is not None and number.is_finite() else None
+
+
+def _decimal_from_text(value: object, area: bool) -> Decimal | None:
     text = clean_text(str(value)).replace("R$", "").replace("\xa0", " ").strip()
     match = _NUMBER.search(text)
     if not match:
         return None
-
     raw = match.group(0).rstrip(".,")
     try:
-        number = Decimal(_clean_number(raw, area=area))
+        return Decimal(_clean_number(raw, area=area))
     except InvalidOperation:
         return None
-    return number if number.is_finite() else None
+
+
+def _is_grouping(groups: list[str], area: bool) -> bool:
+    if len(groups) > 2:
+        return True
+    if len(groups) != 2 or len(groups[1]) != 3 or len(groups[0]) > 3:
+        return False
+    if groups[0] == "0":
+        return False
+    return not area
 
 
 def _clean_number(raw: str, *, area: bool = False) -> str:
@@ -108,17 +121,10 @@ def _clean_number(raw: str, *, area: bool = False) -> str:
             raw = raw.replace(",", "")
     elif "," in raw:
         groups = raw.split(",")
-        if len(groups) > 2 or (
-            not area and len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
-        ):
-            raw = "".join(groups)
-        else:
-            raw = raw.replace(",", ".")
+        raw = "".join(groups) if _is_grouping(groups, area) else raw.replace(",", ".")
     elif "." in raw:
         groups = raw.split(".")
-        if len(groups) > 2 or (
-            len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
-        ):
+        if _is_grouping(groups, False):
             raw = "".join(groups)
     return ("-" if negative else "") + raw
 

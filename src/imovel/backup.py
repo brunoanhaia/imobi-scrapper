@@ -303,7 +303,7 @@ class BackupManager:
     def _run_restore(self, command: list[str], **streams) -> None:
         result = subprocess.run(  # nosec B603 - fixed binaries, no shell
             command, env=self._pg_env(), stderr=subprocess.PIPE,
-            timeout=self.settings.backup_timeout_seconds, **streams,
+            timeout=self.settings.backup_timeout_seconds, check=False, **streams,
         )
         if result.returncode:
             raise BackupError(f"restauração falhou: {self._error_text(result)}")

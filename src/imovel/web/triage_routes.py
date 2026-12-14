@@ -95,6 +95,27 @@ def triage(
     )
 
 
+def _decision_stack(session, listing_id: int) -> list:
+    history = session.scalars(
+        select(TriageEvent)
+        .where(
+            TriageEvent.listing_id == listing_id,
+            TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}),
+        )
+        .order_by(TriageEvent.created_at, TriageEvent.id)
+    )
+    stack = []
+    for event in history:
+        if event.decision in DECISIONS:
+            choice = event.decision if event.decision != "seen" else (stack[-1][0] if stack else None)
+            stack.append((choice, event.created_at))
+        elif stack:
+            stack.pop()
+    if stack:
+        stack.pop()
+    return stack
+
+
 @router.post(
     "/triagem/{listing_id}/undo",
     response_class=HTMLResponse,
@@ -115,21 +136,7 @@ def undo(
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
 
-        history = session.scalars(
-            select(TriageEvent)
-            .where(TriageEvent.listing_id == listing_id,
-                   TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}))
-            .order_by(TriageEvent.created_at, TriageEvent.id)
-        )
-        stack = []
-        for event in history:
-            if event.decision in DECISIONS:
-                choice = event.decision if event.decision != "seen" else (stack[-1][0] if stack else None)
-                stack.append((choice, event.created_at))
-            elif stack:
-                stack.pop()
-        if stack:
-            stack.pop()
+        stack = _decision_stack(session, listing_id)
         session.add(TriageEvent(listing_id=listing_id, decision="undo"))
 
         row = session.get(Triage, listing_id)
