@@ -244,8 +244,6 @@ def test_json_ld_rejects_a_non_dict_offers_shape():
         '{"@type":"RealEstateListing","offers":[]}</script>'
     )
     scraper.client = SimpleNamespace(get=lambda _url: SimpleNamespace(text=html))
-    import logging
-
     scraper.log = logging.getLogger("test-json-ld")
     scraper._page_url = lambda path, page: "https://example.com/x"
     assert scraper._fetch_page("x", 1) == ([], None)
