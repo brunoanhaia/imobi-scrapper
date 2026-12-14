@@ -2041,8 +2041,9 @@ def test_criteria_admin_rejects_inverted_prices():
 
     from imovel.admin import _validate_criteria
 
+    data = {"min_price": Decimal("500"), "max_price": Decimal("100")}
     with pytest.raises(HTTPException):
-        _validate_criteria({"min_price": Decimal("500"), "max_price": Decimal("100")})
+        _validate_criteria(data)
 
 
 def test_criteria_admin_rejects_non_list_json():
