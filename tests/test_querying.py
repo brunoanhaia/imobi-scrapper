@@ -24,10 +24,12 @@ from imovel.querying import Filters, _apply_filters, _decimal
     ],
 )
 def test_decimal_accepts_iso_and_brazilian_amounts(raw, expected):
+    """Decimal accepts iso and brazilian amounts."""
     assert _decimal(raw) == Decimal(expected)
 
 
 def test_filters_round_trip_does_not_multiply_by_100():
+    """Filters round trip does not multiply by 100."""
     filters = Filters(min_price=Decimal("250000.50"), max_price=Decimal("450000.75"))
 
     restored = Filters.from_query_string(filters.as_query())
@@ -37,6 +39,7 @@ def test_filters_round_trip_does_not_multiply_by_100():
 
 
 def test_zero_price_filter_is_not_empty():
+    """Zero price filter is not empty."""
     assert Filters(min_price=Decimal("0")).is_empty is False
     assert Filters(max_ppm2=Decimal("0")).is_empty is False
 
@@ -49,6 +52,7 @@ def test_zero_price_filter_is_not_empty():
     (Filters(parking=0), ["fallback", "small", "large"]),
 ])
 def test_numeric_predicates(session, filters, expected):
+    """Numeric predicates."""
     session.add(Source(id="s", name="S", type="json_ld", config={}))
     for name, usable, total, land, parking in [
         ("fallback", None, 100, None, None), ("small", 80, 120, 150, 1), ("large", 110, 110, 180, 2),
@@ -62,6 +66,7 @@ def test_numeric_predicates(session, filters, expected):
 
 
 def test_area_parking_and_land_filters_round_trip():
+    """Area parking and land filters round trip."""
     filters = Filters(bedrooms=2, parking=2, area_min=Decimal("80"), land_min=Decimal("150"))
 
     restored = Filters.from_query_string(filters.as_query())
@@ -73,6 +78,7 @@ def test_area_parking_and_land_filters_round_trip():
 
 
 def test_ambiguous_amount_round_trip():
+    """Ambiguous amount round trip."""
     filters = Filters.from_query_string("preco_min=000900.000&preco_max=900.000")
     assert (filters.min_price, filters.max_price) == (900, 900000)
     assert Filters.from_query_string(filters.as_query()) == filters

@@ -148,6 +148,7 @@ class JsonLdScraper(Scraper):
     def _parse_items(self, items: list[dict], config: JsonLdConfig) -> Iterator[RawListing]:
         for offer in items:
             if not isinstance(offer, dict):
+                self.complete = False
                 continue
             raw = self._parse_offer(offer, config)
             if raw is not None:
@@ -185,6 +186,7 @@ class JsonLdScraper(Scraper):
         listed = listed if isinstance(listed, dict) else {}
         url = offer.get("url") or listed.get("@id") or ""
         if not url:
+            self.complete = False
             return None
 
         address = listed.get("address") or {}

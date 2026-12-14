@@ -831,7 +831,7 @@ def test_undo_appends_an_event_instead_of_deleting(client):
                 .order_by(TriageEvent.id)
             )
         )
-    assert [event.decision for event in events] == ["no", "undo"]
+    assert [event.decision for event in events] == ["no", "undo_stack"]
 
 
 def test_undo_with_next_returns_to_the_deck(client):
@@ -2128,3 +2128,23 @@ def test_prune_then_undo_keeps_the_replay_baseline(client):
         row = session.get(Triage, 1)
         assert row.seen is True
         assert row.interested == "yes"
+
+
+def test_legacy_undo_reset_is_not_replayed_as_stack_pop(client, settings):
+    """Legacy 'undo' events cleared the classification; new undo_stack events pop."""
+    _login(client)
+    with session_scope(settings) as session:
+        session.add_all(
+            [
+                TriageEvent(listing_id=1, decision="yes"),
+                TriageEvent(listing_id=1, decision="no"),
+                TriageEvent(listing_id=1, decision="undo"),
+            ]
+        )
+    client.post("/triagem/1", data={"decision": "maybe", "mode": "novos"})
+    client.post("/triagem/1/undo", data={"mode": "novos"})
+
+    with session_scope(settings) as session:
+        row = session.get(Triage, 1)
+        assert row.seen is False
+        assert row.interested is None

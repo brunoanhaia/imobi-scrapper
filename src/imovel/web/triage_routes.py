@@ -101,7 +101,7 @@ def _decision_stack(session, listing_id: int) -> list:
         select(TriageEvent)
         .where(
             TriageEvent.listing_id == listing_id,
-            TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}),
+            TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo", "undo_stack"}),
         )
         .order_by(TriageEvent.created_at, TriageEvent.id)
     )
@@ -132,7 +132,7 @@ def undo(
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
 
         stack = _decision_stack(session, listing_id)
-        session.add(TriageEvent(listing_id=listing_id, decision="undo"))
+        session.add(TriageEvent(listing_id=listing_id, decision="undo_stack"))
 
         row = session.get(Triage, listing_id)
         if row is not None:
@@ -338,7 +338,7 @@ def bulk_undo(
                 select(TriageEvent)
                 .where(
                     TriageEvent.listing_id == event.listing_id,
-                    TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}),
+                    TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo", "undo_stack"}),
                 )
                 .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
                 .limit(1)

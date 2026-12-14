@@ -139,6 +139,10 @@
       window.location.assign('/login');
       return;
     }
+    if (stats.sent > 0 && document.getElementById('listing-count')) {
+      window.location.reload();
+      return;
+    }
     showFlushResult(stats);
   }
 
@@ -162,12 +166,21 @@
 
   document.addEventListener('htmx:sendError', retryTriage);
   document.addEventListener('htmx:responseError', retryTriage);
+  function leavesCurrentList(decision) {
+    var current = {
+      '/interessados': 'yes',
+      '/talvez': 'maybe',
+      '/descartados': 'no',
+    }[window.location.pathname];
+    return !current || decision !== current;
+  }
+
   document.addEventListener('htmx:afterRequest', (event) => {
     if (!event.detail.successful) return;
     var elt = event.detail.requestConfig?.elt;
     if (elt?.dataset?.decision) {
       elt.classList.add('is-sent');
-      adjustListingCount(-1);
+      if (leavesCurrentList(elt.dataset.decision)) adjustListingCount(-1);
     } else if (elt?.dataset?.undo && event.detail.xhr.responseText.includes('afterbegin:#cards')) {
       adjustListingCount(1);
     }

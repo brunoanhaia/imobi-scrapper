@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .config import Settings
 from .db import session_scope
 from .models import Listing, PriceHistory, Run, TriageEvent, utcnow
-from .triage_history import baseline_decision
+from .triage_history import baseline_checkpoint
 
 
 def prune(
@@ -65,20 +65,17 @@ def _prune_events(session: Session, keep: int) -> int:
         return 0
     if keep == 0:
         return session.execute(delete(TriageEvent)).rowcount or 0
-    keep_set = set(
-        session.scalars(
-            select(TriageEvent.id)
-            .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
-            .limit(keep)
-        )
+    keep_query = (
+        select(TriageEvent.id)
+        .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
+        .limit(keep)
     )
-    affected = list(
-        session.scalars(
-            select(TriageEvent.listing_id)
-            .where(TriageEvent.id.notin_(keep_set))
-            .distinct()
-        )
-    )
+    keep_set = set(session.scalars(keep_query))
+    candidates = session.execute(
+        select(TriageEvent.id, TriageEvent.listing_id).where(TriageEvent.id.notin_(keep_query))
+    ).all()
+    candidate_ids = {event_id for event_id, _listing_id in candidates}
+    affected = sorted({listing_id for _event_id, listing_id in candidates})
     baselines: list[tuple[int, str, object]] = []
     for listing_id in affected:
         events = list(
@@ -88,18 +85,20 @@ def _prune_events(session: Session, keep: int) -> int:
                 .order_by(TriageEvent.created_at, TriageEvent.id)
             )
         )
-        deleted = [event for event in events if event.id not in keep_set]
-        decision = baseline_decision(deleted)
-        if decision is None:
+        deleted = [event for event in events if event.id in candidate_ids]
+        checkpoint = baseline_checkpoint(deleted)
+        if checkpoint is None:
             continue
+        decision, when = checkpoint
         retained = [event for event in events if event.id in keep_set]
-        when = (
-            retained[0].created_at - timedelta(microseconds=1)
-            if retained
-            else deleted[-1].created_at + timedelta(microseconds=1)
-        )
+        if retained and when >= retained[0].created_at:
+            when = retained[0].created_at - timedelta(microseconds=1)
         baselines.append((listing_id, decision, when))
-    removed = session.execute(delete(TriageEvent).where(TriageEvent.id.notin_(keep_set))).rowcount or 0
+    removed = 0
+    ordered_ids = sorted(candidate_ids)
+    for start in range(0, len(ordered_ids), 1000):
+        batch = ordered_ids[start : start + 1000]
+        removed += session.execute(delete(TriageEvent).where(TriageEvent.id.in_(batch))).rowcount or 0
     for listing_id, decision, when in baselines:
         session.add(TriageEvent(listing_id=listing_id, decision=decision, created_at=when))
     return removed

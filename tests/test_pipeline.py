@@ -132,6 +132,7 @@ def test_ingest_makes_relative_urls_absolute(session, criteria, settings):
 
 
 def test_only_complete_clean_runs_deactivate():
+    """Only complete clean runs deactivate."""
     from types import SimpleNamespace
 
     assert _should_deactivate(SimpleNamespace(complete=True), None) is True
@@ -197,6 +198,7 @@ def test_upsert_recovers_from_a_unique_key_race_without_prefetch(
 
 
 def test_only_unique_violations_are_treated_as_a_race():
+    """Only unique violations are treated as a race."""
     unique = IntegrityError("insert", {}, Exception("UNIQUE constraint failed: listing.url"))
     not_null = IntegrityError("insert", {}, Exception("NOT NULL constraint failed: listing.url"))
 
@@ -205,6 +207,7 @@ def test_only_unique_violations_are_treated_as_a_race():
 
 
 def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
+    """Ingest keeps only listings in window."""
     raws = [
         _raw("1", "400000"),
         _raw("2", "90000"),  # below window
@@ -227,6 +230,7 @@ def test_ingest_keeps_only_listings_in_window(session, criteria, settings):
 
 
 def test_ingest_respects_neighborhood_filter(session, criteria, settings):
+    """Ingest respects neighborhood filter."""
     criteria.neighborhoods = ["Centro"]
     raws = [_raw("1"), _raw("2", neighborhood="Jardim Claret")]
     run = _new_run(session, criteria)
@@ -237,6 +241,7 @@ def test_ingest_respects_neighborhood_filter(session, criteria, settings):
 
 
 def test_second_run_is_idempotent_and_preserves_triage(session, criteria, settings):
+    """Second run is idempotent and preserves triage."""
     raws = [_raw("1"), _raw("2", "500000")]
 
     run = _new_run(session, criteria)
@@ -261,6 +266,7 @@ def test_second_run_is_idempotent_and_preserves_triage(session, criteria, settin
 
 
 def test_price_change_creates_history(session, criteria, settings):
+    """Price change creates history."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1", "400000")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -273,6 +279,7 @@ def test_price_change_creates_history(session, criteria, settings):
 
 
 def test_deactivate_missing_marks_absent_listings(session, criteria, settings):
+    """Deactivate missing marks absent listings."""
     raws = [_raw("1"), _raw("2")]
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper(raws, settings, criteria), criteria, run, seen_ids=set())
@@ -288,6 +295,7 @@ def test_deactivate_missing_marks_absent_listings(session, criteria, settings):
 
 
 def test_source_row_is_not_touched_by_ingest(session, criteria, settings):
+    """Source row is not touched by ingest."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -298,12 +306,14 @@ def test_source_row_is_not_touched_by_ingest(session, criteria, settings):
 
 @pytest.mark.parametrize("price", ["100000", "600000"])
 def test_window_boundaries_are_inclusive(session, criteria, settings, price):
+    """Window boundaries are inclusive."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1", price)], settings, criteria), criteria, run, seen_ids=set())
     assert run.kept == 1
 
 
 def test_photo_large_falls_back_to_first_photo(session, criteria, settings):
+    """Photo large falls back to first photo."""
     run = _new_run(session, criteria)
     _ingest(session, _make_scraper([_raw("1")], settings, criteria), criteria, run, seen_ids=set())
 
@@ -312,6 +322,7 @@ def test_photo_large_falls_back_to_first_photo(session, criteria, settings):
 
 
 def test_photo_large_prefers_explicit_value(session, criteria, settings):
+    """Photo large prefers explicit value."""
     run = _new_run(session, criteria)
     raw = _raw("1", photo_large="https://example.com/large.jpg")
     _ingest(session, _make_scraper([raw], settings, criteria), criteria, run, seen_ids=set())
@@ -357,6 +368,7 @@ def test_run_source_records_a_failure_after_a_database_error(settings, monkeypat
 
 
 def test_repeated_listing_does_not_consume_the_item_budget(session, criteria, settings):
+    """Repeated listing does not consume the item budget."""
     run = _new_run(session, criteria)
     duplicate = _raw("1")
     _ingest(
@@ -372,6 +384,7 @@ def test_repeated_listing_does_not_consume_the_item_budget(session, criteria, se
 
 
 def test_url_changes_are_applied_to_existing_listings(session, criteria, settings):
+    """Url changes are applied to existing listings."""
     first = _make_scraper([_raw("1")], settings, criteria)
     _ingest(session, first, criteria, _new_run(session, criteria), seen_ids=set())
     listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
@@ -388,6 +401,7 @@ def test_url_changes_are_applied_to_existing_listings(session, criteria, setting
 
 
 def test_a_transient_missing_price_keeps_the_value_and_the_history(session, criteria, settings):
+    """A transient missing price keeps the value and the history."""
     for price in ("400000", None, "400000"):
         scraper = _make_scraper([_raw("1", price=price)], settings, criteria)
         _ingest(
@@ -405,6 +419,7 @@ def test_a_transient_missing_price_keeps_the_value_and_the_history(session, crit
 
 
 def test_deactivation_requires_a_clean_request_log(session, criteria, settings):
+    """Deactivation requires a clean request log."""
     scraper = _make_scraper([], settings, criteria)
     assert _should_deactivate(scraper, None, 0) is True
     assert _should_deactivate(scraper, None, 1) is False
@@ -412,6 +427,7 @@ def test_deactivation_requires_a_clean_request_log(session, criteria, settings):
 
 
 def test_http_gone_listing_is_not_resurrected_by_the_catalog(session, criteria, settings):
+    """Http gone listing is not resurrected by the catalog."""
     _ingest(
         session,
         _make_scraper([_raw("1")], settings, criteria),
@@ -448,6 +464,7 @@ def test_http_gone_listing_is_not_resurrected_by_the_catalog(session, criteria, 
 
 @pytest.mark.parametrize("failed_flush", [True, False])
 def test_failed_run_only_counts_surviving_writes(settings, monkeypatch, failed_flush):
+    """Failed run only counts surviving writes."""
     import imovel.pipeline as pipeline
     from imovel.db import session_scope
 
