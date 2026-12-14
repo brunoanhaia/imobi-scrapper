@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any, cast
@@ -105,8 +106,17 @@ class JsonLdScraper(Scraper):
             yield from self._fetch_path(path, config)
 
     def _fetch_path(self, path: str, config: JsonLdConfig) -> Iterator[RawListing]:
-        for page in range(1, self.max_pages + 1):
-            items = self._fetch_page(path, page)
+        page = 1
+        last_page = self.max_pages
+        while page <= last_page:
+            items, reported_total = self._fetch_page(path, page)
+            if page == 1 and reported_total and config.items_per_page > 0:
+                # Portals keep answering past the last result page with an empty/404 page. Use
+                # the count they publish to skip that request; a short page still completes
+                # the run, while a full page at the reported end stays partial (no deactivation).
+                last_page = min(
+                    last_page, max(1, math.ceil(reported_total / config.items_per_page))
+                )
             if not items:
                 self.complete = False
                 return
@@ -116,20 +126,22 @@ class JsonLdScraper(Scraper):
                     yield raw
             if len(items) < config.items_per_page:
                 return
+            page += 1
         self.complete = False
 
-    def _fetch_page(self, path: str, page: int) -> list[dict]:
+    def _fetch_page(self, path: str, page: int) -> tuple[list[dict], int | None]:
         url = self._page_url(path, page)
         self.log.info("fetching %s", url)
         listing = extract_real_estate_listing(self.client.get(url).text)
         if listing is None:
             self.log.warning("no RealEstateListing JSON-LD found at %s", url)
-            return []
+            return [], None
 
         offers = listing.get("offers") or {}
+        total = parse_int(offers.get("numberOfItems"))
         if page == 1:
-            self.log.info("path %s reports %s listings", path, offers.get("numberOfItems"))
-        return offers.get("itemListElement") or []
+            self.log.info("path %s reports %s listings", path, total)
+        return offers.get("itemListElement") or [], total
 
     def _page_url(self, path: str, page: int) -> str:
         base = f"{self.config.host.rstrip('/')}/{path.strip('/')}/"

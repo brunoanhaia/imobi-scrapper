@@ -78,6 +78,49 @@ def test_json_ld_skips_other_cities(json_ld_scraper):
     assert second is None
 
 
+def test_json_ld_stops_at_the_reported_page_count(json_ld_scraper, monkeypatch):
+    pages: list[int] = []
+
+    def fake_page(_path: str, page: int):
+        pages.append(page)
+        return [{} for _ in range(30)], 61
+
+    monkeypatch.setattr(json_ld_scraper, "_fetch_page", fake_page)
+    list(json_ld_scraper._fetch_path("casas-a-venda/sp-rio-claro", json_ld_scraper.json_ld_config))
+
+    assert pages == [1, 2, 3]
+    # The reported count avoids the extra request, but a full last page stays partial.
+    assert json_ld_scraper.complete is False
+
+
+def test_json_ld_short_last_page_completes_the_run(json_ld_scraper, monkeypatch):
+    pages: list[int] = []
+
+    def fake_page(_path: str, page: int):
+        pages.append(page)
+        return [{} for _ in range(30 if page == 1 else 20)], 50
+
+    monkeypatch.setattr(json_ld_scraper, "_fetch_page", fake_page)
+    list(json_ld_scraper._fetch_path("casas-a-venda/sp-rio-claro", json_ld_scraper.json_ld_config))
+
+    assert pages == [1, 2]
+    assert json_ld_scraper.complete is True
+
+
+def test_json_ld_without_a_reported_total_stops_on_an_empty_page(json_ld_scraper, monkeypatch):
+    pages: list[int] = []
+
+    def fake_page(_path: str, page: int):
+        pages.append(page)
+        return ([{} for _ in range(30)] if page == 1 else []), None
+
+    monkeypatch.setattr(json_ld_scraper, "_fetch_page", fake_page)
+    list(json_ld_scraper._fetch_path("casas-a-venda/sp-rio-claro", json_ld_scraper.json_ld_config))
+
+    assert pages == [1, 2]
+    assert json_ld_scraper.complete is False
+
+
 def test_imoview_parse_item_maps_fields(imoview_scraper):
     payload = json.loads((FIXTURES / "xavier.json").read_text(encoding="utf-8"))
 

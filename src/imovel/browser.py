@@ -38,6 +38,10 @@ def _block_heavy_assets(route: Route) -> None:
 
 
 class BrowserClient:
+    # Sandbox availability is a host-kernel property; after the first failure, later launches
+    # in this process can skip the doomed attempt (and the repeated warning).
+    _sandbox_unavailable = False
+
     def __init__(self, settings: Settings) -> None:
         """Store the settings and postpone the Chromium launch."""
         self.settings = settings
@@ -58,23 +62,27 @@ class BrowserClient:
             "--disable-dev-shm-usage",
         ]
         # Playwright adds ``--no-sandbox`` unless ``chromium_sandbox`` is explicitly true.
-        try:
-            self._browser = self._playwright.chromium.launch(
-                headless=True,
-                args=args,
-                chromium_sandbox=not self.settings.browser_no_sandbox,
-            )
-        except PlaywrightError as error:
-            if self.settings.browser_no_sandbox or "sandbox" not in str(error).lower():
-                raise
-            logger.warning(
-                "Chromium sandbox is unavailable in this container; retrying without it"
-            )
-            self._browser = self._playwright.chromium.launch(
-                headless=True, args=args, chromium_sandbox=False
-            )
+        if self.settings.browser_no_sandbox or BrowserClient._sandbox_unavailable:
+            self._browser = self._launch(args, sandbox=False)
+        else:
+            try:
+                self._browser = self._launch(args, sandbox=True)
+            except PlaywrightError as error:
+                if "sandbox" not in str(error).lower():
+                    raise
+                BrowserClient._sandbox_unavailable = True
+                logger.warning(
+                    "Chromium sandbox is unavailable in this container; retrying without it"
+                )
+                self._browser = self._launch(args, sandbox=False)
         self._new_context()
         return self
+
+    def _launch(self, args: list[str], *, sandbox: bool) -> Browser:
+        """Launch Chromium, optionally asking Playwright for its sandbox."""
+        return self._playwright.chromium.launch(  # type: ignore[union-attr]
+            headless=True, args=args, chromium_sandbox=sandbox
+        )
 
     def _new_context(self) -> None:
         """Fresh cookies/profile. WAF-protected portals 403 on a reused session."""
