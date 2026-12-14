@@ -38,7 +38,7 @@ def _prune_history(session: Session, days: int) -> int:
     if days < 0:
         return 0
     cutoff = utcnow() - timedelta(days=days)
-    # Keep the newest point for every active listing: it is the current price shown in the UI.
+    # Keep both observations needed for price-drop badges and filters on active listings.
     ranked = (
         select(
             PriceHistory.id,
@@ -53,10 +53,9 @@ def _prune_history(session: Session, days: int) -> int:
         .where(Listing.is_active.is_(True))
         .subquery()
     )
-    keep_ids = list(session.scalars(select(ranked.c.id).where(ranked.c.rank == 1)))
+    keep_ids = select(ranked.c.id).where(ranked.c.rank <= 2)
     statement = delete(PriceHistory).where(PriceHistory.seen_at < cutoff)
-    if keep_ids:
-        statement = statement.where(PriceHistory.id.notin_(keep_ids))
+    statement = statement.where(PriceHistory.id.notin_(keep_ids))
     return session.execute(statement).rowcount or 0
 
 

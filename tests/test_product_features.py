@@ -353,9 +353,13 @@ def test_bulk_apply_and_undo(settings):
     with _client(settings) as client:
         _login(client)
         csrf = _csrf(client)
+        data = {"csrf": csrf, "decision": "yes", "q": "", "next": "/novos"}
+        missing = client.post("/triagem/lote/aplicar", data=data)
+        assert missing.status_code == 409
+        data["token"] = re.search(r'name="token" value="([^"]+)"', missing.text)[1]
         response = client.post(
             "/triagem/lote/aplicar",
-            data={"csrf": csrf, "decision": "yes", "q": "", "next": "/novos"},
+            data=data,
             follow_redirects=False,
         )
         assert response.status_code == 303

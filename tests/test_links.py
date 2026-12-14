@@ -150,7 +150,7 @@ def test_dead_link_records_http_gone(db):
 
 
 class TransientClient:
-    """Every probe fails with a 503, which must not rotate the check queue."""
+    """Every probe fails with a 503, which must not refresh the verdict."""
 
     def get(self, url: str, **_kwargs):
         raise HttpError(f"GET {url} -> HTTP 503", status=503)
@@ -171,3 +171,37 @@ def test_transient_error_does_not_refresh_link_checked_at(db):
         for listing in session.scalars(select(Listing).where(Listing.source_id == "agency")):
             assert listing.link_checked_at.replace(tzinfo=None) == old.replace(tzinfo=None)
             assert listing.is_active is True
+
+
+def test_transient_failures_rotate_across_sweeps(db):
+    """Retry later listings even when the first target always fails."""
+    calls = []
+
+    class Client(TransientClient):
+        def get(self, url, **kwargs):
+            calls.append(url)
+            return super().get(url, **kwargs)
+
+    for _ in range(2):
+        check_links(db, limit=1, client=Client())
+    assert len(set(calls)) == 2
+
+
+def test_sweep_discards_success_after_another_manager_restores(db, tmp_path):
+    """An old HTTP success cannot resurrect a restored inactive listing."""
+    from imovel.backup import BackupManager
+
+    db = db.model_copy(update={"state_dir": str(tmp_path), "backup_dir": str(tmp_path / "backups")})
+    archive = tmp_path / "old.dump"
+    with session_scope(db) as session:
+        listing = session.get(Listing, 1)
+        listing.is_active = False
+        listing.deactivated_reason = "http_gone"
+    BackupManager(db).dump(archive)
+    with session_scope(db) as session:
+        session.get(Listing, 1).is_active = True
+    check_links(db, client=FakeClient(""), on_progress=lambda r: BackupManager(db).restore(archive)
+                if r.checked == 1 else None)
+    with session_scope(db) as session:
+        listing = session.get(Listing, 1)
+        assert not listing.is_active and listing.deactivated_reason == "http_gone"

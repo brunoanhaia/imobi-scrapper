@@ -90,13 +90,15 @@ case "${1:-backup}" in
         [ -f "$file" ] || { echo "backup not found: $file" >&2; exit 2; }
         echo "safety backup before restore:"
         do_backup --no-prune
-        # Older dumps do not contain (and therefore do not DROP) tables added by newer
-        # migrations; clearing the schema first makes any version restorable.
-        psql --dbname "$PGDATABASE" -v ON_ERROR_STOP=1 -c \
+        # Decode first: a truncated archive must never reach the transaction.
+        sql=$(mktemp "$DIR/.restore.XXXXXX")
+        trap 'rm -f "$sql"' EXIT
+        pg_restore --clean --if-exists --no-owner --no-privileges --file "$sql" "$file"
+        psql -X --dbname "$PGDATABASE" -v ON_ERROR_STOP=1 -c \
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()" >/dev/null
-        psql --dbname "$PGDATABASE" -v ON_ERROR_STOP=1 -c \
-            "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public" >/dev/null
-        pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --dbname "$PGDATABASE" "$file"
+        # Older dumps omit newer tables, so replace the entire schema atomically.
+        psql -X --dbname "$PGDATABASE" -v ON_ERROR_STOP=1 --single-transaction \
+            -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public" -f "$sql" >/dev/null
         echo "restored $file"
         prune
         ;;

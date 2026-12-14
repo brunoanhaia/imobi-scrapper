@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -349,13 +350,19 @@ def test_bulk_preview_counts_scoped_listings(client):
     assert "<b>1</b> imóvel" in response.text
 
 
+def _preview_token(client, query=""):
+    preview = client.post("/triagem/lote/preview", data={"decision": "no", "q": query})
+    return LexborHTMLParser(preview.text).css_first('input[name="token"]').attributes["value"]
+
+
 def test_bulk_apply_marks_only_matching_unseen(client):
     """Bulk apply updates the filtered unseen listings only."""
     _login(client)
 
     response = client.post(
         "/triagem/lote/aplicar",
-        data={"q": "bairro=Centro", "decision": "no", "next": "/novos"},
+        data={"q": "bairro=Centro", "decision": "no", "next": "/novos",
+              "token": _preview_token(client, "bairro=Centro")},
         follow_redirects=False,
     )
 
@@ -377,7 +384,7 @@ def test_bulk_only_affects_unseen(client):
     _login(client)
     client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
 
-    client.post("/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"})
+    client.post("/triagem/lote/aplicar", data={"decision": "no", "token": _preview_token(client)})
 
     with session_scope(client.app.state.settings) as session:
         first = session.get(Triage, 1)
@@ -1700,7 +1707,9 @@ def test_undo_restores_the_previous_decision(client):
     client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
     client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
 
-    client.post("/triagem/1/undo", data={"mode": "novos"})
+    restored = client.post("/triagem/1/undo", data={"mode": "yes"})
+    assert 'hx-swap-oob="afterbegin:#cards"' in restored.text
+    assert 'id="card-1"' in restored.text
 
     with session_scope(client.app.state.settings) as session:
         row = session.get(Triage, 1)
@@ -1718,6 +1727,7 @@ def test_undo_outside_novos_removes_the_card(client):
 
 
 def test_deck_skips_many_duplicates_of_one_group(client):
+    newest = datetime.now(UTC) + timedelta(days=2)
     with session_scope(client.app.state.settings) as session:
         for index in range(20):
             session.add(
@@ -1726,6 +1736,7 @@ def test_deck_skips_many_duplicates_of_one_group(client):
                     external_id=f"dup-{index}",
                     url=f"https://example.com/imovel/dup-{index}",
                     title="Duplicado",
+                    first_seen_at=newest,
                     group_key="same-group",
                     is_active=True,
                 )
@@ -1736,6 +1747,7 @@ def test_deck_skips_many_duplicates_of_one_group(client):
                 external_id="other",
                 url="https://example.com/imovel/other",
                 title="Outro",
+                first_seen_at=newest - timedelta(days=1),
                 group_key="other-group",
                 is_active=True,
             )
@@ -1743,7 +1755,7 @@ def test_deck_skips_many_duplicates_of_one_group(client):
     with session_scope(client.app.state.settings) as session:
         cards, _total = fetch_deck(session, Filters(), limit=2)
 
-    assert len(cards) == 2
+    assert [card["title"] for card in cards] == ["Duplicado", "Outro"]
 
 
 def test_inactive_favourite_stays_visible(client, settings):
@@ -1792,6 +1804,7 @@ def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
     client.app.state.backup.maintenance.set()
 
     assert client.get("/login").status_code == 200
+    assert client.post("/login").status_code == 503
     ready = client.get("/readyz")
     assert ready.status_code == 503
     assert ready.json()["reason"].startswith("backup")
@@ -1832,7 +1845,7 @@ def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
     sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
 
     assert sentinel is not None
-    assert sentinel.attributes["hx-get"] == "/novos?sort=recent&before=1"
+    assert sentinel.attributes["hx-get"] == f"/novos?sort=recent&cursor={card['first_seen_at'].isoformat()}:1"
 
 
 def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
@@ -1934,3 +1947,55 @@ def test_criteria_admin_rejects_inverted_prices_and_non_list_json():
         _validate_criteria({"min_price": Decimal("500"), "max_price": Decimal("100")})
     with pytest.raises(HTTPException):
         _validate_criteria({"property_types": "house"})
+
+
+def test_repeated_undo_updates_detail_buttons(client):
+    _login(client)
+    for decision in ("yes", "no", "maybe"):
+        saved = client.post("/triagem/1", data={"mode": "detail", "decision": decision})
+        pressed = LexborHTMLParser(saved.text).css('#triage-buttons [aria-pressed="true"]')
+        assert [button.attributes["data-decision"] for button in pressed] == [decision]
+        undone = client.post("/triagem/1/undo", data={"mode": "detail"})
+        assert len(LexborHTMLParser(undone.text).css('#triage-buttons [aria-pressed="false"]')) == 3
+    assert 'id="card-1"' in client.get("/novos").text
+
+
+def test_invalid_safety_dump_is_rejected_before_replacement(client):
+    _login(client)
+    manager = client.app.state.backup
+    path = manager._safety_path()
+    path.write_bytes(b"invalid archive")
+    response = client.post(f"/backup/safety/{path.name}/restore", data={
+        "csrf": _csrf(client), "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR",
+    })
+    assert "arquivo inválido" in response.text
+    assert len(manager.safety_dumps()) == 1
+    assert 'id="card-1"' in client.get("/novos").text
+
+
+@pytest.mark.parametrize("sort", ["recent", "ppm2"])
+def test_cursor_tracks_sql_order_across_ties(client, settings, monkeypatch, sort):
+    from urllib.parse import parse_qs, urlsplit
+
+    from imovel.web import queries
+    from imovel.web.state import next_list_url
+
+    monkeypatch.setattr(queries, "PAGE_SIZE", 1)
+    with session_scope(settings) as session:
+        now = datetime.now(UTC)
+        for i, row in enumerate(session.scalars(select(Listing).order_by(Listing.id))):
+            row.first_seen_at = now - timedelta(days=i)
+            row.area_usable = row.area_land = None
+            row.area_total = 100
+            row.price = 100040 + i
+        session.add(Listing(source_id="agency", external_id="third", url="https://example.com/3",
+                            first_seen_at=now, price=100040, area_total=100))
+        session.flush()
+        cursor = None
+        ids = []
+        for _ in range(3):
+            cards, _, _ = queries.fetch_cards(session, Filters(), sort=sort, cursor=cursor)
+            ids.append(cards[0]["id"])
+            url = next_list_url("/novos", cards, "", sort, 1)
+            cursor = parse_qs(urlsplit(url).query)["cursor"][0]
+        assert ids == [3, 1, 2]

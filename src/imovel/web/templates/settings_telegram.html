@@ -23,7 +23,7 @@
     · Último teste: {{ last_test }}
   </p>
   {% if digest %}
-    <p>Último digest: {{ digest.created_at|datetime }} · {{ digest.status }}
+    <p>Último digest: {{ digest.created_at|datetime(request.app.state.settings.tz) }} · {{ digest.status }}
       {% if digest.error %}<br><small>{{ digest.error }}</small>{% endif %}
     </p>
   {% endif %}

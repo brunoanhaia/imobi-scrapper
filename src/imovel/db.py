@@ -184,7 +184,7 @@ def ensure_schema(settings: Settings) -> None:
 
     lock_connection = None
     if engine.dialect.name == "postgresql":
-        lock_connection = engine.connect()
+        lock_connection = create_engine(engine.url, poolclass=NullPool).connect()
         lock_connection.execute(text("SELECT pg_advisory_lock(:key)"), {"key": _SCHEMA_LOCK_KEY})
         lock_connection.commit()
 

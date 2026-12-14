@@ -416,6 +416,7 @@ def test_eviction_skips_tmp_and_miss_and_removes_pairs(tmp_path: Path) -> None:
     assert not stale_json.exists()
     assert temp.exists()
     assert miss.exists()
+    assert proxy._cache_bytes == miss.stat().st_size
 
 
 def test_miss_marker_counts_towards_the_cache_size(tmp_path: Path) -> None:
@@ -427,6 +428,11 @@ def test_miss_marker_counts_towards_the_cache_size(tmp_path: Path) -> None:
     proxy._write_miss(proxy._cache_key("https://cdn.example.com/missing.png"))
 
     assert proxy._cache_bytes > before
+    proxy._cache_cap = 2000
+    for index in range(10):
+        proxy._write_miss(str(index))
+    size = sum(path.stat().st_size for path in proxy.cache_dir.glob("*.miss"))
+    assert 0 < size == proxy._cache_bytes <= 200
 
 
 def test_content_length_above_the_cap_is_rejected_before_reading(tmp_path: Path) -> None:

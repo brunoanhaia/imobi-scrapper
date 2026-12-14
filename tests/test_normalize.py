@@ -42,6 +42,8 @@ def test_parse_decimal(raw, expected):
     ("raw", "expected"),
     [
         ("125m²", Decimal("125")),
+        ("80,500 m²", Decimal("80.500")),
+        ("1,250.75 m²", Decimal("1250.75")),
         ("47 m2", Decimal("47")),
         ("1.200", Decimal("1200")),
         ("área de 89,5 metros quadrados", Decimal("89.5")),
@@ -57,6 +59,7 @@ def test_parse_area_accepts_numbers():
 
 
 def test_parse_areas_from_text():
+    assert parse_areas_from_text("(terreno 250 m²) (área útil 80,500 m2)") == (Decimal("80.5"), 250)
     usable, land = parse_areas_from_text("Casa com 120m² construída em terreno de 250m²")
     assert usable == Decimal("120")
     assert land == Decimal("250")

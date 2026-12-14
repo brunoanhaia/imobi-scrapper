@@ -21,7 +21,7 @@ from ..normalize import (
     same_city,
 )
 from . import register
-from .base import Capabilities, RawListing, Scraper, SourceConfig
+from .base import Capabilities, RawListing, Scraper, SourceConfig, empty_results
 
 PHOTO_ATTRS = ("src", "data-src", "data-lazy-src", "data-original", "data-echo")
 
@@ -115,8 +115,7 @@ class GenericHtmlScraper(Scraper):
         for page in pages:
             cards = self._fetch_page(path, page, config)
             if not cards:
-                # Zero cards on page 1 can mean a broken selector; later pages just end.
-                if page == config.page_start:
+                if cards is None:
                     self.complete = False
                 return
             for card in cards:
@@ -126,10 +125,11 @@ class GenericHtmlScraper(Scraper):
             if len(cards) < config.items_per_page:
                 return
             if not config.page_param:
+                self.complete = False
                 return
         self.complete = False
 
-    def _fetch_page(self, path: str, page: int, config: GenericHtmlConfig) -> list:
+    def _fetch_page(self, path: str, page: int, config: GenericHtmlConfig) -> list | None:
         url = self._page_url(path, page)
         self.log.info("fetching %s", url)
         response = self.client.get(url)
@@ -138,9 +138,11 @@ class GenericHtmlScraper(Scraper):
             if config.encoding
             else response.text
         )
-        cards = HTMLParser(html).css(config.selectors.card)
-        if not cards:
+        tree = HTMLParser(html)
+        cards = tree.css(config.selectors.card)
+        if not cards and not empty_results(tree):
             self.log.warning("no cards matched at %s", url)
+            return None
         return cards
 
     def _page_url(self, path: str, page: int) -> str:
@@ -176,6 +178,7 @@ class GenericHtmlScraper(Scraper):
 
         link = self._link(card)
         if link is None:
+            self.complete = False
             return None
 
         title = _text(card, selectors.title) or ""

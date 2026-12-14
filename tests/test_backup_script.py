@@ -41,16 +41,18 @@ def test_dump_is_written_atomically():
     assert '--file "$target"' not in do_backup
 
 
-def test_restore_clears_the_schema_before_pg_restore():
+def test_restore_resets_and_loads_in_one_transaction():
     """Old dumps do not DROP tables created by newer migrations."""
     text = SCRIPT.read_text(encoding="utf-8")
     restore = text.split("restore)", 1)[1].split(";;", 1)[0]
     assert "DROP SCHEMA IF EXISTS public CASCADE" in restore
     assert "pg_terminate_backend" in restore
-    assert restore.index("DROP SCHEMA IF EXISTS public CASCADE") < restore.index("pg_restore")
+    assert restore.index("pg_restore") < restore.index("--single-transaction")
+    assert restore.index("--single-transaction") < restore.index("DROP SCHEMA") < restore.rindex('-f "$sql"')
 
 
 def test_loop_stops_on_sigterm():
+    """Check that the loop traps SIGTERM and exits cleanly."""
     text = SCRIPT.read_text(encoding="utf-8")
     loop = text.split("loop)", 1)[1].split(";;", 1)[0]
     assert "trap 'exit 0' TERM INT" in loop

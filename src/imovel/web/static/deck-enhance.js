@@ -71,10 +71,12 @@
 
     drag.card.style.transform =
       'translate3d(' + dx + 'px, ' + dy + 'px, 0) rotate(' + dx / 20 + 'deg)';
-    var feedback = '';
-    if (dx > width * 0.12) feedback = 'yes';
-    else if (dx < -width * 0.12) feedback = 'no';
-    else if (dy < -height * VERTICAL * 0.6) feedback = 'maybe';
+    var feedback = decisionFor(drag.card, dx, dy);
+    if (!feedback) {
+      if (dx > width * 0.12) feedback = 'yes';
+      else if (dx < -width * 0.12) feedback = 'no';
+      else if (dy < -height * VERTICAL * 0.6) feedback = 'maybe';
+    }
     if (feedback) drag.card.dataset.decision = feedback;
     else delete drag.card.dataset.decision;
     drag.card.classList.toggle('drag-right', feedback === 'yes');

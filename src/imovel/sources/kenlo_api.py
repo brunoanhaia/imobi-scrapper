@@ -86,6 +86,7 @@ class KenloScraper(Scraper):
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.kenlo_config
+        received = 0
         total: int | None = None
 
         for page in range(1, self.max_pages + 1):
@@ -94,23 +95,19 @@ class KenloScraper(Scraper):
                 self.complete = False
                 return
 
-            items = payload.get("data") or []
+            items = payload.get("data")
             if not isinstance(items, list):
                 self.log.warning("unexpected data shape on page %s", page)
                 self.complete = False
                 return
             total = self._update_total(payload, total)
-            if not items:
-                if total and page * config.items_per_page >= total:
-                    return
-                self.complete = False
-                return
-
+            received += len(items)
             yield from self._parse_all(items)
-
-            if len(items) < config.items_per_page:
+            if total and received >= total:
                 return
-            if total and page * config.items_per_page >= total:
+            if len(items) < config.items_per_page:
+                if total or not items:
+                    self.complete = False
                 return
         self.complete = False
 
@@ -124,6 +121,7 @@ class KenloScraper(Scraper):
     def _parse_all(self, items: list[dict[str, Any]]) -> Iterator[RawListing]:
         for item in items:
             if not isinstance(item, dict):
+                self.complete = False
                 continue
             raw = self._parse_item(item)
             if raw is not None:

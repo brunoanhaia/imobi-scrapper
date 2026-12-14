@@ -8,7 +8,7 @@
   <h1>{{ decision_label }} em lote</h1>
   <p>
     Isso vai aplicar <b>{{ decision_label }}</b> a
-    <b>{{ count }}</b> {% if count == 1 %}imóvel{% else %}imóveis{% endif %}
+    <b>{% if too_many %}mais de {{ limit|brl }}{% else %}{{ count }}{% endif %}</b> {% if count == 1 %}imóvel{% else %}imóveis{% endif %}
     não visto(s) com os filtros atuais.
   </p>
 
@@ -32,7 +32,7 @@
 
   {% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
 
-  {% if not too_many and not error %}
+  {% if not too_many %}
   <form method="post" action="/triagem/lote/aplicar" class="bulk-confirm-form">
     <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <input type="hidden" name="q" value="{{ q }}">

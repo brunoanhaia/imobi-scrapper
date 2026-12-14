@@ -116,10 +116,13 @@ class JsonLdScraper(Scraper):
         for page in range(1, self.max_pages + 1):
             items = self._fetch_page(path, page)
             if not items:
-                if page == 1:
+                if items is None:
                     self.complete = False
                 return
             for offer in items:
+                if not isinstance(offer, dict):
+                    self.complete = False
+                    continue
                 raw = self._parse_offer(offer, config)
                 if raw is not None:
                     yield raw
@@ -127,22 +130,22 @@ class JsonLdScraper(Scraper):
                 return
         self.complete = False
 
-    def _fetch_page(self, path: str, page: int) -> list[dict]:
+    def _fetch_page(self, path: str, page: int) -> list[dict] | None:
         url = self._page_url(path, page)
         self.log.info("fetching %s", url)
         listing = extract_real_estate_listing(self.client.get(url).text)
         if listing is None:
             self.log.warning("no RealEstateListing JSON-LD found at %s", url)
-            return []
+            return None
 
-        offers = listing.get("offers") or {}
+        offers = listing.get("offers")
         if not isinstance(offers, dict):
             self.log.warning("unexpected offers shape at %s", url)
-            return []
+            return None
         if page == 1:
             self.log.info("path %s reports %s listings", path, offers.get("numberOfItems"))
-        items = offers.get("itemListElement") or []
-        return items if isinstance(items, list) else []
+        items = offers.get("itemListElement")
+        return items if isinstance(items, list) else None
 
     def _page_url(self, path: str, page: int) -> str:
         base = f"{self.config.host.rstrip('/')}/{path.strip('/')}/"
@@ -158,6 +161,7 @@ class JsonLdScraper(Scraper):
         listed = listed if isinstance(listed, dict) else {}
         url = offer.get("url") or listed.get("@id") or ""
         if not url:
+            self.complete = False
             return None
 
         address = listed.get("address") or {}

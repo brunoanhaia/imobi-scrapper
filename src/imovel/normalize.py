@@ -70,7 +70,7 @@ def title_case(text: str | None) -> str:
     return text
 
 
-def parse_decimal(value: str | int | float | Decimal | None) -> Decimal | None:
+def parse_decimal(value: str | int | float | Decimal | None, *, area: bool = False) -> Decimal | None:
     """Parse Brazilian formatted numbers: ``R$ 1.250.000,00``, ``350.000``, ``1250000``."""
     if value is None or value == "" or isinstance(value, bool):
         return None
@@ -87,13 +87,13 @@ def parse_decimal(value: str | int | float | Decimal | None) -> Decimal | None:
 
     raw = match.group(0).rstrip(".,")
     try:
-        number = Decimal(_clean_number(raw))
+        number = Decimal(_clean_number(raw, area=area))
     except InvalidOperation:
         return None
     return number if number.is_finite() else None
 
 
-def _clean_number(raw: str) -> str:
+def _clean_number(raw: str, *, area: bool = False) -> str:
     """Turn a Brazilian/ISO formatted number into something ``Decimal`` accepts."""
     raw = raw.strip().rstrip(".,")
     if not raw:
@@ -109,7 +109,7 @@ def _clean_number(raw: str) -> str:
     elif "," in raw:
         groups = raw.split(",")
         if len(groups) > 2 or (
-            len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
+            not area and len(groups) == 2 and len(groups[1]) == 3 and len(groups[0]) <= 3 and groups[0] != "0"
         ):
             raw = "".join(groups)
         else:
@@ -138,7 +138,7 @@ def parse_area(value: object) -> Decimal | None:
         return parse_decimal(value)
     text = clean_text(str(value))
     text = re.sub(r"(?i)(m²|m2|metros? quadrados?)", "", text).strip()
-    return parse_decimal(text)
+    return parse_decimal(text, area=True)
 
 
 def _needle_position(key: str, needle: str) -> int | None:
@@ -181,14 +181,14 @@ def property_type_from_schema(schema_type: str | list[str] | None) -> str | None
 
 LAND_AREA_PATTERNS = (
     re.compile(
-        r"(?i)(?:terreno|lote)\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?(?=\s|$|[,.;])"
+        r"(?i)(?:terreno|lote)\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?(?!\w)"
     ),
     re.compile(r"(?i)(\d[\d.,]*)\s*m(?:²|2|ts)?\s+(?:de\s+)?(?:terreno|lote)"),
 )
 USABLE_AREA_PATTERNS = (
     re.compile(
         r"(?i)(?:área\s+construída|area\s+construida|área\s+útil|area\s+util|construção|construcao)"
-        r"\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?(?=\s|$|[,.;])"
+        r"\s+(?:de\s+)?(\d[\d.,]*)\s*m(?:²|2|ts|etros)?(?!\w)"
     ),
     re.compile(
         r"(?i)(\d[\d.,]*)\s*m(?:²|2|ts)?\s+(?:de\s+)?(?:área\s+)?"
@@ -203,7 +203,7 @@ def _first_match(patterns: tuple[re.Pattern[str], ...], text: str) -> Decimal | 
         if match:
             value = next((group for group in match.groups() if group), None)
             if value:
-                return parse_decimal(value)
+                return parse_area(value)
     return None
 
 

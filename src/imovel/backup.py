@@ -41,6 +41,7 @@ SQLITE_HEADER = b"SQLite format 3\x00"
 SAFETY_KEEP = 3
 DOWNLOAD_TTL_SECONDS = 3600
 PG_DUMP = shutil.which("pg_dump") or "/usr/bin/pg_dump"
+PSQL = shutil.which("psql") or "/usr/bin/psql"
 PG_RESTORE = shutil.which("pg_restore") or "/usr/bin/pg_restore"
 
 
@@ -114,6 +115,10 @@ class BackupManager:
     def restore(self, uploaded: Path) -> Path:
         """Validate and restore ``uploaded``; returns the safety dump created before it."""
         with self._exclusive(), self.without_restore():
+            try:
+                self.validate(uploaded)
+            except OSError as error:
+                raise BackupError(f"arquivo indisponível: {error}") from error
             self.generation += 1
             safety = self._safety_path()
             self._enter_maintenance()
@@ -221,29 +226,7 @@ class BackupManager:
             except (OSError, sqlite3.Error) as error:
                 raise BackupError(f"restauração do SQLite falhou: {error}") from error
         else:
-            self._terminate_connections()
-            self._reset_public_schema()
-            try:
-                result = subprocess.run(  # nosec B603 - fixed binary, no shell
-                    [
-                        PG_RESTORE,
-                        "--clean",
-                        "--if-exists",
-                        "--no-owner",
-                        "--no-privileges",
-                        "--single-transaction",
-                        "--dbname",
-                        self.url.database or "",
-                        str(uploaded),
-                    ],
-                    env=self._pg_env(),
-                    capture_output=True,
-                    timeout=self.settings.backup_timeout_seconds,
-                )
-            except (OSError, subprocess.SubprocessError) as error:
-                raise BackupError(f"pg_restore falhou: {error}") from error
-            if result.returncode != 0:
-                raise BackupError(f"pg_restore falhou: {self._error_text(result)}")
+            self._restore_postgres(uploaded)
         engine.dispose()
         # An older archive may predate a migration; bring the restored schema up to head.
         try:
@@ -296,17 +279,34 @@ class BackupManager:
         except psycopg.Error as error:  # best effort: pg_restore reports the real problem
             logger.warning("could not terminate other database sessions: %s", error)
 
-    def _reset_public_schema(self) -> None:
-        """Drop objects that a newer schema added; old dumps do not DROP them with CASCADE."""
+    def _restore_postgres(self, uploaded: Path) -> None:
+        """Decode fully before replacing public and loading its contents in one transaction."""
         try:
-            args, options = pg_dialect.dialect().create_connect_args(self.url)
-            defaults = {"host": "localhost", "port": 5432, "connect_timeout": 10}
-            conninfo = make_conninfo(*args, **(defaults | options))
-            with psycopg.connect(conninfo, autocommit=True) as connection:
-                connection.execute("DROP SCHEMA IF EXISTS public CASCADE")
-                connection.execute("CREATE SCHEMA public")
-        except psycopg.Error as error:
-            raise BackupError(f"não foi possível limpar o schema public: {error}") from error
+            with tempfile.TemporaryFile(dir=self.directory) as sql:
+                self._run_restore(
+                    [PG_RESTORE, "--clean", "--if-exists", "--no-owner", "--no-privileges",
+                     "--file=-", str(uploaded)],
+                    stdout=sql,
+                )
+                sql.seek(0)
+                self._terminate_connections()
+                self._run_restore(
+                    [PSQL, "-X", "--dbname", self.url.database or "", "-v", "ON_ERROR_STOP=1",
+                     "--single-transaction", "-c",
+                     "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public",
+                     "-f", "-"],
+                    stdin=sql, stdout=subprocess.DEVNULL,
+                )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise BackupError(f"restauração falhou: {error}") from error
+
+    def _run_restore(self, command: list[str], **streams) -> None:
+        result = subprocess.run(  # nosec B603 - fixed binaries, no shell
+            command, env=self._pg_env(), stderr=subprocess.PIPE,
+            timeout=self.settings.backup_timeout_seconds, **streams,
+        )
+        if result.returncode:
+            raise BackupError(f"restauração falhou: {self._error_text(result)}")
 
     def _pg_env(self) -> dict[str, str]:
         env = os.environ.copy()

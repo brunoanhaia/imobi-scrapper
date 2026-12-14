@@ -89,9 +89,6 @@ def _store_detail(session, listing_id: int, info, error: str | None, gone: bool)
             listing.is_active = False
             listing.deactivated_reason = "http_gone"
             listing.link_checked_at = utcnow()
-        elif info is not None:
-            listing.is_active = True
-            listing.deactivated_reason = None
 
 
 def _ensure_detail(

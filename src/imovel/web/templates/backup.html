@@ -47,7 +47,7 @@
       {% for item in safety %}
         <li>
           <a href="/backup/safety/{{ item.name }}">{{ item.name }}</a>
-          — {{ item.when|datetime }} — {{ item.size|filesize }}
+          — {{ item.when|datetime(request.app.state.settings.tz) }} — {{ item.size|filesize }}
           <details class="restore-safety">
             <summary>Restaurar este dump</summary>
             <form method="post" action="/backup/safety/{{ item.name }}/restore">
@@ -67,14 +67,5 @@
     </ul>
   {% endif %}
 </section>
-<script>
-  document.querySelectorAll('.backup form').forEach((form) => {
-    form.addEventListener('submit', () => {
-      form.querySelectorAll('button[type="submit"]').forEach((button) => {
-        button.disabled = true;
-        button.textContent = 'Processando…';
-      });
-    });
-  });
-</script>
+<script src="/static/backup.js" defer></script>
 {% endblock %}

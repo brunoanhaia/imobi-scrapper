@@ -20,7 +20,7 @@ from ..normalize import (
 )
 from . import register
 from ._browser_scraper import BrowserScraper
-from .base import Capabilities, RawListing, SourceConfig
+from .base import Capabilities, RawListing, SourceConfig, empty_results
 
 PRICE_SELECTOR = '[data-qa="POSTING_CARD_PRICE"]'
 DESCRIPTION_SELECTOR = '[data-qa="POSTING_CARD_DESCRIPTION"]'
@@ -119,7 +119,7 @@ class NaventScraper(BrowserScraper):
                 tree = HTMLParser(html)
                 prices = tree.css(PRICE_SELECTOR)
                 if not prices:
-                    if page == 1:
+                    if not empty_results(tree):
                         self.complete = False
                     self.log.warning("no cards at %s (page %s)", url, page)
                     break
@@ -144,9 +144,8 @@ class NaventScraper(BrowserScraper):
         location = clean_text(node.text(strip=True)) if node else ""
         parts = [part.strip() for part in location.split(",") if part.strip()]
         if len(parts) >= 2 and len(parts[-1]) == 2 and parts[-1].isalpha():
-            city = parts[-2]
-        else:
-            city = parts[-1] if parts else None
+            parts.pop()
+        city = parts[-1] if parts else None
         if not same_city(city, config.city):
             self.log.debug("skipping other city: %s", location)
             return None

@@ -147,6 +147,7 @@ class Listing(Base):
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
+    link_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     link_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     # ``http_gone`` keeps a 404/410 listing inactive when the catalog API still returns it.

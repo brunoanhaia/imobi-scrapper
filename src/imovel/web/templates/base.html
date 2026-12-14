@@ -39,7 +39,8 @@
   </main>
 
   {% if request.session.get('authenticated') and request.url.path not in ['/login', '/setup'] %}
-  {% set suffix = ('?' ~ request.url.query) if request.url.query else '' %}
+  {% set query = request.url.remove_query_params(['before', 'cursor', 'page']).query %}
+  {% set suffix = ('?' ~ query) if query else '' %}
   <nav class="tabbar" aria-label="Navegação principal">
     <a href="/novos{{ suffix }}" class="tabbar-link{% if mode in ['novos', 'deck'] %} active{% endif %}"{% if mode in ['novos', 'deck'] %} aria-current="page"{% endif %}>
       <svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#list"></use></svg> Novos

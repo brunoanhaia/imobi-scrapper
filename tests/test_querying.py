@@ -6,9 +6,8 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.dialects import sqlite
 
-from imovel.models import Listing
+from imovel.models import Listing, Source
 from imovel.querying import Filters, _apply_filters, _decimal
 
 
@@ -42,16 +41,24 @@ def test_zero_price_filter_is_not_empty():
     assert Filters(max_ppm2=Decimal("0")).is_empty is False
 
 
-def test_ppm2_filter_uses_real_division_and_area_total_fallback():
-    sql = str(
-        _apply_filters(select(Listing), Filters(max_ppm2=Decimal("5000"))).compile(
-            dialect=sqlite.dialect()
-        )
-    )
-
-    assert "CAST" in sql
-    assert "area_total" in sql
-    assert "area_usable" in sql
+@pytest.mark.parametrize(("filters", "expected"), [
+    (Filters(max_ppm2=Decimal("5000")), ["fallback", "large"]),
+    (Filters(area_min=Decimal("90")), ["fallback", "large"]),
+    (Filters(land_min=Decimal("150")), ["small", "large"]),
+    (Filters(parking=2), ["large"]),
+    (Filters(parking=0), ["fallback", "small", "large"]),
+])
+def test_numeric_predicates(session, filters, expected):
+    session.add(Source(id="s", name="S", type="json_ld", config={}))
+    for name, usable, total, land, parking in [
+        ("fallback", None, 100, None, None), ("small", 80, 120, 150, 1), ("large", 110, 110, 180, 2),
+    ]:
+        session.add(Listing(source_id="s", external_id=name, url=f"https://example.com/{name}",
+                            price=500000, area_usable=usable, area_total=total,
+                            area_land=land, parking=parking))
+    session.flush()
+    statement = _apply_filters(select(Listing.external_id), filters).order_by(Listing.id)
+    assert list(session.scalars(statement)) == expected
 
 
 def test_area_parking_and_land_filters_round_trip():
@@ -65,14 +72,7 @@ def test_area_parking_and_land_filters_round_trip():
     assert restored.land_min == Decimal("150")
 
 
-def test_area_and_parking_filters_reach_the_statement():
-    sql = str(
-        _apply_filters(
-            select(Listing),
-            Filters(parking=2, area_min=Decimal("80"), land_min=Decimal("150")),
-        ).compile(dialect=sqlite.dialect())
-    )
-
-    assert "area_usable" in sql
-    assert "area_land" in sql
-    assert "parking" in sql
+def test_ambiguous_amount_round_trip():
+    filters = Filters.from_query_string("preco_min=000900.000&preco_max=900.000")
+    assert (filters.min_price, filters.max_price) == (900, 900000)
+    assert Filters.from_query_string(filters.as_query()) == filters

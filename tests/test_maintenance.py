@@ -43,4 +43,4 @@ def test_prune_keeps_the_newest_rows(tmp_path):
 
     stats = prune(settings, keep_runs=2, history_days=30, keep_events=3)
 
-    assert stats == {"runs": 3, "price_history": 2, "triage_events": 2}
+    assert stats == {"runs": 3, "price_history": 1, "triage_events": 2}

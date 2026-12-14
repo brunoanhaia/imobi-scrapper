@@ -37,11 +37,11 @@
       </label>
       <label>Área útil (mín.)
         <input name="area_min" inputmode="numeric" placeholder="80"
-               value="{{ filters.area_min or '' }}">
+               value="{{ filters.area_min if filters.area_min is not none else '' }}">
       </label>
       <label>Terreno (mín.)
         <input name="terreno_min" inputmode="numeric" placeholder="150"
-               value="{{ filters.land_min or '' }}">
+               value="{{ filters.land_min if filters.land_min is not none else '' }}">
       </label>
       <label>R$/m² máx.
         <input name="ppm2_max" inputmode="numeric" placeholder="6000"

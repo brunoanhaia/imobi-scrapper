@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from imovel.models import Listing, PriceHistory, Run, Source, Triage
+from imovel.models import Listing, ListingDetail, PriceHistory, Run, Source, Triage
 from imovel.pipeline import (
     _criteria_with_overrides,
     _deactivate_missing,
@@ -374,6 +374,9 @@ def test_repeated_listing_does_not_consume_the_item_budget(session, criteria, se
 def test_url_changes_are_applied_to_existing_listings(session, criteria, settings):
     first = _make_scraper([_raw("1")], settings, criteria)
     _ingest(session, first, criteria, _new_run(session, criteria), seen_ids=set())
+    listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
+    listing.detail = ListingDetail(error="HTTP 410")
+    session.flush()
     second = _make_scraper(
         [_raw("1", url="https://example.com/imovel/novo")], settings, criteria
     )
@@ -381,6 +384,7 @@ def test_url_changes_are_applied_to_existing_listings(session, criteria, setting
 
     listing = session.scalar(select(Listing).where(Listing.external_id == "1"))
     assert listing.url == "https://example.com/imovel/novo"
+    assert session.get(ListingDetail, listing.id) is None
 
 
 def test_a_transient_missing_price_keeps_the_value_and_the_history(session, criteria, settings):
@@ -440,3 +444,30 @@ def test_http_gone_listing_is_not_resurrected_by_the_catalog(session, criteria, 
     assert listing.is_active is True
     assert listing.deactivated_reason is None
     assert listing.link_checked_at is None
+
+
+@pytest.mark.parametrize("failed_flush", [True, False])
+def test_failed_run_only_counts_surviving_writes(settings, monkeypatch, failed_flush):
+    import imovel.pipeline as pipeline
+    from imovel.db import session_scope
+
+    def ingest(session, _scraper, _criteria, run, _seen):
+        for name in ("first", "second"):
+            session.add(Listing(source_id="test", external_id=name, url=f"https://example.com/{name}"))
+            run.created += 1
+            run.kept += 1
+            session.flush()
+            if name == "first":
+                session.commit()
+        if failed_flush:
+            session.add(Listing(source_id="test", external_id="second", url="https://example.com/dup"))
+            session.flush()
+        raise ValueError("parser stopped")
+
+    monkeypatch.setattr(pipeline, "_ingest", ingest)
+    config = {"host": "https://example.com", "sale_paths": ["venda"]}
+    run = pipeline.run_source(settings, ("test", "Test", "json_ld", config, True))
+    assert run.status == "failed"
+    assert ("IntegrityError" if failed_flush else "parser stopped") in run.error
+    with session_scope(settings) as session:
+        assert session.query(Listing).count() == run.kept == run.created == (1 if failed_flush else 2)

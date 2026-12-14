@@ -259,7 +259,8 @@ def _maintenance_guard(manager: BackupManager):
         allowed = (
             path.startswith("/backup")
             or path.startswith("/static")
-            or path in {"/healthz", "/login", "/setup"}
+            or path in {"/healthz", "/setup"}
+            or (path == "/login" and request.method == "GET")
         )
         if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
             return HTMLResponse(

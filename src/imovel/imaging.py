@@ -91,6 +91,7 @@ class ImageProxy:
             getattr(settings, "images_cache_max_mb", DEFAULT_CACHE_MAX_MB) * 1024 * 1024
         )
         # Measured once: otherwise every write would have to stat the whole cache directory.
+        self._miss_bytes = 0
         self._cache_bytes = self._measure_cache()
         # Media types are tiny but parsing the JSON sidecar on every hit is avoidable.
         self._meta_cache: OrderedDict[str, str] = OrderedDict()
@@ -100,6 +101,7 @@ class ImageProxy:
         self._stats = {"success": 0, "failure": 0, "rejected": 0, "last_error": None}
         if getattr(settings, "images_clear_misses_on_start", False):
             self._clear_misses()
+        self._evict()
 
     def _clear_misses(self) -> int:
         """Remove negative-cache markers so a fixed egress retries immediately."""
@@ -111,7 +113,7 @@ class ImageProxy:
         try:
             for path in self.cache_dir.glob("*.miss"):
                 try:
-                    path.unlink()
+                    self._remove_miss(path)
                     removed += 1
                 except OSError:
                     continue
@@ -174,7 +176,7 @@ class ImageProxy:
                 logger.debug("image negative cache hit for %s", key)
                 self._record("failure", "negative cache")
                 raise ImageUnavailable(f"recent upstream failure for {effective_url}")
-            self._unlink(self._miss_path(key))
+            self._remove_miss(self._miss_path(key))
 
         referer = f"https://{urlparse(url).netloc}/"
         try:
@@ -368,17 +370,32 @@ class ImageProxy:
         except FileNotFoundError:
             return None
         except (OSError, ValueError, KeyError, TypeError):
-            self._unlink(path)
+            self._remove_miss(path)
             return None
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=UTC)
         return (datetime.now(UTC) - created_at).total_seconds()
 
+    def _remove_miss(self, path: Path) -> None:
+        with self._cache_lock:
+            try:
+                size = path.stat().st_size
+                path.unlink()
+            except FileNotFoundError:
+                return
+            self._miss_bytes = max(0, self._miss_bytes - size)
+            self._cache_bytes = max(0, self._cache_bytes - size)
+
     def _write_miss(self, key: str) -> None:
         payload = {"created_at": datetime.now(UTC).isoformat()}
         data = json.dumps(payload).encode("utf-8")
-        self._atomic_write(self._miss_path(key), data)
-        self._note_write(len(data))
+        path = self._miss_path(key)
+        with self._cache_lock:
+            previous = path.stat().st_size if path.exists() else 0
+            self._atomic_write(path, data)
+            self._miss_bytes += len(data) - previous
+            self._cache_bytes += len(data) - previous
+        self._evict()
 
     def _note_write(self, size: int) -> None:
         """Account a new entry and only scan the cache when the cap may be exceeded."""
@@ -393,10 +410,13 @@ class ImageProxy:
         total = 0
         try:
             for entry in self.cache_dir.iterdir():
-                if not entry.is_file():
+                if not entry.is_file() or entry.suffix not in {".bin", ".json", ".miss"}:
                     continue
                 try:
-                    total += entry.stat().st_size
+                    size = entry.stat().st_size
+                    total += size
+                    if entry.suffix == ".miss":
+                        self._miss_bytes += size
                 except OSError:
                     continue
         except OSError:
@@ -406,23 +426,43 @@ class ImageProxy:
     def _evict(self) -> None:
         """Drop oldest cache pairs until the directory shrinks under 90% of its cap."""
         with self._cache_lock:
-            if self._cache_bytes <= self._cache_cap:
+            miss_cap = min(self._cache_cap // 10, 1024 * 1024)
+            if self._cache_bytes <= self._cache_cap and self._miss_bytes <= miss_cap:
                 return
             pairs: dict[str, list[Path]] = {}
+            misses = []
+            miss_bytes = 0
             total = 0
             try:
                 for entry in self.cache_dir.iterdir():
                     # ``.tmp`` files are being written; ``.miss`` markers have no sidecar.
-                    if not entry.is_file() or entry.suffix not in {".bin", ".json"}:
+                    if not entry.is_file() or entry.suffix not in {".bin", ".json", ".miss"}:
                         continue
-                    pairs.setdefault(entry.stem, []).append(entry)
                     try:
-                        total += entry.stat().st_size
+                        stat = entry.stat()
+                        total += stat.st_size
+                        if entry.suffix == ".miss":
+                            misses.append((stat.st_mtime, entry, stat.st_size))
+                            miss_bytes += stat.st_size
+                        else:
+                            pairs.setdefault(entry.stem, []).append(entry)
                     except OSError:
                         continue
             except OSError:
                 return
 
+            # Bound negative entries independently; leave room before the next scan.
+            if miss_bytes > miss_cap:
+                for _, path, size in sorted(misses):
+                    if miss_bytes <= miss_cap * CACHE_TARGET_RATIO:
+                        break
+                    self._unlink(path)
+                    total -= size
+                    miss_bytes -= size
+            self._miss_bytes = miss_bytes
+            if total <= self._cache_cap:
+                self._cache_bytes = total
+                return
             cutoff = time.time() - 60
             entries = []
             for paths in pairs.values():

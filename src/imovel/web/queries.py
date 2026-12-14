@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
@@ -24,10 +25,14 @@ PLACEHOLDER = "/static/placeholder.svg"
 OPTIONS_TTL_SECONDS = 30.0
 _options_cache: dict[str, tuple[float, dict]] = {}
 _options_lock = threading.Lock()
+_options_generation = 0
+
 
 def invalidate_options_cache() -> None:
     """Drop the filter dropdown cache after a restore."""
+    global _options_generation
     with _options_lock:
+        _options_generation += 1
         _options_cache.clear()
 
 
@@ -71,7 +76,7 @@ def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, 
 
 def _ppm2_expression():
     area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
-    return Listing.price / func.nullif(func.cast(area, Float), 0.0)
+    return func.cast(Listing.price, Float) / func.nullif(func.cast(area, Float), 0.0)
 
 
 def _order(statement, sort: str):
@@ -84,42 +89,25 @@ def _order(statement, sort: str):
     return statement.order_by(Listing.first_seen_at.desc(), Listing.id.desc())
 
 
-def _split_cursor(cursor: str) -> tuple[Decimal | None, int] | None:
-    try:
-        raw_value, raw_id = cursor.rsplit(":", 1)
-        value = None if raw_value == "null" else Decimal(raw_value)
-        return value, int(raw_id)
-    except (InvalidOperation, ValueError):
-        return None
-
-
 def _apply_cursor(statement, sort: str, cursor: str):
-    parsed = _split_cursor(cursor)
-    if parsed is None:
+    try:
+        raw, raw_id = cursor.rsplit(":", 1)
+        listing_id = int(raw_id)
+        if sort == "recent":
+            seen = datetime.fromisoformat(raw)
+            return statement.where(or_(
+                Listing.first_seen_at < seen,
+                and_(Listing.first_seen_at == seen, Listing.id < listing_id),
+            ))
+        column = Listing.price if sort == "price" else _ppm2_expression()
+        if raw == "null":
+            return statement.where(column.is_(None), Listing.id < listing_id)
+        value = Decimal(raw) if sort == "price" else float(raw)
+    except (InvalidOperation, ValueError, OverflowError):
         return statement
-    value, listing_id = parsed
-    if sort == "price":
-        if value is None:
-            return statement.where(Listing.price.is_(None), Listing.id < listing_id)
-        return statement.where(
-            or_(
-                Listing.price > value,
-                and_(Listing.price == value, Listing.id < listing_id),
-                Listing.price.is_(None),
-            )
-        )
-    if sort == "ppm2":
-        ratio = _ppm2_expression()
-        if value is None:
-            return statement.where(ratio.is_(None), Listing.id < listing_id)
-        return statement.where(
-            or_(
-                ratio > value,
-                and_(ratio == value, Listing.id < listing_id),
-                ratio.is_(None),
-            )
-        )
-    return statement
+    return statement.where(or_(
+        column > value, and_(column == value, Listing.id < listing_id), column.is_(None),
+    ))
 
 
 def _apply_mode(statement, mode: str):
@@ -128,13 +116,6 @@ def _apply_mode(statement, mode: str):
     if mode in {"yes", "no", "maybe"}:
         return statement.where(Triage.interested == mode)
     return statement
-
-
-def _paginate(statement, page: int, before_id: int | None = None):
-    if before_id is not None:
-        # Keyset for the default order: triaging a card no longer shifts the next page.
-        return statement.where(Listing.id < before_id).limit(PAGE_SIZE + 1)
-    return statement.limit(PAGE_SIZE + 1).offset((page - 1) * PAGE_SIZE)
 
 
 def _count_rows(session: Session, filters: Filters, mode: str = "novos") -> int:
@@ -147,14 +128,12 @@ def _count_rows(session: Session, filters: Filters, mode: str = "novos") -> int:
     if mode not in {"yes", "maybe"}:
         statement = statement.where(Listing.is_active.is_(True))
     statement = _apply_mode(statement, mode)
-    if mode == "novos":
-        statement = statement.where(_deck_scope())
     statement = _apply_filters(statement, filters)
     return session.scalar(statement) or 0
 
 
 def _count_groups(session: Session, filters: Filters, mode: str = "novos") -> int:
-    """Count distinct listing groups for a mode; the deck and the list share this metric."""
+    """Count distinct listing groups for the deck."""
     grouped = func.count(func.distinct(effective_group_key()))
     ungrouped = func.count(func.distinct(case((effective_group_key().is_(None), Listing.id))))
     statement = (
@@ -189,20 +168,33 @@ def fetch_cards(
     total = _count_rows(session, filters, mode) if with_total else 0
     statement = _order(statement, sort)
 
-    if cursor and sort in {"price", "ppm2"}:
+    if sort == "ppm2":
+        statement = statement.add_columns(_ppm2_expression())
+    if cursor:
         statement = _apply_cursor(statement, sort, cursor)
-        rows = session.execute(statement.limit(PAGE_SIZE + 1)).all()
+    elif before_id is not None and sort == "recent":
+        # Legacy links supplied only an ID; recover the timestamp while the row exists.
+        seen = session.scalar(select(Listing.first_seen_at).where(Listing.id == before_id))
+        if seen is not None:
+            statement = _apply_cursor(statement, sort, f"{seen.isoformat()}:{before_id}")
     else:
-        rows = session.execute(
-            _paginate(statement, page, before_id if sort == "recent" else None)
-        ).all()
+        statement = statement.offset((page - 1) * PAGE_SIZE)
+    rows = session.execute(statement.limit(PAGE_SIZE + 1)).all()
     has_next = len(rows) > PAGE_SIZE
     rows = rows[:PAGE_SIZE]
-    listings = [listing for listing, _triage in rows]
+    cards = _enrich_cards(session, rows, settings)
+    if sort == "ppm2":
+        for card, row in zip(cards, rows, strict=True):
+            card["sort_ppm2"] = row[2]
+    return cards, has_next, total
+
+
+def _enrich_cards(session, rows, settings):
+    listings = [row[0] for row in rows]
     counts = _sources_counts(session, {_effective_key(listing) for listing in listings})
     insight_map = _insight_map(session, listings, settings)
     median_map = _median_map(session, listings, settings)
-    cards = [
+    return [
         card_payload(
             listing,
             triage,
@@ -210,9 +202,8 @@ def fetch_cards(
             insight=insight_map.get(listing.id),
             median=median_map.get(listing.neighborhood or ""),
         )
-        for listing, triage in rows
+        for listing, triage, *_ in rows
     ]
-    return cards, has_next, total
 
 
 def _effective_key(listing: Listing) -> str | None:
@@ -232,37 +223,6 @@ def _median_map(session: Session, listings: list[Listing], settings: Settings | 
     return medians(session, {listing.neighborhood or "" for listing in listings}, settings)
 
 
-def _unique_cards(
-    rows,
-    limit: int,
-    insight_map: dict | None = None,
-    median_map: dict | None = None,
-):
-    cards: list[dict] = []
-    groups: dict[int, str | None] = {}
-    seen_groups: set[str] = set()
-    insight_map = insight_map or {}
-    median_map = median_map or {}
-    for listing, triage in rows:
-        key = _effective_key(listing) or f"id:{listing.id}"
-        if key in seen_groups:
-            continue
-        seen_groups.add(key)
-        cards.append(
-            card_payload(
-                listing,
-                triage,
-                1,
-                insight=insight_map.get(listing.id),
-                median=median_map.get(listing.neighborhood or ""),
-            )
-        )
-        groups[listing.id] = _effective_key(listing)
-        if len(cards) >= limit:
-            break
-    return cards, groups
-
-
 def fetch_deck(
     session: Session,
     filters: Filters,
@@ -270,31 +230,21 @@ def fetch_deck(
     settings: Settings | None = None,
 ) -> tuple[list[dict], int]:
     """Return (cards, remaining_groups) with one card per effective group key."""
-    statement = (
-        _card_statement(filters)
-        .where(_unseen(), _deck_scope())
-        .order_by(Listing.first_seen_at.desc(), Listing.id.desc())
+    key = effective_group_key()
+    order = (Listing.first_seen_at.desc(), Listing.id.desc())
+    rank = func.row_number().over(
+        partition_by=(key, case((key.is_(None), Listing.id))), order_by=order,
+    ).label("rank")
+    eligible = (
+        _card_statement(filters).where(_unseen(), _deck_scope())
+        .with_only_columns(Listing.id, rank).subquery()
     )
-    # A single group can contribute many rows; fetch in batches until enough distinct groups
-    # are available instead of assuming a fixed duplicate ratio.
-    rows = []
-    offset = 0
-    cards, groups = [], {}
-    while len(cards) < limit and len(rows) < 1000:
-        batch = session.execute(statement.limit(100).offset(offset)).all()
-        if not batch:
-            break
-        rows.extend(batch)
-        offset += len(batch)
-        cards, groups = _unique_cards(rows, limit)
-    listings = [listing for listing, _triage in rows]
-    insight_map = _insight_map(session, listings, settings)
-    median_map = _median_map(session, listings, settings)
-    cards, groups = _unique_cards(rows, limit, insight_map, median_map)
-    counts = _sources_counts(session, set(groups.values()))
-    for card in cards:
-        group_key = groups.get(card["id"])
-        card["sources_count"] = counts.get(group_key, 1) if group_key else 1
+    statement = (
+        _card_statement(Filters()).join(eligible, eligible.c.id == Listing.id)
+        .where(eligible.c.rank == 1).order_by(*order).limit(limit)
+    )
+    rows = session.execute(statement).all()
+    cards = _enrich_cards(session, rows, settings)
     return cards, _count_groups(session, filters)
 
 
@@ -372,13 +322,15 @@ def filter_options(session: Session) -> dict:
     key = str(session.get_bind().url)
     now = time.monotonic()
     with _options_lock:
+        generation = _options_generation
         cached = _options_cache.get(key)
         if cached is not None and now - cached[0] < OPTIONS_TTL_SECONDS:
             return cached[1]
 
     result = _load_filter_options(session)
     with _options_lock:
-        _options_cache[key] = (now, result)
+        if generation == _options_generation:
+            _options_cache[key] = (now, result)
     return result
 
 

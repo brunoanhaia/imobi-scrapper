@@ -15,16 +15,18 @@ from fastapi.templating import Jinja2Templates
 from .. import __version__
 from ..auth import secret_matches
 from ..backup import human_size
-from ..config import Settings, get_settings
+from ..config import Settings
 
 BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.auto_reload = False
 templates.env.globals["app_version"] = __version__
-@lru_cache(maxsize=1)
-def _display_tz() -> ZoneInfo:
+
+
+@lru_cache(maxsize=16)
+def _display_tz(name: str) -> ZoneInfo:
     """Resolve the configured timezone on first use, not at import time."""
-    return ZoneInfo(get_settings().tz)
+    return ZoneInfo(name)
 
 CSRF_SESSION_KEY = "csrf"
 CSRF_HEADER = "X-CSRF-Token"
@@ -94,22 +96,22 @@ def _type_label(value: object) -> str:
     return _TYPE_LABELS.get(key, str(value).capitalize() if value else "Imóvel")
 
 
-def _date(value: object) -> str:
+def _date(value: object, timezone: str) -> str:
     """Render a stored timestamp as a date in the application timezone."""
     if not isinstance(value, datetime):
         return "—"
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(_display_tz()).strftime("%d/%m/%Y")
+    return value.astimezone(_display_tz(timezone)).strftime("%d/%m/%Y")
 
 
-def _datetime(value: object) -> str:
+def _datetime(value: object, timezone: str) -> str:
     """Format a stored timestamp in the application timezone."""
     if not isinstance(value, datetime):
         return "—"
     if value.tzinfo is None:
         value = value.replace(tzinfo=UTC)
-    return value.astimezone(_display_tz()).strftime("%d/%m/%Y %H:%M")
+    return value.astimezone(_display_tz(timezone)).strftime("%d/%m/%Y %H:%M")
 
 
 templates.env.filters["brl"] = _brl

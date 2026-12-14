@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -155,17 +155,6 @@ class _RunState:
     error: Exception | None = None
 
 
-def _recover_run(session: Session, run: Run) -> Run:
-    """Roll back an aborted transaction and return a row that can be updated."""
-    run_id = run.id
-    session.rollback()
-    persisted = session.get(Run, run_id) if run_id is not None else None
-    if persisted is None:
-        session.add(run)
-        return run
-    return persisted
-
-
 def _copy_client_counters(state: _RunState) -> None:
     if state.scraper is not None:
         state.scraper.close()
@@ -228,7 +217,9 @@ def run_source(
             criteria=criteria,
         )
         session.add(state.run)
-        session.flush()
+        # Persist the audit baseline so rollback restores counters to the last committed batch.
+        session.commit()
+        run_id = state.run.id
 
         try:
             spec = build_spec(source_id, name, type_name, config)
@@ -240,7 +231,9 @@ def run_source(
         except Exception as exc:  # noqa: BLE001 - recorded in the run row
             logger.exception("source %s failed", source_id)
             state.error = exc
-            state.run = _recover_run(session, state.run)
+            if not session.is_active or isinstance(exc, DBAPIError):
+                session.rollback()
+                state.run = session.get_one(Run, run_id)
         finally:
             _finalize_run(session, state)
 
@@ -392,7 +385,7 @@ def _ingest(
             with session.begin_nested():
                 _upsert(session, scraper.spec.id, raw, run, existing)
         except Exception as exc:  # noqa: BLE001 - per-item isolation
-            if isinstance(exc, (OperationalError, InterfaceError)):
+            if not session.is_active or isinstance(exc, (OperationalError, InterfaceError)):
                 raise
             run.created, run.updated, run.kept = counters
             run.skipped_invalid += 1
@@ -522,6 +515,8 @@ def _update_listing(session: Session, existing: Listing, raw: RawListing, now, r
         if raw.url != previous_url:
             existing.deactivated_reason = None
             existing.link_checked_at = None
+            existing.link_attempted_at = None
+            existing.detail = None
         existing.is_active = True
     if raw.price is not None:
         current = Decimal(raw.price)

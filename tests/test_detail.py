@@ -319,6 +319,8 @@ def test_fee_regex_accepts_a_colon_and_rejects_running_hours():
 
     assert colon.condo_fee == Decimal("450")
     assert hours.condo_fee is None
+    bare = extract_detail("<p>Condomínio 850 IPTU 100</p>", DETAIL_URL)
+    assert (bare.condo_fee, bare.iptu) == (850, 100)
 
 
 def test_svg_title_does_not_become_the_page_title():

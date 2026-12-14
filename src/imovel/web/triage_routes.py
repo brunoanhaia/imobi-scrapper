@@ -8,10 +8,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 
+from ..auth import secret_matches
 from ..db import session_scope
 from ..insights import for_listing as insights_for_listing
 from ..market import for_listing as market_for_listing
 from ..models import Listing, Triage, TriageEvent, utcnow
+from ..querying import _unseen
 from .auth_routes import HOME_PATH
 from .common import ensure_auth, require_csrf, settings_of, templates
 from .queries import Filters, card_payload, sources_count
@@ -45,6 +47,7 @@ def triage(
     next_url: str = Form("", alias="next"),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
+    """Record a decision for one listing."""
     ensure_auth(request)
     target = safe_next(next_url)
 
@@ -75,6 +78,7 @@ def triage(
         row.updated_at = utcnow()
         session.add(TriageEvent(listing_id=listing_id, decision=decision))
         session.flush()
+        interested = row.interested
 
     labels = {"yes": "Interessa", "no": "Não", "maybe": "Talvez", "seen": "Visto"}
 
@@ -87,7 +91,7 @@ def triage(
     return templates.TemplateResponse(
         request,
         "partials/after_triage.html",
-        {"listing_id": listing_id, "label": labels[decision], "mode": mode},
+        {"listing_id": listing_id, "label": labels[decision], "mode": mode, "interested": interested},
     )
 
 
@@ -103,6 +107,7 @@ def undo(
     next_url: str = Form("", alias="next"),
     _csrf: None = Depends(require_csrf),
 ) -> Response:
+    """Restore one listing to its state before its latest outstanding decision."""
     ensure_auth(request)
     settings = settings_of(request)
     with session_scope(settings) as session:
@@ -110,30 +115,27 @@ def undo(
         if listing is None:
             raise HTTPException(status_code=404, detail=LISTING_NOT_FOUND)
 
-        history = list(
-            session.scalars(
-                select(TriageEvent)
-                .where(
-                    TriageEvent.listing_id == listing_id,
-                    TriageEvent.decision.in_(DECISIONS),
-                )
-                .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
-                .limit(2)
-            )
+        history = session.scalars(
+            select(TriageEvent)
+            .where(TriageEvent.listing_id == listing_id,
+                   TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo"}))
+            .order_by(TriageEvent.created_at, TriageEvent.id)
         )
-        previous = history[1] if len(history) > 1 else None
+        stack = []
+        for event in history:
+            if event.decision in DECISIONS:
+                choice = event.decision if event.decision != "seen" else (stack[-1][0] if stack else None)
+                stack.append((choice, event.created_at))
+            elif stack:
+                stack.pop()
+        if stack:
+            stack.pop()
         session.add(TriageEvent(listing_id=listing_id, decision="undo"))
 
         row = session.get(Triage, listing_id)
         if row is not None:
-            if previous is None or previous.decision == "seen":
-                row.seen = False
-                row.interested = None
-                row.classified_at = None
-            else:
-                row.seen = True
-                row.interested = previous.decision
-                row.classified_at = previous.created_at
+            row.seen = bool(stack)
+            row.interested, row.classified_at = stack[-1] if stack else (None, None)
             row.updated_at = utcnow()
 
         card = card_payload(
@@ -152,7 +154,7 @@ def undo(
     return templates.TemplateResponse(
         request,
         "partials/undo.html",
-        {"card": card, "mode": mode},
+        {"card": card, "mode": mode, "listing_id": listing_id, "interested": card["interested"]},
     )
 
 
@@ -195,6 +197,7 @@ def bulk_preview(
             "next_url": safe_next(next_url) or HOME_PATH,
             "filters": filters,
             "too_many": too_many,
+            "limit": MAX_BULK,
             "token": bulk_token(listings),
             "error": BULK_TOO_MANY.format(limit=MAX_BULK) if too_many else None,
         },
@@ -216,7 +219,8 @@ def _bulk_confirm(
             "request": request,
             "count": len(listings),
             **confirm,
-            "too_many": status_code == 400,
+            "too_many": len(listings) > MAX_BULK,
+            "limit": MAX_BULK,
             "token": bulk_token(listings),
             "error": error,
         },
@@ -224,13 +228,24 @@ def _bulk_confirm(
     )
 
 
-def _apply_bulk(session, listings: list[Listing], decision: str, now, batch_id: str) -> None:
+def _apply_bulk(session, listings: list[Listing], decision: str, now, batch_id: str) -> int:
     ids = [listing.id for listing in listings]
+    # Lock parents too: an unseen listing may not have a Triage row yet.
+    session.execute(select(Listing.id).where(Listing.id.in_(ids)).order_by(Listing.id).with_for_update()).all()
     existing = {
         row.listing_id: row
-        for row in session.scalars(select(Triage).where(Triage.listing_id.in_(ids)))
+        for row in session.scalars(
+            select(Triage).where(Triage.listing_id.in_(ids)).order_by(Triage.listing_id)
+            .with_for_update().execution_options(populate_existing=True)
+        )
     }
+    unseen = set(session.scalars(
+        select(Listing.id).outerjoin(Triage, Triage.listing_id == Listing.id)
+        .where(Listing.id.in_(ids), _unseen())
+    ))
     for listing in listings:
+        if listing.id not in unseen:
+            continue
         row = existing.get(listing.id)
         if row is None:
             row = Triage(listing_id=listing.id)
@@ -240,6 +255,7 @@ def _apply_bulk(session, listings: list[Listing], decision: str, now, batch_id: 
         row.classified_at = now
         row.updated_at = now
         session.add(TriageEvent(listing_id=listing.id, decision=decision, batch_id=batch_id))
+    return len(unseen)
 
 
 @router.post(
@@ -272,14 +288,6 @@ def bulk_apply(
     }
     with session_scope(settings) as session:
         listings = list(session.scalars(bulk_statement(filters).limit(MAX_BULK + 1)))
-        if token and token != bulk_token(listings):
-            return _bulk_confirm(
-                request,
-                listings,
-                confirm,
-                error="A lista mudou desde a prévia. Confirme novamente.",
-                status_code=409,
-            )
         if len(listings) > MAX_BULK:
             return _bulk_confirm(
                 request,
@@ -288,10 +296,18 @@ def bulk_apply(
                 error=BULK_TOO_MANY.format(limit=MAX_BULK),
                 status_code=400,
             )
-        _apply_bulk(session, listings, decision, now, batch_id)
+        if not secret_matches(token, bulk_token(listings)):
+            return _bulk_confirm(
+                request,
+                listings,
+                confirm,
+                error="A lista mudou desde a prévia. Confirme novamente.",
+                status_code=409,
+            )
+        applied = _apply_bulk(session, listings, decision, now, batch_id)
     target = safe_next(next_url) or HOME_PATH
     return RedirectResponse(
-        with_params(target, bulk=decision, count=len(listings), batch=batch_id), 303
+        with_params(target, bulk=decision, count=applied, batch=batch_id), 303
     )
 
 

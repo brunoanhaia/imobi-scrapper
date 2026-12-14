@@ -111,6 +111,7 @@ class ImoviewScraper(Scraper):
         return form
 
     def fetch(self) -> Iterator[RawListing]:
+        received = 0
         total: int | None = None
         for page in range(1, self.max_pages + 1):
             payload = self._fetch_page(page)
@@ -118,23 +119,19 @@ class ImoviewScraper(Scraper):
                 self.complete = False
                 return
 
-            items = payload.get("lista") or []
+            items = payload.get("lista")
             if not isinstance(items, list):
                 self.log.warning("unexpected lista shape on page %s", page)
                 self.complete = False
                 return
             total = self._update_total(payload, total)
-            if not items:
-                if total and page * PAGE_SIZE >= total:
-                    return
-                self.complete = False
-                return
-
+            received += len(items)
             yield from self._parse_all(items)
-
-            if len(items) < PAGE_SIZE:
+            if total and received >= total:
                 return
-            if total and page * PAGE_SIZE >= total:
+            if len(items) < PAGE_SIZE:
+                if total or not items:
+                    self.complete = False
                 return
         self.complete = False
 
@@ -148,6 +145,7 @@ class ImoviewScraper(Scraper):
     def _parse_all(self, items: list[dict[str, Any]]) -> Iterator[RawListing]:
         for item in items:
             if not isinstance(item, dict):
+                self.complete = False
                 continue
             raw = self._parse_item(item)
             if raw is not None:

@@ -170,7 +170,6 @@ async def backup_restore(
     except (BackupError, OSError) as error:
         return _error_page(request, f"não foi possível ler o arquivo: {error}")
     try:
-        await run_in_threadpool(manager.validate, path)
         await run_in_threadpool(manager.restore, path)
     except BackupBusy as error:
         return _error_page(request, str(error), status_code=409)

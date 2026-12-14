@@ -57,6 +57,14 @@ def _decimal(value: str | None) -> Decimal | None:
     return max(-MAX_FILTER_DECIMAL, min(number, MAX_FILTER_DECIMAL))
 
 
+def _canonical(value: Decimal) -> str:
+    """Keep a three-digit fraction distinct from a localized thousands group."""
+    raw = str(value)
+    if len(raw.partition(".")[2]) == 3 and "E" not in raw:
+        raw += "0"
+    return quote(raw)
+
+
 def _bedrooms(value: str | None) -> int | None:
     if not value:
         return None
@@ -115,19 +123,19 @@ class Filters:
     def as_query(self) -> str:
         parts: list[str] = []
         if self.min_price is not None:
-            parts.append(f"preco_min={self.min_price}")
+            parts.append(f"preco_min={_canonical(self.min_price)}")
         if self.max_price is not None:
-            parts.append(f"preco_max={self.max_price}")
+            parts.append(f"preco_max={_canonical(self.max_price)}")
         if self.bedrooms:
             parts.append(f"quartos={self.bedrooms}")
         if self.parking:
             parts.append(f"vagas={self.parking}")
         if self.area_min is not None:
-            parts.append(f"area_min={self.area_min}")
+            parts.append(f"area_min={_canonical(self.area_min)}")
         if self.land_min is not None:
-            parts.append(f"terreno_min={self.land_min}")
+            parts.append(f"terreno_min={_canonical(self.land_min)}")
         if self.max_ppm2 is not None:
-            parts.append(f"ppm2_max={self.max_ppm2}")
+            parts.append(f"ppm2_max={_canonical(self.max_ppm2)}")
         if self.property_type:
             parts.append(f"tipo={quote(self.property_type)}")
         if self.source_id:
@@ -220,7 +228,7 @@ def _apply_filters(statement, filters: Filters):
         )
     if filters.land_min is not None:
         statement = statement.where(Listing.area_land >= filters.land_min)
-    if filters.parking is not None:
+    if filters.parking:
         statement = statement.where(Listing.parking >= filters.parking)
     if filters.property_type:
         statement = statement.where(Listing.property_type == filters.property_type)

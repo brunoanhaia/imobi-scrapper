@@ -15,23 +15,9 @@
     {% if listing.price_per_sqm %}<span class="ppm2">R$ {{ listing.price_per_sqm|brl }}/m²</span>{% endif %}
   </div>
 
-  <div class="actions detail-actions" id="triage-buttons">
-    <button class="btn no{% if triage and triage.interested == 'no' %} active{% endif %}" data-decision="no" data-listing-id="{{ listing.id }}"
-            aria-pressed="{{ 'true' if triage and triage.interested == 'no' else 'false' }}"
-            hx-post="/triagem/{{ listing.id }}"
-            hx-vals='{"decision": "no", "mode": "detail"}' hx-swap="none" hx-disabled-elt="this"
-            aria-label="Não" title="Não"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#no"></use></svg></button>
-    <button class="btn maybe{% if triage and triage.interested == 'maybe' %} active{% endif %}" data-decision="maybe" data-listing-id="{{ listing.id }}"
-            aria-pressed="{{ 'true' if triage and triage.interested == 'maybe' else 'false' }}"
-            hx-post="/triagem/{{ listing.id }}"
-            hx-vals='{"decision": "maybe", "mode": "detail"}' hx-swap="none" hx-disabled-elt="this"
-            aria-label="Talvez" title="Talvez"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#maybe"></use></svg></button>
-    <button class="btn yes{% if triage and triage.interested == 'yes' %} active{% endif %}" data-decision="yes" data-listing-id="{{ listing.id }}"
-            aria-pressed="{{ 'true' if triage and triage.interested == 'yes' else 'false' }}"
-            hx-post="/triagem/{{ listing.id }}"
-            hx-vals='{"decision": "yes", "mode": "detail"}' hx-swap="none" hx-disabled-elt="this"
-            aria-label="Interessa" title="Interessa"><svg class="icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#yes"></use></svg></button>
-  </div>
+  {% with listing_id=listing.id, interested=triage.interested if triage else none %}
+    {% include "partials/triage_buttons.html" %}
+  {% endwith %}
 
   <form method="post" action="/triagem/{{ listing.id }}/nota" class="block note-form">
     <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">

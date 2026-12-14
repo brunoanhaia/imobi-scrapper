@@ -30,10 +30,10 @@ MAX_DESCRIPTION = 4000
 DETAIL_MAX_BYTES = 5 * 1024 * 1024
 
 CONDO_RE = re.compile(
-    r"(?i)condom[ií]nio\s*(?:(?::|-)\s*(?:R\$\s*)?|R\$\s*)([\d.]+(?:,\d{2})?)"
+    r"(?i)condom[ií]nio\s*(?:[:-]\s*)?(?:R\$\s*)?([\d.]+(?:,\d{2})?)(?!\w)"
 )
 IPTU_RE = re.compile(
-    r"(?i)iptu\s*(?:(?::|-)\s*(?:R\$\s*)?|R\$\s*)([\d.]+(?:,\d{2})?)"
+    r"(?i)iptu\s*(?:[:-]\s*)?(?:R\$\s*)?([\d.]+(?:,\d{2})?)(?!\w)"
 )
 
 NON_LISTING_HINTS = (

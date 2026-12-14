@@ -124,7 +124,7 @@
   }
 
   async function flushQueue() {
-    if (flushing) return;
+    if (flushing || ['/login', '/setup'].includes(window.location.pathname)) return;
     var queue = readQueue();
     if (!queue.length) return;
 
@@ -163,11 +163,11 @@
   document.addEventListener('htmx:responseError', retryTriage);
   document.addEventListener('htmx:afterRequest', (event) => {
     if (!event.detail.successful) return;
-    var elt = event.detail.elt;
+    var elt = event.detail.requestConfig?.elt;
     if (elt?.dataset?.decision) {
       elt.classList.add('is-sent');
       adjustListingCount(-1);
-    } else if (elt?.dataset?.undo) {
+    } else if (elt?.dataset?.undo && event.detail.xhr.responseText.includes('afterbegin:#cards')) {
       adjustListingCount(1);
     }
   });

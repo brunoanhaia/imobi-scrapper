@@ -192,7 +192,7 @@ def test_json_ld_rejects_a_non_dict_offers_shape():
 
     scraper.log = logging.getLogger("test-json-ld")
     scraper._page_url = lambda path, page: "https://example.com/x"
-    assert scraper._fetch_page("x", 1) == []
+    assert scraper._fetch_page("x", 1) is None
 
 
 def test_generic_html_without_page_param_fetches_only_one_page(settings, criteria, monkeypatch):
@@ -218,7 +218,7 @@ def test_generic_html_without_page_param_fetches_only_one_page(settings, criteri
     list(scraper.fetch())
 
     assert calls == [1]
-    assert scraper.complete is True
+    assert scraper.complete is False
 
 
 def test_navent_page_url_stops_when_the_city_path_cannot_be_paginated(settings, criteria):

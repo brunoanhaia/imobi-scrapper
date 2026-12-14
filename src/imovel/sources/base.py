@@ -169,3 +169,14 @@ class Scraper(ABC):
     @abstractmethod
     def fetch(self) -> Iterator[RawListing]:
         """Yield raw listings. Implementations must be polite and respect ``max_pages``."""
+
+
+def empty_results(tree) -> bool:
+    """Require an explicit empty state before treating missing cards as exhaustion."""
+    if tree.css_first('[data-qa="NO_RESULTS"], .no-results, .empty-results') is not None:
+        return True
+    text = " ".join(tree.body.text(separator=" ", strip=True).lower().split()) if tree.body else ""
+    return text.startswith("0 imóveis encontrados") or any(message in text for message in (
+        "nenhum imóvel encontrado", "nenhum resultado encontrado", "não encontramos imóveis",
+        "não encontramos resultados",
+    ))

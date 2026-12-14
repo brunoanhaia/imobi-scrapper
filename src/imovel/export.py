@@ -263,6 +263,8 @@ def _csv_cell(value: Any) -> str:
         return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     if isinstance(value, bool):
         return "sim" if value else "nao"
+    if isinstance(value, list):
+        value = "|".join(value)
     text = str(value)
     if isinstance(value, str) and text.startswith(FORMULA_PREFIXES):
         return "'" + text
