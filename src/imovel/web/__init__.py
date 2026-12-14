@@ -37,19 +37,10 @@ from .common import (
     templates,
     verify_csrf,
 )
-from .detail_routes import _ensure_detail as _ensure_detail
-from .detail_routes import fetch_detail as fetch_detail
 from .detail_routes import router as detail_router
 from .export_routes import router as export_router
 from .groups import router as groups_router
 from .image_routes import router as image_router
-from .listings_routes import (
-    _listing_lock as _listing_lock,
-)
-from .listings_routes import (
-    _revalidate_off_request as _revalidate_off_request,
-)
-from .listings_routes import probe_status as probe_status
 from .listings_routes import router as listings_router
 from .notes import router as notes_router
 from .saved_filters import router as saved_filters_router
@@ -61,7 +52,6 @@ from .security import (
     SessionIdleMiddleware,
     SetupGuardMiddleware,
 )
-from .state import safe_next as _safe_next  # noqa: F401 - compatibility re-export
 from .status import router as status_router
 from .telegram_settings import router as telegram_router
 from .triage_routes import router as triage_router
@@ -76,6 +66,29 @@ PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
 
 router = APIRouter()
 _settings = settings_of
+
+
+def _safe_next(value: str) -> str:
+    """Compatibility wrapper for tests/extensions that import it from the package."""
+    from .state import safe_next  # pylint: disable=import-outside-toplevel
+
+    return safe_next(value)
+
+
+def _listing_lock(listing_id: int):
+    """Compatibility wrapper for the keyset lock helper."""
+    from .listings_routes import _listing_lock as impl  # pylint: disable=import-outside-toplevel
+
+    return impl(listing_id)
+
+
+def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
+    """Compatibility wrapper for the background link check."""
+    from .listings_routes import (  # pylint: disable=import-outside-toplevel
+        _revalidate_off_request as impl,
+    )
+
+    return impl(settings, listing_id, backup)
 
 
 # --------------------------------------------------------------------------- auth

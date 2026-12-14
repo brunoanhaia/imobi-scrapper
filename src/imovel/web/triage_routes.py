@@ -205,7 +205,7 @@ def bulk_preview(
     "/triagem/lote/aplicar",
     responses={400: {"description": INVALID_DECISION}},
 )
-def bulk_apply(
+def bulk_apply(  # pylint: disable=too-many-branches
     request: Request,
     q: str = Form(""),
     token: str = Form(""),
@@ -328,5 +328,3 @@ def bulk_undo(
             reverted += 1
     target = safe_next(next_url) or HOME_PATH
     return RedirectResponse(with_params(target, bulk_undo=reverted), 303)
-
-

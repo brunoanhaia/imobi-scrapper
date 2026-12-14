@@ -37,7 +37,7 @@ def home() -> Response:
     return RedirectResponse("/novos")
 
 
-def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
+def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:  # pylint: disable=too-many-branches,too-many-locals,too-many-statements,too-many-return-statements
     ensure_auth(request)
     settings = settings_of(request)
     filters = Filters.from_params(request.query_params)
@@ -51,7 +51,7 @@ def _list_page(request: Request, mode: str, title: str, sort: str) -> Response:
         before_id = None
     cursor = request.query_params.get("cursor")
 
-    partial = bool(request.headers.get("HX-Request"))
+    partial = request.headers.get("HX-Request") == "true"
     with session_scope(settings) as session:
         fetch_kwargs = {
             "mode": mode,
@@ -258,5 +258,3 @@ def _with_failed(
         median=market_for_listing(session, failed, settings),
     )
     return ([payload] + [card for card in cards if card["id"] != payload["id"]])[:3]
-
-

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import httpx2
 from fastapi import APIRouter, HTTPException, Request
@@ -122,8 +122,6 @@ def _ensure_detail(
 
 
 def _as_aware(value):
-    from datetime import UTC
-
     if value is not None and value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value
@@ -134,7 +132,7 @@ def _as_aware(value):
     response_class=HTMLResponse,
     responses={404: {"description": LISTING_NOT_FOUND}},
 )
-def detail(listing_id: int, request: Request) -> Response:
+def detail(listing_id: int, request: Request) -> Response:  # pylint: disable=too-many-branches,too-many-locals,too-many-statements
     """Instant view: everything already stored locally, no external fetch."""
     ensure_auth(request)
     settings = settings_of(request)
@@ -192,7 +190,7 @@ def detail(listing_id: int, request: Request) -> Response:
     response_class=HTMLResponse,
     responses={404: {"description": LISTING_NOT_FOUND}},
 )
-def detail_extra(listing_id: int, request: Request) -> Response:
+def detail_extra(listing_id: int, request: Request) -> Response:  # pylint: disable=too-many-branches,too-many-locals,too-many-statements
     """Slow part, fetched in its own request so the page above renders immediately."""
     ensure_auth(request)
     settings = settings_of(request)
@@ -251,5 +249,3 @@ def detail_extra(listing_id: int, request: Request) -> Response:
         }
 
     return templates.TemplateResponse(request, "partials/detail_extra.html", context)
-
-
