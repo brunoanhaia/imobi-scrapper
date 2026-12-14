@@ -50,8 +50,6 @@ def test_prune_keeps_the_newest_rows(tmp_path):
 
 def test_prune_events_preserves_the_checkpoint_timestamp(tmp_path):
     """A pruned baseline keeps the original classification time for undo."""
-    from imovel.models import TriageEvent
-
     settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'm.db'}")
     create_all(settings)
     now = datetime.now(UTC)

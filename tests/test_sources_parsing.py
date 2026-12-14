@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from decimal import Decimal
 from pathlib import Path
 
@@ -356,12 +357,9 @@ def test_kenlo_zero_counts_are_preserved():
 
 
 def test_json_ld_malformed_offer_marks_the_run_incomplete():
-    from imovel.sources.json_ld import JsonLdConfig, JsonLdScraper
-
+    """A malformed offer makes the source incomplete so unseen listings survive."""
     scraper = JsonLdScraper.__new__(JsonLdScraper)
     scraper.complete = True
-    import logging
-
     scraper.log = logging.getLogger("test-json-ld")
     config = JsonLdConfig(host="https://example.com", sale_paths=["x"])
     list(scraper._parse_items([None, {"url": "https://example.com/1"}], config))
