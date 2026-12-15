@@ -53,13 +53,14 @@ in `.env`. The admin account is created at `/setup` and stored as a salted hash 
 
 ## Triage interface
 
-Mobile-first, served by the same FastAPI app on the same port. It shares the admin credentials
-and the session cookie (`__Host-session` under HTTPS), so one login covers both.
+Mobile-first React SPA (TypeScript + Vite), served by the same FastAPI app on the same port and
+backed by the JSON API under `/api`. It shares the admin credentials and the session cookie
+(`__Host-session` under HTTPS), so one login covers both.
 
 | Route | Purpose |
 |---|---|
 | `/novos` | Listings you have not classified yet (20 per page, infinite scroll) |
-| `/deck` | One card at a time; each decision is a plain form POST and the server renders the next card |
+| `/deck` | One card at a time; swipe or keyboard decisions post to the API and advance the deck |
 | `/interessados` · `/talvez` · `/descartados` | Shortlists by decision |
 | `/imovel/{id}` | Gallery, facts, price history, "also listed on", description |
 | `/status` | Source health, image cache and digest status |
@@ -68,11 +69,11 @@ and the session cookie (`__Host-session` under HTTPS), so one login covers both.
 
 Filters (price range, neighborhood, bedrooms, R$/m² ceiling, type, source) are query-string
 based, so any filtered view is a shareable URL. Triage buttons write to `triage` and append to
-`triage_event`. The deck is **server-rendered**: the card is a `<form>` and the POST answers with a
-303 to the next card plus a confirmation banner, so a decision is never shown as saved before the
-server confirmed it. `deck-enhance.js` (~100 lines) only translates gestures into `form.requestSubmit()` — if it fails
-to load, the buttons still work. Keyboard/tap model: **Enter opens the original ad in a new tab**
-(agency/portal page) and **tapping the card opens our detail page**, which validates the link.
+`triage_event`. A decision is only shown as saved after the API confirms it; failed decisions on
+the list are queued in `localStorage` and replayed when the connection returns. The deck supports
+swipe gestures, buttons and keyboard shortcuts (← no, → yes, Shift+↑ maybe). Keyboard/tap model:
+**Enter opens the original ad in a new tab** (agency/portal page) and **tapping the card opens our
+detail page**, which validates the link.
 
 On `/novos`, **Ações em lote** applies approve/remove/maybe to every unseen listing matching the
 current filters (neighborhood, type, price, source); a confirmation screen shows how many
@@ -80,6 +81,15 @@ listings will change before applying.
 
 The detail page fetches the listing page **once** on demand (7-day TTL, cached in
 `listing_detail`) — no bulk image download, no iframe (portals send `X-Frame-Options: DENY`).
+
+Frontend source lives in `frontend/`. The built bundle is committed under `src/imovel/web/dist`
+so the Python package and Docker image work without Node; after changing the UI run:
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
 
 ## Dead listings
 

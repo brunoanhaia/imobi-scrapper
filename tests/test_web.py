@@ -1,17 +1,18 @@
-"""Web interface tests: auth, list, triage, undo, detail and image fallback."""
+"""Web interface tests: SPA shell, JSON API, auth, triage, detail, backup and security."""
 
 from __future__ import annotations
 
 import re
 import secrets
 import sqlite3
+import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from selectolax.lexbor import LexborHTMLParser
 from sqlalchemy import func, select
 
 from imovel import __version__
@@ -62,7 +63,7 @@ def settings(tmp_path) -> Settings:
 @pytest.fixture(autouse=True)
 def _no_external_validation(monkeypatch):
     """The deck checks the top link in a background task; tests must never hit the network."""
-    monkeypatch.setattr("imovel.web.listings_routes.probe_status", lambda *args, **kwargs: 200)
+    monkeypatch.setattr("imovel.api.listings.probe_status", lambda *args, **kwargs: 200)
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def client(settings, monkeypatch):
             area_land=Decimal("250"),
         )
 
-    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", fake_detail)
+    monkeypatch.setattr("imovel.api.detail.fetch_detail", fake_detail)
 
     app = create_app(settings, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     events: list[str] = []
@@ -127,18 +128,18 @@ def client(settings, monkeypatch):
         yield test_client
 
 
-def _login(client: TestClient) -> None:
-    response = client.post(
-        "/login", data={"username": "admin", "password": ADMIN_PASSWORD}, follow_redirects=False  # nosec B105
-    )
-    assert response.status_code == 303
-    # The triage UI writes the session CSRF token into the base template; HTMX sends it as a
-    # header, so do the same for the plain TestClient requests that follow. The detail page is
-    # used because it renders the base without warming the filter-options cache.
-    page = client.get("/imovel/1")
-    match = re.search(r'name="csrf-token" content="([^"]+)"', page.text)
-    if match is not None:
-        client.headers["X-CSRF-Token"] = match.group(1)
+def _login(client: TestClient) -> str:
+    response = client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    assert response.status_code == 200
+    csrf = response.json()["csrf"]
+    client.headers["X-CSRF-Token"] = csrf
+    return csrf
+
+
+def _csrf(client: TestClient) -> str:
+    response = client.get("/api/session")
+    assert response.status_code == 200
+    return response.json()["csrf"]
 
 
 def _admin_csrf(client: TestClient) -> None:
@@ -149,60 +150,70 @@ def _admin_csrf(client: TestClient) -> None:
     client.headers["X-CSRF-Token"] = match.group(1)
 
 
+def _cards(client: TestClient, mode: str = "novos", **params):
+    query = {"mode": mode, **params}
+    response = client.get("/api/listings", params=query)
+    assert response.status_code == 200
+    return response.json()
+
+
+def _card_ids(client: TestClient, mode: str = "novos", **params) -> list[int]:
+    return [card["id"] for card in _cards(client, mode, **params)["cards"]]
+
+
+def _triage(client: TestClient, listing_id: int = 1, decision: str = "yes"):
+    return client.post(f"/api/listings/{listing_id}/triage", json={"decision": decision})
+
+
+def _preview(client: TestClient, decision: str = "no", q: str = ""):
+    response = client.post("/api/bulk/preview", json={"decision": decision, "q": q})
+    assert response.status_code == 200
+    return response.json()
+
+
 def test_requires_login(client):
-    """Requires login."""
-    response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 303
-    assert response.headers["location"] == "/login"
-
-
-def test_htmx_requires_login_uses_hx_redirect(client):
-    """Htmx requires login uses hx redirect."""
-    response = client.get(
-        "/novos", headers={"HX-Request": "true"}, follow_redirects=False
-    )
-    assert response.status_code == 401
-    assert response.headers["hx-redirect"] == "/login"
+    """The API requires an authenticated session; the SPA shell is public."""
+    assert client.get("/api/listings").status_code == 401
+    assert client.get("/api/deck").status_code == 401
+    assert client.get("/api/session").json()["authenticated"] is False
+    for path in ("/", "/novos", "/deck", "/imovel/1", "/status", "/backup", "/login"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert '<div id="root">' in response.text
 
 
 def test_login_rejects_wrong_password(client):
     """Login rejects wrong password."""
-    response = client.post(
-        "/login",
-        data={"username": "admin", "password": "wrong-password"},  # nosec B105 - test only
-    )
+    response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})
     assert response.status_code == 401
 
 
 def test_login_accepts_admin_credentials(client):
     """Login accepts admin credentials."""
     _login(client)
-    assert client.get("/novos").status_code == 200
+    session = client.get("/api/session").json()
+    assert session["authenticated"] is True
+    assert client.get("/api/listings").status_code == 200
 
 
 def test_login_is_rate_limited(client):
     """Too many failures lock the IP even for the right password."""
     for _ in range(5):
-        response = client.post(
-            "/login",
-            data={"username": "admin", "password": "wrong-password"},  # nosec B105 - test only
-        )
+        response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})
         assert response.status_code == 401
 
-    response = client.post(
-        "/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
-    )
+    response = client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
     assert response.status_code == 429
 
 
 def test_logout_is_post_only(client):
     """Logout only accepts POST and then requires a new login."""
     _login(client)
-    assert client.get("/logout", follow_redirects=False).status_code == 405
-    response = client.post("/logout", follow_redirects=False)
-    assert response.status_code == 303
-    assert client.get("/novos", follow_redirects=False).status_code == 303
+    assert client.get("/api/logout").status_code == 405
+    response = client.post("/api/logout", json={})
+    assert response.status_code == 200
+    assert client.get("/api/session").json()["authenticated"] is False
+    assert client.get("/api/listings").status_code == 401
 
 
 def test_readyz_checks_the_database(client):
@@ -217,17 +228,13 @@ def test_readyz_reports_unavailable_when_the_database_fails(client, monkeypatch)
     import imovel.server as server
 
     class BrokenScope:
-        """Context manager that fails as soon as the database is entered."""
-
         def __init__(self, _settings) -> None:
             self.settings = _settings
 
         def __enter__(self):
-            """Raise to simulate a database that is not reachable."""
             raise RuntimeError("database is down")
 
         def __exit__(self, *_exc) -> bool:
-            """Do not swallow the simulated failure."""
             return False
 
     monkeypatch.setattr(server, "session_scope", BrokenScope)
@@ -242,33 +249,37 @@ def test_version_endpoint(client):
     assert response.json()["version"] == __version__
 
 
-def test_base_template_exposes_version(client):
-    """The UI carries the version in a meta tag and in the topbar."""
-    body = client.get("/login").text
-    assert f'name="app-version" content="{__version__}"' in body
-    assert f"v{__version__}" in body
+def test_session_exposes_version(client):
+    """The SPA bootstrap payload carries the packaged version."""
+    payload = client.get("/api/session").json()
+    assert payload["version"] == __version__
+    assert payload["login_required"] is True
 
 
 def test_list_shows_cards_with_price_and_neighborhood(client):
-    """List shows cards with price and neighborhood."""
+    """List payload contains cards with price, neighborhood and sources count."""
     _login(client)
-    body = client.get("/novos").text
-    assert 'id="card-1"' in body
-    assert 'id="card-2"' in body
-    assert "R$ 450.000" in body
-    assert "2 sites" in body  # same group_key on two sources
+    payload = _cards(client)
+    ids = {card["id"] for card in payload["cards"]}
+    assert ids == {1, 2}
+    by_id = {card["id"]: card for card in payload["cards"]}
+    assert float(by_id[1]["price"]) == 450000
+    assert by_id[1]["neighborhood"] == "Centro"
+    assert by_id[1]["sources_count"] == 2  # same group_key on two sources
+    assert payload["total"] == 2
 
 
 def test_filters_apply(client):
     """Filters apply."""
     _login(client)
-    body = client.get("/novos?preco_max=400000").text
-    assert 'id="card-2"' in body
-    assert 'id="card-1"' not in body
+    payload = _cards(client, preco_max="400000")
+    assert [card["id"] for card in payload["cards"]] == [2]
+    assert payload["filters"]["max_price"] == "400000"
+    assert payload["query"] == "preco_max=400000"
 
 
 def test_filter_options_are_cached(client, monkeypatch):
-    """The filter options are computed once per short TTL, not on every page."""
+    """The filter options are computed once per short TTL, not on every request."""
     _login(client)
 
     import imovel.web.queries as queries
@@ -281,8 +292,8 @@ def test_filter_options_are_cached(client, monkeypatch):
         return real(session)
 
     monkeypatch.setattr(queries, "_load_filter_options", counted)
-    client.get("/novos")
-    client.get("/novos")
+    _cards(client)
+    _cards(client)
 
     assert calls == [1]
 
@@ -291,89 +302,85 @@ def test_triage_stores_classified_at_and_undo_clears_it(client):
     """Triaging records the classification time; undo clears it."""
     _login(client)
 
-    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+    assert _triage(client, 1, "no").status_code == 200
     with session_scope(client.app.state.settings) as session:
         row = session.get(Triage, 1)
         assert row is not None
         assert row.classified_at is not None
 
-    client.post("/triagem/1/undo", data={"mode": "novos"})
+    assert client.post("/api/listings/1/undo", json={}).status_code == 200
     with session_scope(client.app.state.settings) as session:
         row = session.get(Triage, 1)
         assert row is not None
         assert row.classified_at is None
 
 
-def test_htmx_triage_removes_the_card(client):
-    """The HTMX response deletes the triaged card out-of-band."""
+def test_triage_returns_the_updated_card(client):
+    """The triage endpoint returns the updated card payload for the UI."""
     _login(client)
 
-    response = client.post(
-        "/triagem/1",
-        data={"decision": "no", "mode": "novos"},
-        headers={"HX-Request": "true"},
-    )
+    response = _triage(client, 1, "no")
 
     assert response.status_code == 200
-    assert 'id="card-1"' in response.text
-    assert 'hx-swap-oob="delete"' in response.text
+    payload = response.json()
+    assert payload["ok"] is True
+    assert payload["listing_id"] == 1
+    assert payload["label"] == "Não"
+    assert payload["interested"] == "no"
+    assert payload["card"]["id"] == 1
+    assert payload["card"]["interested"] == "no"
+    assert payload["card"]["seen"] is True
 
 
-def test_htmx_detail_triage_does_not_remove_a_card(client):
-    """Detail triage must not try to delete a list card."""
+def test_detail_triage_updates_the_buttons_state(client):
+    """Triage works from the detail page and reports the new decision."""
     _login(client)
 
-    response = client.post(
-        "/triagem/1",
-        data={"decision": "no", "mode": "detail"},
-        headers={"HX-Request": "true"},
-    )
+    response = _triage(client, 1, "no")
 
-    assert 'hx-swap-oob="delete"' not in response.text
+    assert response.status_code == 200
+    assert response.json()["interested"] == "no"
 
 
 def test_detail_shows_inserted_and_classified_times(client):
-    """The detail page shows when the listing was inserted and classified."""
+    """The detail payload exposes when the listing was inserted and classified."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+    _triage(client, 1, "yes")
 
-    body = client.get("/imovel/1").text
+    payload = client.get("/api/listings/1").json()
 
-    assert "Inserido" in body
-    assert "Classificado" in body
+    assert payload["listing"]["first_seen_at"]
+    assert payload["triage"]["classified_at"]
 
 
 def test_bulk_preview_counts_scoped_listings(client):
     """The preview counts only unseen listings matching the filters."""
     _login(client)
 
-    response = client.post(
-        "/triagem/lote/preview",
-        data={"q": "bairro=Centro", "decision": "no", "next": "/novos"},
-    )
+    preview = _preview(client, "no", "bairro=Centro")
 
-    assert response.status_code == 200
-    assert "<b>1</b> imóvel" in response.text
-
-
-def _preview_token(client, query=""):
-    preview = client.post("/triagem/lote/preview", data={"decision": "no", "q": query})
-    return LexborHTMLParser(preview.text).css_first('input[name="token"]').attributes["value"]
+    assert preview["count"] == 1
+    assert preview["decision"] == "no"
+    assert preview["decision_label"] == "Remover"
+    assert preview["too_many"] is False
+    assert preview["token"]
 
 
 def test_bulk_apply_marks_only_matching_unseen(client):
     """Bulk apply updates the filtered unseen listings only."""
     _login(client)
+    preview = _preview(client, "no", "bairro=Centro")
 
     response = client.post(
-        "/triagem/lote/aplicar",
-        data={"q": "bairro=Centro", "decision": "no", "next": "/novos",
-              "token": _preview_token(client, "bairro=Centro")},
-        follow_redirects=False,
+        "/api/bulk/apply",
+        json={"q": "bairro=Centro", "decision": "no", "token": preview["token"]},
     )
 
-    assert response.status_code == 303
-    assert "bulk=no" in response.headers["location"]
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["applied"] == 1
+    assert payload["decision_label"] == "Remover"
+    assert payload["batch_id"]
     with session_scope(client.app.state.settings) as session:
         centro = session.get(Triage, 1)
         claret = session.get(Triage, 2)
@@ -388,9 +395,11 @@ def test_bulk_apply_marks_only_matching_unseen(client):
 def test_bulk_only_affects_unseen(client):
     """A listing already triaged is not overwritten by a bulk action."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+    _triage(client, 1, "yes")
 
-    client.post("/triagem/lote/aplicar", data={"decision": "no", "token": _preview_token(client)})
+    preview = _preview(client, "no")
+    response = client.post("/api/bulk/apply", json={"decision": "no", "q": "", "token": preview["token"]})
+    assert response.status_code == 200
 
     with session_scope(client.app.state.settings) as session:
         first = session.get(Triage, 1)
@@ -405,136 +414,137 @@ def test_bulk_rejects_unknown_decision(client):
     """Only yes/no/maybe are accepted by the bulk endpoint."""
     _login(client)
 
-    response = client.post(
-        "/triagem/lote/aplicar", data={"decision": "talvez", "next": "/novos"}
-    )
-
+    response = client.post("/api/bulk/apply", json={"decision": "talvez", "q": ""})
     assert response.status_code == 400
+    assert client.post("/api/bulk/preview", json={"decision": "talvez"}).status_code == 400
 
 
-def test_list_shows_bulk_actions(client):
-    """The novos list exposes the bulk action form."""
+def test_bulk_action_labels(client):
+    """The preview labels match the decision."""
     _login(client)
-    body = client.get("/novos").text
-    assert "Ações em lote" in body
-    assert 'name="decision"' in body
+    assert _preview(client, "yes")["decision_label"] == "Aprovar"
+    assert _preview(client, "maybe")["decision_label"] == "Marcar como talvez"
 
 
-def test_bulk_notice_is_rendered(client):
-    """After applying, the list shows how many listings were processed."""
+def test_bulk_undo_reverts_the_batch(client):
+    """Bulk undo reverts the batch when no later event exists."""
     _login(client)
-    body = client.get("/novos?bulk=no&count=1").text
-    assert "Ação em lote (Remover)" in body
+    preview = _preview(client, "no")
+    applied = client.post(
+        "/api/bulk/apply", json={"decision": "no", "q": "", "token": preview["token"]}
+    ).json()
+
+    response = client.post(f"/api/bulk/{applied['batch_id']}/undo", json={})
+
+    assert response.status_code == 200
+    assert response.json()["reverted"] == 2
+    assert sorted(_card_ids(client)) == [1, 2]
 
 
 def test_triage_yes_moves_listing_to_interessados(client):
     """Triage yes moves listing to interessados."""
     _login(client)
-    listing_id = 1
 
-    response = client.post(
-        f"/triagem/{listing_id}", data={"decision": "yes", "mode": "novos"}
-    )
+    response = _triage(client, 1, "yes")
     assert response.status_code == 200
-    assert "Desfazer" in response.text
+    assert response.json()["label"] == "Interessa"
 
-    novos = client.get("/novos").text
-    assert 'id="card-1"' not in novos
-
-    interessados = client.get("/interessados").text
-    assert 'id="card-1"' in interessados
+    assert 1 not in _card_ids(client, "novos")
+    assert 1 in _card_ids(client, "yes")
 
 
 def test_triage_maybe_goes_to_talvez(client):
     """Triage maybe goes to talvez."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "maybe", "mode": "novos"})
-    assert 'id="card-1"' in client.get("/talvez").text
-    assert 'id="card-1"' not in client.get("/interessados").text
+    _triage(client, 1, "maybe")
+    assert 1 in _card_ids(client, "maybe")
+    assert 1 not in _card_ids(client, "yes")
 
 
 def test_undo_restores_listing_to_novos(client):
     """Undo restores listing to novos."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
-    assert 'id="card-1"' not in client.get("/novos").text
+    _triage(client, 1, "yes")
+    assert 1 not in _card_ids(client, "novos")
 
-    response = client.post("/triagem/1/undo", data={"mode": "novos"})
+    response = client.post("/api/listings/1/undo", json={})
     assert response.status_code == 200
-    assert 'id="card-1"' in client.get("/novos").text
+    card = response.json()["card"]
+    assert card["id"] == 1
+    assert card["seen"] is False
+    assert card["interested"] is None
+    assert card["is_active"] is True
+    assert 1 in _card_ids(client, "novos")
 
 
-def test_undo_oob_swap_keeps_the_card_wrapper(client):
-    """htmx inserts the children of an OOB element, so the article needs a wrapper."""
+def test_undo_returns_the_restored_interested_flag(client):
+    """Undo restores the previous decision, not an empty state."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
+    _triage(client, 1, "yes")
+    _triage(client, 1, "no")
 
-    response = client.post("/triagem/1/undo", data={"mode": "novos"})
+    restored = client.post("/api/listings/1/undo", json={})
 
-    assert response.status_code == 200
-    swap = LexborHTMLParser(response.text).css_first('[hx-swap-oob="afterbegin:#cards"]')
-    assert swap is not None
-    assert swap.tag != "article"
-    assert swap.css_first("article#card-1") is not None
-
-
-def test_undo_in_detail_mode_skips_the_list_swap(client):
-    """The detail page has no #cards target, so the undo response must not swap a card."""
-    _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "detail"})
-
-    response = client.post("/triagem/1/undo", data={"mode": "detail"})
-
-    assert response.status_code == 200
-    assert "afterbegin:#cards" not in response.text
+    assert restored.status_code == 200
+    payload = restored.json()
+    assert payload["interested"] == "yes"
+    assert payload["card"]["interested"] == "yes"
+    assert payload["card"]["seen"] is True
 
 
-def test_login_page_hides_the_logout_form(client):
-    """Unauthenticated visitors see no logout action in the header."""
-    body = client.get("/login").text
-    assert 'action="/logout"' not in body
+def test_login_does_not_leak_session_data(client):
+    """An unauthenticated bootstrap payload exposes no protected data."""
+    payload = client.get("/api/session").json()
+    assert payload["authenticated"] is False
+    assert payload["login_required"] is True
+    assert "csrf" in payload
 
 
 def test_triage_rejects_unknown_decision(client):
     """Triage rejects unknown decision."""
     _login(client)
-    assert client.post("/triagem/1", data={"decision": "banana"}).status_code == 400
+    assert _triage(client, 1, "banana").status_code == 400
 
 
 def test_triage_unknown_listing(client):
     """Triage unknown listing."""
     _login(client)
-    assert client.post("/triagem/999", data={"decision": "yes"}).status_code == 404
+    assert _triage(client, 999, "yes").status_code == 404
 
 
 def test_detail_renders_instantly_without_touching_the_portal(client, monkeypatch):
-    """Detail renders instantly without touching the portal."""
-    _login(client)
+    """Detail returns local data instantly without touching the portal."""
 
     def boom(*_args, **_kwargs):
-        raise AssertionError("the main page must not wait for the external fetch")
+        raise AssertionError("the main detail endpoint must not wait for the external fetch")
 
-    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", boom)
-    response = client.get("/imovel/1")
+    _login(client)
+    monkeypatch.setattr("imovel.api.detail.fetch_detail", boom)
+    response = client.get("/api/listings/1")
 
     assert response.status_code == 200
-    assert 'id="detail-extra"' in response.text
-    assert "450.000" in response.text
-    # The outbound link must not wait for the extra (HTMX) request.
-    assert "Ver no site" in response.text
-    assert 'id="detail-link"' in response.text
-    assert 'href="https://example.com/imovel/1"' in response.text
+    payload = response.json()
+    assert payload["enriched"] is False
+    assert payload["listing"]["url"] == "https://example.com/imovel/1"
+    assert payload["listing"]["price"] == "450000.00"
+    assert payload["detail"] is None
+    assert payload["description"] == ""
+    assert payload["listing"]["photos"]
 
 
 def test_detail_extra_enriches_the_page(client):
-    """Detail extra enriches the page."""
+    """Detail extra enriches the payload with remote data and the group."""
     _login(client)
-    body = client.get("/imovel/1/extra").text
-    assert "Descrição completa do imóvel." in body
-    assert "Também anunciado em" in body
-    assert "250 m²" in body
-    assert "450" in body  # condo fee from the on-demand detail
-    assert 'id="detail-link"' in body
+    payload = client.get("/api/listings/1/extra").json()
+    assert payload["enriched"] is True
+    assert payload["description"] == "Descrição completa do imóvel."
+    assert float(payload["detail"]["condo_fee"]) == 450
+    assert float(payload["detail"]["area_land"]) == 250
+    assert payload["photos"] == [
+        "https://cdn.chavesnamao.com.br/a.jpg",
+        "https://cdn.chavesnamao.com.br/b.jpg",
+    ]
+    assert [other["id"] for other in payload["group"]] == [2]
 
 
 def test_image_proxy_falls_back_to_placeholder(client):
@@ -554,24 +564,20 @@ def test_image_proxy_requires_authentication(client):
 def test_deck_renders_one_card_per_group(client):
     """Deck renders one card per group."""
     _login(client)
-    body = client.get("/deck").text
-    assert 'id="deck"' in body
-    assert body.count('class="deck-card') == 1  # the two listings share a group
-    assert 'id="deck-progress">1</span>' in body  # the SQL count sees one group
-    assert "deck-enhance.js" in body
-    assert 'name="decision"' in body
-    assert 'name="next"' in body
+    payload = client.get("/api/deck").json()
+    assert len(payload["cards"]) == 1  # the two listings share a group
+    assert payload["total"] == 1  # the SQL count sees one group
+    assert payload["mode"] == "deck"
 
 
 def test_novos_counter_matches_the_rendered_cards(client):
-    """The list header counts every rendered row; the deck still counts unique groups."""
+    """The list counts every row; the deck still counts unique groups."""
     _login(client)
+    listing = _cards(client)
+    deck = client.get("/api/deck").json()
 
-    list_body = client.get("/novos").text
-    deck_body = client.get("/deck").text
-
-    assert 'id="listing-count">2</span>' in list_body  # two listings, even in one group
-    assert 'id="deck-progress">1</span>' in deck_body
+    assert listing["total"] == 2  # two listings, even in one group
+    assert deck["total"] == 1
 
 
 def test_deck_total_counts_ungrouped_listings_separately(client, settings):
@@ -587,25 +593,29 @@ def test_deck_total_counts_ungrouped_listings_separately(client, settings):
                 is_active=True,
             )
         )
-    body = client.get("/deck").text
-    assert 'id="deck-progress">2</span>' in body  # one group plus one ungrouped listing
+    payload = client.get("/api/deck").json()
+    assert payload["total"] == 2  # one group plus one ungrouped listing
 
 
-def test_htmx_cards_partial_skips_count_and_filter_options(client, monkeypatch):
-    """Infinite scroll renders only cards: it must not run COUNT or the filter GROUP BYs."""
+def test_partial_cards_skip_count_and_filter_options(client, monkeypatch):
+    """Infinite scroll requests only cards: no COUNT, filter options or saved filters."""
     _login(client)
 
     import imovel.web.queries as queries
 
     def boom(*_args, **_kwargs):
-        raise AssertionError("the cards partial must not run this query")
+        raise AssertionError("the partial page must not run this query")
 
-    monkeypatch.setattr("imovel.web.listings_routes.filter_options", boom)
-    monkeypatch.setattr(queries, "_count_groups", boom)
+    monkeypatch.setattr("imovel.web.queries.filter_options", boom)
+    monkeypatch.setattr(queries, "_count_rows", boom)
 
-    response = client.get("/novos", headers={"HX-Request": "true"})
+    response = client.get("/api/listings", params={"mode": "novos", "partial": "1"})
     assert response.status_code == 200
-    assert 'id="card-1"' in response.text
+    payload = response.json()
+    assert [card["id"] for card in payload["cards"]]
+    assert payload["total"] == 0
+    assert payload["options"] == {"neighborhoods": [], "sources": []}
+    assert payload["saved_filters"] == []
 
 
 def test_maintenance_flag_file_blocks_pages(client):
@@ -615,78 +625,50 @@ def test_maintenance_flag_file_blocks_pages(client):
     flag.write_text("restore", encoding="utf-8")
     try:
         assert client.get("/novos").status_code == 503
+        assert client.get("/api/listings").status_code == 503
         assert client.get("/healthz").status_code == 200
     finally:
         flag.unlink(missing_ok=True)
     assert client.get("/novos").status_code == 200
+    assert client.get("/api/listings").status_code == 200
 
 
 def test_deck_uses_the_large_photo(client):
     """Deck uses the large photo."""
     _login(client)
-    body = client.get("/deck").text
-    assert "2-large.jpg" in body
-    assert "w=1200" in body
+    payload = client.get("/api/deck").json()
+    photo = payload["cards"][0]["photo_large_url"]
+    assert photo is not None
+    assert "2-large.jpg" in photo
+    assert "w=1200" in photo
 
 
-def test_deck_form_post_redirects_with_flash(client):
-    """Deck form post redirects with flash."""
+def test_triage_returns_labels_without_redirects(client):
+    """The API never redirects to a client-supplied next target."""
     _login(client)
     response = client.post(
-        "/triagem/1",
-        data={"decision": "yes", "next": "/deck"},
+        "/api/listings/1/triage",
+        json={"decision": "yes", "next": "https://evil.example.com/"},
         follow_redirects=False,
     )
-
-    assert response.status_code == 303
-    assert response.headers["location"].startswith("/deck?")
-    assert "flash=yes" in response.headers["location"]
-
-    page = client.get(response.headers["location"]).text
-    assert "Interessa salvo" in page
+    assert response.status_code == 200
+    assert "location" not in response.headers
 
 
-def test_deck_rejects_absolute_redirect(client):
-    """Deck rejects absolute redirect."""
+def test_deck_keeps_the_card_after_a_failed_triage(client):
+    """A failed triage (unknown listing) leaves the deck untouched."""
     _login(client)
-    response = client.post(
-        "/triagem/1",
-        data={"decision": "yes", "next": "https://evil.example.com/"},
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 200  # no redirect for untrusted targets
+    response = _triage(client, 999, "yes")
+    assert response.status_code == 404
+    assert [card["id"] for card in client.get("/api/deck").json()["cards"]] == [2]
 
 
-def test_deck_failure_renders_the_same_card_again(client):
-    """Deck failure renders the same card again."""
+def test_deck_api_requires_auth_before_exposing_urls(client):
+    """The raw external listing URL is only exposed to authenticated callers."""
+    assert "example.com" not in client.get("/api/deck").text
     _login(client)
-    response = client.post(
-        "/triagem/999",
-        data={"decision": "yes", "next": "/deck"},
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 303
-    location = response.headers["location"]
-    assert "flash=error" in location
-    assert "card=999" in location
-
-
-def test_deck_failed_card_is_rendered_with_the_flag(client):
-    """Deck failed card is rendered with the flag."""
-    _login(client)
-    page = client.get("/deck?flash=error&card=1").text
-
-    assert "Não deu para salvar" in page
-    assert "card-failed" in page
-
-
-def test_card_does_not_send_the_user_straight_to_the_portal(client):
-    """Card does not send the user straight to the portal."""
-    _login(client)
-    body = client.get("/novos").text
-    assert "example.com/imovel/1" not in body
+    payload = client.get("/api/deck").json()
+    assert payload["cards"][0]["url"].startswith("https://")
 
 
 def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
@@ -697,11 +679,11 @@ def test_gone_listing_is_deactivated_and_flagged(client, monkeypatch):
     def gone(url: str, _settings, **_kwargs):
         raise DetailFetchError(f"HTTP 410 for {url}", status=410)
 
-    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", gone)
+    monkeypatch.setattr("imovel.api.detail.fetch_detail", gone)
 
-    body = client.get("/imovel/2/extra").text
-    assert "saiu do ar" in body
-    assert "Ver no site" not in body
+    payload = client.get("/api/listings/2/extra").json()
+    assert payload["gone"] is True
+    assert payload["listing"]["is_active"] is False
 
     with session_scope(client.app.state.settings) as session:
         listing = session.scalar(select(Listing).where(Listing.external_id == "2"))
@@ -719,12 +701,11 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch, suff
     def boom(*_args, **_kwargs):
         pytest.fail("should not fetch again inside the retry window")
 
-    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", boom)
-    response = client.get(f"/imovel/2{suffix}")
+    monkeypatch.setattr("imovel.api.detail.fetch_detail", boom)
+    response = client.get(f"/api/listings/2{suffix}")
 
     assert response.status_code == 200
-    assert "saiu do ar" in response.text
-    assert "Ver no site" not in response.text
+    assert response.json()["gone"] is True
     with session_scope(client.app.state.settings) as session:
         assert session.get(Listing, 2).is_active is False
 
@@ -732,8 +713,6 @@ def test_cached_gone_error_deactivates_without_refetch(client, monkeypatch, suff
 def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkeypatch):
     """A 410 must not block the render; it disappears from the next deck load."""
     _login(client)
-
-
     events: list[str] = client.body_events
     events.clear()
 
@@ -741,15 +720,15 @@ def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkey
         events.append(f"probe:{url}")
         return 410 if url.endswith("/imovel/2") else 200
 
-    monkeypatch.setattr("imovel.web.listings_routes.probe_status", fake_probe)
+    monkeypatch.setattr("imovel.api.listings.probe_status", fake_probe)
 
-    first = client.get("/deck").text
-    assert 'data-id="2"' in first  # the response never waits on the portal
+    first = client.get("/api/deck").json()
+    assert 2 in [card["id"] for card in first["cards"]]
     # Message ordering: the probe starts only after the final body message was delivered.
     assert events == ["body-end", "probe:https://example.com/imovel/2"]
 
-    second = client.get("/deck").text
-    assert 'data-id="2"' not in second
+    second = client.get("/api/deck").json()
+    assert 2 not in [card["id"] for card in second["cards"]]
 
 
 def test_link_check_discards_a_result_when_the_listing_identity_changed(client, monkeypatch, settings):
@@ -761,7 +740,8 @@ def test_link_check_discards_a_result_when_the_listing_identity_changed(client, 
             session.get(Listing, 2).url = "https://example.com/imovel/replacement"
         return 410
 
-    monkeypatch.setattr("imovel.web.listings_routes.probe_status", fake_probe)
+    monkeypatch.setattr("imovel.api.listings.probe_status", fake_probe)
+    _login(client)
     web._revalidate_off_request(settings, 2, client.app.state.backup)
 
     with session_scope(settings) as session:
@@ -785,7 +765,7 @@ def test_link_check_discards_a_result_after_a_restore_boundary(client, monkeypat
         restored = True
         return 410
 
-    monkeypatch.setattr("imovel.web.listings_routes.probe_status", fake_probe)
+    monkeypatch.setattr("imovel.api.listings.probe_status", fake_probe)
     web._revalidate_off_request(settings, 2, backup)
 
     assert restored
@@ -809,51 +789,33 @@ def test_link_revalidation_locks_only_the_listing_table():
 def test_deck_still_renders_when_the_check_fails(client, monkeypatch):
     """Transport errors must never hide a property."""
     _login(client)
+    monkeypatch.setattr("imovel.api.listings.probe_status", lambda *a, **k: None)
 
-
-    monkeypatch.setattr("imovel.web.listings_routes.probe_status", lambda *a, **k: None)
-
-    body = client.get("/deck").text
-    assert 'class="deck-card' in body
+    response = client.get("/api/deck")
+    assert response.status_code == 200
+    assert response.json()["cards"]
 
 
 def test_undo_appends_an_event_instead_of_deleting(client):
     """Undo keeps the audit trail by appending an event."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
-    client.post("/triagem/1/undo", data={"mode": "novos"})
+    _triage(client, 1, "no")
+    client.post("/api/listings/1/undo", json={})
 
     with session_scope(client.app.state.settings) as session:
         events = list(
-            session.scalars(
-                select(TriageEvent)
-                .where(TriageEvent.listing_id == 1)
-                .order_by(TriageEvent.id)
-            )
+            session.scalars(select(TriageEvent).where(TriageEvent.listing_id == 1).order_by(TriageEvent.id))
         )
     assert [event.decision for event in events] == ["no", "undo_stack"]
 
 
-def test_undo_with_next_returns_to_the_deck(client):
-    """Undo with next returns to the deck."""
+def test_undo_returns_listing_to_the_deck(client):
+    """Undo brings the listing back to the unseen deck."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "next": "/deck"})
+    _triage(client, 1, "yes")
+    client.post("/api/listings/1/undo", json={})
 
-    response = client.post("/triagem/1/undo", data={"next": "/deck"}, follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/deck"
-    # the listing is unseen again, so it is back in the list
-    assert 'id="card-1"' in client.get("/novos").text
-
-
-def test_deck_flash_offers_undo(client):
-    """Deck flash offers undo."""
-    _login(client)
-    page = client.get("/deck?flash=maybe&decided=1").text
-
-    assert "Talvez salvo" in page
-    assert "/triagem/1/undo" in page
+    assert _cards(client)["total"] == 2
 
 
 def _csv_header(text: str) -> list[str]:
@@ -890,7 +852,7 @@ def test_export_csv_has_rows_and_a_real_url(client):
 def test_export_csv_respects_filters_and_scope(client):
     """Export csv respects filters and scope."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "next": "/deck"})
+    _triage(client, 1, "yes")
 
     novos = client.get("/export.csv?scope=novos").text
     assert "example.com/imovel/1" not in novos
@@ -918,7 +880,8 @@ def test_export_json_has_number_types_and_all_keys(client):
 
 def test_export_requires_login(client):
     """Export requires login."""
-    assert client.get("/export.csv", follow_redirects=False).status_code == 303
+    assert client.get("/export.csv").status_code == 401
+    assert client.get("/export.json").status_code == 401
 
 
 def test_admin_export_includes_triage(client):
@@ -938,26 +901,16 @@ def test_admin_export_includes_triage(client):
 # --------------------------------------------------------------------------- backup
 
 
-def _csrf(client: TestClient) -> str:
-    response = client.get("/backup")
-    assert response.status_code == 200
-    match = re.search(r'name="csrf" value="([^"]+)"', response.text)
-    assert match is not None
-    return match.group(1)
-
-
 def test_backup_page_requires_login(client):
-    """Backup page requires login."""
-    response = client.get("/backup", follow_redirects=False)
-    assert response.status_code == 303
-    assert response.headers["location"] == "/login"
+    """Backup API requires login; the SPA shell is public."""
+    response = client.get("/api/backup")
+    assert response.status_code == 401
 
 
 def test_backup_download_returns_a_sqlite_dump(client):
     """Backup download returns a sqlite dump."""
     _login(client)
-    token = _csrf(client)
-    response = client.post("/backup/download", data={"csrf": token})
+    response = client.post("/api/backup/download")
     assert response.status_code == 200
     assert response.content.startswith(b"SQLite format 3\x00")
     assert "attachment" in response.headers["content-disposition"]
@@ -967,14 +920,16 @@ def test_backup_download_returns_a_sqlite_dump(client):
 def test_backup_download_rejects_a_missing_csrf(client):
     """Backup download rejects a missing csrf."""
     _login(client)
-    response = client.post("/backup/download", data={})
-    assert response.status_code == 422
+    token = client.headers.pop("X-CSRF-Token")
+    response = client.post("/api/backup/download")
+    assert response.status_code == 400
+    client.headers["X-CSRF-Token"] = token
 
 
 def test_restore_roundtrip_restores_the_previous_state(client, settings):
     """Restore roundtrip restores the previous state."""
     _login(client)
-    dump = client.post("/backup/download", data={"csrf": _csrf(client)}).content
+    dump = client.post("/api/backup/download").content
 
     with session_scope(settings) as session:
         session.add(
@@ -989,21 +944,20 @@ def test_restore_roundtrip_restores_the_previous_state(client, settings):
     with session_scope(settings) as session:
         assert session.scalar(select(Listing).where(Listing.external_id == "after-dump")) is not None
 
-    token = _csrf(client)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},  # nosec B105
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
         files={"file": ("backup.dump", dump, "application/octet-stream")},
-        follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
 
     with session_scope(settings) as session:
         assert session.scalar(select(Listing).where(Listing.external_id == "after-dump")) is None
     safety = client.app.state.backup.safety_dumps()
     assert len(safety) == 1
     assert safety[0]["name"].startswith("pre-restore-")
-    download = client.get(f"/backup/safety/{safety[0]['name']}")
+    download = client.get(f"/api/backup/safety/{safety[0]['name']}")
     assert download.status_code == 200
     assert download.content.startswith(b"SQLite format 3\x00")
 
@@ -1011,27 +965,25 @@ def test_restore_roundtrip_restores_the_previous_state(client, settings):
 def test_restore_rejects_a_wrong_password(client):
     """Restore rejects a wrong password."""
     _login(client)
-    token = _csrf(client)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": "nope", "confirmation": "RESTAURAR"},  # nosec B105
+        "/api/backup/restore",
+        data={"password": "nope", "confirmation": "RESTAURAR"},
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
-    assert "Senha do admin" in response.text
+    assert "Senha do admin" in response.json()["detail"]
 
 
 def test_restore_rejects_an_invalid_archive(client):
     """Restore rejects an invalid archive."""
     _login(client)
-    token = _csrf(client)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},  # nosec B105
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
-    assert "inválido" in response.text
+    assert "inválido" in response.json()["detail"]
 
 
 def test_restore_reports_missing_columns_in_an_unversioned_archive(client, tmp_path):
@@ -1042,26 +994,26 @@ def test_restore_reports_missing_columns_in_an_unversioned_archive(client, tmp_p
 
     _login(client)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": _csrf(client), "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},  # nosec B105
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
         files={"file": (archive.name, archive.read_bytes(), "application/octet-stream")},
     )
     assert response.status_code == 400
-    assert "backup com schema antigo" in response.text
-    assert "faltam colunas: listing.external_id" in response.text
+    detail = response.json()["detail"]
+    assert "backup com schema antigo" in detail
+    assert "faltam colunas: listing.external_id" in detail
 
 
 def test_restore_requires_the_confirmation_word(client):
     """Restore requires the confirmation word."""
     _login(client)
-    token = _csrf(client)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "sim"},  # nosec B105
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "sim"},
         files={"file": ("backup.dump", b"whatever", "application/octet-stream")},
     )
     assert response.status_code == 400
-    assert "RESTAURAR" in response.text
+    assert "RESTAURAR" in response.json()["detail"]
 
 
 def test_maintenance_blocks_the_triage_pages(client):
@@ -1070,6 +1022,7 @@ def test_maintenance_blocks_the_triage_pages(client):
     client.app.state.backup.maintenance.set()
     try:
         assert client.get("/novos").status_code == 503
+        assert client.get("/api/listings").status_code == 503
         assert client.get("/backup").status_code == 200
     finally:
         client.app.state.backup.maintenance.clear()
@@ -1077,12 +1030,13 @@ def test_maintenance_blocks_the_triage_pages(client):
 
 def test_backup_can_be_disabled(settings, monkeypatch):
     """Backup can be disabled."""
-    monkeypatch.setattr("imovel.web.detail_routes.fetch_detail", lambda *args, **kwargs: None)
+    monkeypatch.setattr("imovel.api.detail.fetch_detail", lambda *args, **kwargs: None)
     disabled = settings.model_copy(update={"backup_enabled": False})
     app = create_app(disabled, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as client:
         _login(client)
-        assert client.get("/backup").status_code == 404
+        assert client.get("/api/backup").status_code == 404
+        assert client.get("/api/session").json()["backup_enabled"] is False
 
 
 def test_allowed_hosts_rejects_unknown_domains(settings):
@@ -1096,34 +1050,21 @@ def test_allowed_hosts_rejects_unknown_domains(settings):
 
 def test_triage_requires_a_csrf_token(client):
     """A logged-in write without the session token is rejected."""
-    client.post(
-        "/login", data={"username": "admin", "password": ADMIN_PASSWORD}, follow_redirects=False  # nosec B105
-    )
-    response = client.post("/triagem/1", data={"decision": "yes"})
+    client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    response = _triage(client, 1, "yes")
     assert response.status_code == 400
-
-
-def test_triage_accepts_the_form_field_token(client):
-    """Plain HTML forms (deck/bulk) send the token as a hidden field."""
-    _login(client)
-    token = client.headers.pop("X-CSRF-Token")
-    response = client.post("/triagem/1", data={"decision": "yes", "csrf": token})
-    assert response.status_code == 200
 
 
 def test_triage_rejects_a_wrong_csrf_token(client):
     """Triage rejects a wrong csrf token."""
     _login(client)
     client.headers["X-CSRF-Token"] = "wrong"
-    assert client.post("/triagem/1", data={"decision": "yes"}).status_code == 400
+    assert _triage(client, 1, "yes").status_code == 400
 
 
 def test_login_rejects_non_ascii_credentials_without_crashing(client):
     """Login rejects non ascii credentials without crashing."""
-    response = client.post(
-        "/login",
-        data={"username": "usuário", "password": "x"},  # nosec B105 - test only
-    )
+    response = client.post("/api/login", json={"username": "usuário", "password": "x"})
     assert response.status_code == 401
 
 
@@ -1133,13 +1074,13 @@ def test_admin_login_uses_the_shared_limiter(client):
     for _ in range(5):
         response = client.post(
             "/admin/login",
-            data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+            data={"username": "admin", "password": "wrong"},
         )
         assert response.status_code == 400
     assert (
         client.post(
             "/admin/login",
-            data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+            data={"username": "admin", "password": "wrong"},
         ).status_code
         == 429
     )
@@ -1151,6 +1092,7 @@ def test_baseline_security_headers_are_sent(client):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_security_headers_skip_the_admin_csp_but_keep_the_rest(client):
@@ -1161,18 +1103,19 @@ def test_security_headers_skip_the_admin_csp_but_keep_the_rest(client):
     assert response.headers["x-frame-options"] == "DENY"
 
 
-def test_detail_uses_a_safe_back_link(client):
-    """Detail uses a safe back link."""
+def test_detail_payload_uses_safe_urls(client):
+    """Detail payload never exposes javascript: links as external URLs."""
     _login(client)
-    body = client.get("/imovel/1").text
-    assert "javascript:" not in body
-    assert "data-back-link" in body
+    payload = client.get("/api/listings/1").json()
+    assert "javascript:" not in payload["listing"]["url"]
 
 
 def test_invalid_page_number_is_tolerated(client):
     """Invalid page number is tolerated."""
     _login(client)
-    assert client.get("/novos?page=abc").status_code == 200
+    response = client.get("/api/listings", params={"mode": "novos", "page": "abc"})
+    assert response.status_code == 200
+    assert response.json()["page"] == 1
 
 
 def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
@@ -1190,21 +1133,20 @@ def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
 def test_restore_rejects_a_non_ascii_password_without_crashing(client):
     """Restore rejects a non ascii password without crashing."""
     _login(client)
-    token = _csrf(client)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": "senhã", "confirmation": "RESTAURAR"},  # nosec B105
+        "/api/backup/restore",
+        data={"password": "senhã", "confirmation": "RESTAURAR"},
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
-    assert "Senha do admin" in response.text
+    assert "Senha do admin" in response.json()["detail"]
 
 
 def test_cross_site_origin_is_rejected(client):
     """Cross site origin is rejected."""
     response = client.post(
-        "/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
         headers={"origin": "https://evil.example"},
     )
     assert response.status_code == 403
@@ -1214,7 +1156,7 @@ def test_cross_site_fetch_metadata_is_rejected(client):
     """Cross site fetch metadata is rejected."""
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         headers={"sec-fetch-site": "cross-site"},
     )
     assert response.status_code == 403
@@ -1223,12 +1165,11 @@ def test_cross_site_fetch_metadata_is_rejected(client):
 def test_same_origin_post_is_allowed(client):
     """Same origin post is allowed."""
     response = client.post(
-        "/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
         headers={"origin": "http://testserver"},
-        follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.status_code == 200
 
 
 def test_safe_next_rejects_tricky_targets():
@@ -1268,9 +1209,7 @@ def test_openapi_is_disabled_for_a_public_host(settings):
     )
     app = create_app(public, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app) as local_client:
-        response = local_client.get(
-            "/openapi.json", headers={"host": "imoveis.example.com"}
-        )
+        response = local_client.get("/openapi.json", headers={"host": "imoveis.example.com"})
     assert response.status_code == 404
 
 
@@ -1280,17 +1219,16 @@ def test_https_sessions_use_the_host_cookie_prefix(settings):
     app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
         response = secure_client.post(
-            "/login",
-            data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
-            follow_redirects=False,
+            "/api/login",
+            json={"username": "admin", "password": ADMIN_PASSWORD},
         )
     cookies = response.headers.get_list("set-cookie")
     assert any(cookie.startswith("__Host-session=") for cookie in cookies)
     assert all("secure" in cookie.lower() for cookie in cookies)
 
 
-def test_unsafe_listing_urls_are_never_rendered_as_links(client, settings):
-    """A legacy/admin-entered javascript: URL must not become a clickable same-origin script."""
+def test_unsafe_listing_urls_are_never_exposed_as_links(client, settings):
+    """A legacy/admin-entered javascript: URL must not become a clickable target."""
     with session_scope(settings) as session:
         row = Listing(
             source_id="agency",
@@ -1306,25 +1244,13 @@ def test_unsafe_listing_urls_are_never_rendered_as_links(client, settings):
         listing_id = row.id
 
     _login(client)
-    detail = client.get(f"/imovel/{listing_id}").text
-    deck = client.get("/deck").text
+    detail = client.get(f"/api/listings/{listing_id}").json()
+    deck = client.get("/api/deck").json()
 
-    assert "javascript:" not in detail
-    assert 'id="detail-link"' not in detail
-    assert "Ver no site" not in detail
-    assert "javascript:" not in deck
-    assert 'data-external="#"' in deck
-
-
-def test_htmx_mode_is_html_escaped(client):
-    """Htmx mode is html escaped."""
-    _login(client)
-    response = client.post(
-        "/triagem/1",
-        data={"decision": "yes", "mode": '"><script>alert(1)</script>'},
-    )
-    assert response.status_code == 200
-    assert "<script>" not in response.text
+    assert detail["listing"]["url"] == ""
+    assert "javascript:" not in str(detail)
+    assert "javascript:" not in str(deck)
+    assert all(not str(card["url"]).startswith("javascript:") for card in deck["cards"])
 
 
 def test_a_cookie_signed_with_another_key_is_rejected(client):
@@ -1336,10 +1262,8 @@ def test_a_cookie_signed_with_another_key_is_rejected(client):
 
     data = b64encode(json.dumps({"authenticated": True}).encode())
     forged = TimestampSigner(OTHER_SECRET).sign(data).decode()
-    response = client.get(
-        "/novos", headers={"cookie": f"session={forged}"}, follow_redirects=False
-    )
-    assert response.status_code == 303
+    response = client.get("/api/listings", headers={"cookie": f"session={forged}"})
+    assert response.status_code == 401
 
 
 def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
@@ -1350,30 +1274,29 @@ def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
         _admin_csrf(secure_client)
         response = secure_client.post(
             "/admin/login",
-            data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+            data={"username": "admin", "password": ADMIN_PASSWORD},
             follow_redirects=False,
         )
         assert response.status_code == 302
         assert secure_client.get("/admin/").status_code == 200
-        assert secure_client.get("/novos").status_code == 200
+        assert secure_client.get("/api/session").json()["authenticated"] is True
 
 
 def test_null_origin_from_a_same_origin_form_is_allowed(client):
     """Chromium sends Origin: null with some referrer policies; Fetch Metadata disambiguates."""
     response = client.post(
-        "/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
         headers={"origin": "null", "sec-fetch-site": "same-origin"},
-        follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.status_code == 200
 
 
 def test_null_origin_without_fetch_metadata_is_rejected(client):
     """Null origin without fetch metadata is rejected."""
     response = client.post(
-        "/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
         headers={"origin": "null"},
     )
     assert response.status_code == 403
@@ -1381,21 +1304,19 @@ def test_null_origin_without_fetch_metadata_is_rejected(client):
 
 def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
     """Bulk apply refuses above the cap."""
-    monkeypatch.setattr("imovel.web.triage_routes.MAX_BULK", 1)
+    monkeypatch.setattr("imovel.api.triage.MAX_BULK", 1)
     _login(client)
-    response = client.post(
-        "/triagem/lote/aplicar", data={"decision": "no", "next": "/novos"}
-    )
+    response = client.post("/api/bulk/apply", json={"decision": "no", "q": "", "token": "x"})
     assert response.status_code == 400
-    assert "refine os filtros" in response.text
+    assert "refine os filtros" in response.json()["detail"]
 
 
 def test_oversized_form_is_rejected(client):
     """Oversized form is rejected."""
     response = client.post(
-        "/login",
+        "/api/login",
         content=b"x" * (128 * 1024 + 1),
-        headers={"content-type": "application/x-www-form-urlencoded"},
+        headers={"content-type": "application/json"},
     )
     assert response.status_code == 413
 
@@ -1404,7 +1325,7 @@ def test_admin_login_requires_a_csrf_token(client):
     """Admin login requires a csrf token."""
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},
     )
     assert response.status_code == 403
 
@@ -1415,7 +1336,7 @@ def test_admin_login_rejects_a_wrong_csrf_token(client):
     client.headers["X-CSRF-Token"] = "wrong"
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},
     )
     assert response.status_code == 403
 
@@ -1424,20 +1345,20 @@ def test_admin_page_injects_the_csrf_token(client):
     """Admin page injects the csrf token."""
     response = client.get("/admin/login")
     assert 'name="admin-csrf-token"' in response.text
-    assert "admin-csrf-token" in response.text
     assert any("admin_csrf=" in cookie for cookie in response.headers.get_list("set-cookie"))
 
 
 def test_oversized_chunked_form_is_rejected(client):
     """Oversized chunked form is rejected."""
+
     def chunks():
         for _ in range(130):
             yield b"x" * 1024
 
     response = client.post(
-        "/login",
+        "/api/login",
         content=chunks(),
-        headers={"content-type": "application/x-www-form-urlencoded"},
+        headers={"content-type": "application/json"},
     )
     assert response.status_code == 413
 
@@ -1456,37 +1377,31 @@ def test_logout_invalidates_a_copied_cookie(client):
     """Rotating the epoch on logout revokes signed cookies held by another client."""
     _login(client)
     old_epoch = client.app.state.session_epoch.current()
-    client.post("/logout", follow_redirects=False)
+    client.post("/api/logout", json={})
 
-    client.headers["cookie"] = (
-        "session="
-        + _forged_session(
-            {
-                "authenticated": True,
-                "epoch": old_epoch,
-                "last_seen": __import__("time").time(),
-            }
-        )
+    client.headers["cookie"] = "session=" + _forged_session(
+        {
+            "authenticated": True,
+            "epoch": old_epoch,
+            "last_seen": time.time(),
+        }
     )
-    response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 303
+    response = client.get("/api/listings")
+    assert response.status_code == 401
 
 
 def test_an_idle_session_is_rejected(client):
     """An idle session is rejected."""
     epoch = client.app.state.session_epoch.current()
-    client.headers["cookie"] = (
-        "session="
-        + _forged_session(
-            {
-                "authenticated": True,
-                "epoch": epoch,
-                "last_seen": __import__("time").time() - 13 * 3600,
-            }
-        )
+    client.headers["cookie"] = "session=" + _forged_session(
+        {
+            "authenticated": True,
+            "epoch": epoch,
+            "last_seen": time.time() - 13 * 3600,
+        }
     )
-    response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 303
+    response = client.get("/api/listings")
+    assert response.status_code == 401
 
 
 def test_admin_logout_requires_the_csrf_token(client):
@@ -1505,7 +1420,7 @@ def test_admin_rejects_a_copied_cookie_after_logout(client):
     _admin_csrf(client)
     login = client.post(
         "/admin/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         follow_redirects=False,
     )
     assert login.status_code == 302
@@ -1523,27 +1438,24 @@ def test_admin_rejects_a_copied_cookie_after_logout(client):
 def test_a_session_past_the_absolute_lifetime_is_rejected(client):
     """A session past the absolute lifetime is rejected."""
     epoch = client.app.state.session_epoch.current()
-    now = __import__("time").time()
-    client.headers["cookie"] = (
-        "session="
-        + _forged_session(
-            {
-                "authenticated": True,
-                "epoch": epoch,
-                "issued_at": now - 8 * 24 * 3600,
-                "last_seen": now,
-            }
-        )
+    now = time.time()
+    client.headers["cookie"] = "session=" + _forged_session(
+        {
+            "authenticated": True,
+            "epoch": epoch,
+            "issued_at": now - 8 * 24 * 3600,
+            "last_seen": now,
+        }
     )
-    response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 303
+    response = client.get("/api/listings")
+    assert response.status_code == 401
 
 
 def test_a_legacy_cookie_without_an_epoch_is_rejected(client):
     """A legacy cookie without an epoch is rejected."""
     client.headers["cookie"] = "session=" + _forged_session({"authenticated": True})
-    response = client.get("/novos", follow_redirects=False)
-    assert response.status_code == 303
+    response = client.get("/api/listings")
+    assert response.status_code == 401
 
 
 def test_admin_login_failure_injects_the_csrf_token(client):
@@ -1551,7 +1463,7 @@ def test_admin_login_failure_injects_the_csrf_token(client):
     _admin_csrf(client)
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": "wrong"},  # nosec B105 - test only
+        data={"username": "admin", "password": "wrong"},
     )
     assert response.status_code == 400
     assert 'name="admin-csrf-token"' in response.text
@@ -1562,7 +1474,7 @@ def test_admin_multipart_csrf_is_accepted_from_the_query_string(client):
     _admin_csrf(client)
     client.post(
         "/admin/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},  # nosec B105 - test only
+        data={"username": "admin", "password": ADMIN_PASSWORD},
         follow_redirects=False,
     )
     token = client.cookies.get("admin_csrf")
@@ -1587,7 +1499,7 @@ def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
     _login(client)
     copied = client.cookies.get("session")
     assert copied
-    client.post("/logout", follow_redirects=False)
+    client.post("/api/logout", json={})
 
     client.headers["cookie"] = f"session={copied}"
     response = client.get(
@@ -1600,14 +1512,13 @@ def test_image_proxy_revokes_a_copied_cookie_after_logout(client):
 
 def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
     """Bulk preview refuses above the cap."""
-    monkeypatch.setattr("imovel.web.triage_routes.MAX_BULK", 1)
+    monkeypatch.setattr("imovel.api.triage.MAX_BULK", 1)
     _login(client)
-    response = client.post(
-        "/triagem/lote/preview", data={"decision": "no", "next": "/novos"}
-    )
+    response = client.post("/api/bulk/preview", json={"decision": "no", "q": ""})
     assert response.status_code == 200
-    assert "refine os filtros" in response.text
-    assert 'action="/triagem/lote/aplicar"' not in response.text
+    payload = response.json()
+    assert payload["too_many"] is True
+    assert "refine os filtros" in payload["error"]
 
 
 @pytest.mark.parametrize(
@@ -1630,9 +1541,13 @@ def test_bulk_preview_refuses_above_the_cap(client, monkeypatch):
 def test_hostile_query_parameters_do_not_500(client, query):
     """Huge/non-finite filters are clamped instead of reaching the database driver."""
     _login(client)
-    for path in ("/novos", "/deck", "/export.csv", "/export.json"):
-        assert client.get(f"{path}?{query}").status_code == 200
-
+    for path in (
+        f"/api/listings?mode=novos&{query}",
+        f"/api/deck?{query}",
+        f"/export.csv?{query}",
+        f"/export.json?{query}",
+    ):
+        assert client.get(path).status_code == 200
 
 
 def test_long_external_ids_are_hashed_instead_of_raising():
@@ -1648,17 +1563,17 @@ def test_long_external_ids_are_hashed_instead_of_raising():
 
 
 def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):
-    """Bedroom minimum remains active in export and links."""
+    """Bedroom minimum remains active in the listing API and exports."""
     _login(client)
     with session_scope(settings) as session:
         session.get(Listing, 1).bedrooms = 100
 
     for threshold in (4, 21, 100, 101, 9223372036854775808):
-        response = client.get(f"/novos?quartos={threshold}")
-        assert response.status_code == 200
-        assert ('id="card-1"' in response.text) == (threshold <= 100)
+        payload = _cards(client, quartos=str(threshold))
+        ids = {card["id"] for card in payload["cards"]}
+        assert (1 in ids) == (threshold <= 100)
         expected = min(threshold, 101)
-        assert f"quartos={expected}" in response.text
+        assert payload["filters"]["bedrooms"] == expected
         export = client.get(f"/export.json?quartos={threshold}")
         assert export.status_code == 200
         assert ("Casa no Centro" in export.text) == (threshold <= 100)
@@ -1666,62 +1581,53 @@ def test_bedroom_minimum_remains_active_in_export_and_links(client, settings):
 
 
 def test_list_stops_requesting_more_pages_at_the_limit(client, monkeypatch):
-
     """List stops requesting more pages at the limit."""
     _login(client)
-    # Simulate the query reporting more matches on every page.
-    monkeypatch.setattr("imovel.web.listings_routes.MAX_PAGE", 2)
+    monkeypatch.setattr("imovel.api.listings.MAX_PAGE", 2)
+    requested_pages: list[int] = []
 
-    def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None):
+    def fake_fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, **kwargs):
         requested_pages.append(page)
-        return [], True, None
+        return [], True, 0
 
-    requested_pages = []
-    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
-    for page, expected in ((1, 2), (2, None), (3, None)):
-        response = client.get(f"/novos?page={page}", headers={"HX-Request": "true"})
+    monkeypatch.setattr("imovel.api.listings.fetch_cards", fake_fetch_cards)
+    for page, expected_has_next in ((1, True), (2, False), (3, False)):
+        response = client.get("/api/listings", params={"mode": "novos", "page": page})
         assert response.status_code == 200
-        sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
-        if expected is None:
-            assert sentinel is None
-        else:
-            assert sentinel is not None
-            assert sentinel.attributes["hx-get"] == f"/novos?sort=recent&page={expected}"
+        payload = response.json()
+        assert payload["has_next"] is expected_has_next
+        assert payload["next_cursor"] is None
     assert requested_pages == [1, 2, 2]
 
 
-def test_next_url_keeps_the_active_sort(client, monkeypatch):
+def test_next_cursor_keeps_the_active_sort(client, monkeypatch):
     """Changing sort and scrolling must not fall back to the default order."""
-
     _login(client)
+    seen_sorts: list[str] = []
 
-    def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None):
+    def fake_fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, **kwargs):
+        seen_sorts.append(sort)
         return [], True, 0
 
-    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
-    response = client.get("/novos?sort=price", headers={"HX-Request": "true"})
-    sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
+    monkeypatch.setattr("imovel.api.listings.fetch_cards", fake_fetch_cards)
+    response = client.get("/api/listings", params={"mode": "novos", "sort": "price"})
+    assert response.status_code == 200
+    assert response.json()["sort"] == "price"
+    assert seen_sorts == ["price"]
 
-    assert sentinel is not None
-    assert sentinel.attributes["hx-get"] == "/novos?sort=price&page=2"
 
-
-def test_filter_form_keeps_the_active_sort(client):
-    """Filter form keeps the active sort."""
+def test_filter_payload_keeps_the_active_sort(client):
+    """The listing API echoes the active sort so the React form can keep it."""
     _login(client)
-
-    body = client.get("/novos?sort=ppm2").text
-
-    assert '<input type="hidden" name="sort" value="ppm2">' in body
+    payload = _cards(client, sort="ppm2")
+    assert payload["sort"] == "ppm2"
 
 
 def test_descartados_honours_the_sort_parameter(client):
     """Descartados honours the sort parameter."""
     _login(client)
-
-    body = client.get("/descartados?sort=price").text
-
-    assert 'class="sort-link active">preço' in body
+    payload = _cards(client, "no", sort="price")
+    assert payload["sort"] == "price"
 
 
 def test_price_order_has_an_id_tie_breaker():
@@ -1738,18 +1644,17 @@ def test_price_order_has_an_id_tie_breaker():
 def test_restore_password_is_rate_limited(client):
     """Restore password is rate limited."""
     _login(client)
-    token = _csrf(client)
     for _ in range(5):
         response = client.post(
-            "/backup/restore",
-            data={"csrf": token, "password": "nope", "confirmation": "RESTAURAR"},  # nosec B105
+            "/api/backup/restore",
+            data={"password": "nope", "confirmation": "RESTAURAR"},
             files={"file": ("backup.dump", b"x", "application/octet-stream")},
         )
         assert response.status_code == 400
 
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
         files={"file": ("backup.dump", b"x", "application/octet-stream")},
     )
     assert response.status_code == 429
@@ -1760,54 +1665,35 @@ def test_restore_reports_backup_busy_as_conflict(client, monkeypatch):
     from imovel.backup import BackupBusy
 
     _login(client)
-    token = _csrf(client)
 
     def busy(_self, _path):
         raise BackupBusy("em andamento")
 
     monkeypatch.setattr("imovel.backup.BackupManager.restore", busy)
     response = client.post(
-        "/backup/restore",
-        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
         files={"file": ("backup.dump", b"SQLite format 3\x00", "application/octet-stream")},
     )
 
     assert response.status_code == 409
 
 
-def test_deck_ignores_a_non_numeric_decided_id(client):
-    """Deck ignores a non numeric decided id."""
-    _login(client)
-
-    body = client.get("/deck?flash=yes&decided=abc").text
-
-    assert "/triagem/abc/undo" not in body
-
-
 def test_undo_restores_the_previous_decision(client):
     """Undo restores the previous decision."""
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
-    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
+    _triage(client, 1, "yes")
+    _triage(client, 1, "no")
 
-    restored = client.post("/triagem/1/undo", data={"mode": "yes"})
-    assert 'hx-swap-oob="afterbegin:#cards"' in restored.text
-    assert 'id="card-1"' in restored.text
+    restored = client.post("/api/listings/1/undo", json={})
+    assert restored.status_code == 200
+    assert restored.json()["card"]["id"] == 1
+    assert restored.json()["interested"] == "yes"
 
     with session_scope(client.app.state.settings) as session:
         row = session.get(Triage, 1)
         assert row.seen is True
         assert row.interested == "yes"
-
-
-def test_undo_outside_novos_removes_the_card(client):
-    """Undo outside novos removes the card."""
-    _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
-
-    response = client.post("/triagem/1/undo", data={"mode": "yes"})
-
-    assert 'hx-swap-oob="afterbegin:#cards"' not in response.text
 
 
 def test_deck_skips_many_duplicates_of_one_group(client):
@@ -1854,10 +1740,11 @@ def test_inactive_favourite_stays_visible(client, settings):
         row.interested = "yes"
         session.add(row)
 
-    body = client.get("/interessados").text
+    payload = _cards(client, "yes")
+    cards = {card["id"]: card for card in payload["cards"]}
 
-    assert 'id="card-1"' in body
-    assert "fora do ar" in body
+    assert 1 in cards
+    assert cards[1]["is_active"] is False
 
 
 def test_detail_shows_the_local_description_immediately(client, settings):
@@ -1866,27 +1753,28 @@ def test_detail_shows_the_local_description_immediately(client, settings):
     with session_scope(settings) as session:
         session.get(Listing, 1).description = "Descrição local disponível"
 
-    body = client.get("/imovel/1").text
+    payload = client.get("/api/listings/1").json()
 
-    assert "Descrição local disponível" in body
-
-
-def test_login_page_hides_the_authenticated_chrome(client):
-    """Login page hides the authenticated chrome."""
-    body = client.get("/login").text
-
-    assert 'class="tabbar"' not in body
-    assert "sair" not in body
+    assert payload["description"] == "Descrição local disponível"
 
 
-def test_novos_marks_the_active_tab(client):
-    """Novos marks the active tab."""
+def test_session_payload_does_not_expose_authenticated_chrome(client):
+    """Unauthenticated sessions get login_required and no auth flag."""
+    payload = client.get("/api/session").json()
+    assert payload["authenticated"] is False
+    assert payload["login_required"] is True
+
+
+def test_spa_routes_and_assets_are_served(client):
+    """The SPA shell and its hashed assets are served without exposing data."""
     _login(client)
-
-    body = client.get("/novos").text
-
-    assert 'aria-current="page"' in body
-    assert 'href="/descartados"' in body
+    index = client.get("/novos")
+    assert index.status_code == 200
+    match = re.search(r'src="(/assets/[^"]+\.js)"', index.text)
+    assert match is not None
+    asset = client.get(match.group(1))
+    assert asset.status_code == 200
+    assert "javascript" in asset.headers["content-type"]
 
 
 def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
@@ -1894,79 +1782,62 @@ def test_maintenance_guard_allows_login_and_keeps_readyz_json(client):
     client.app.state.backup.maintenance.set()
 
     assert client.get("/login").status_code == 200
-    assert client.post("/login").status_code == 503
+    assert client.post("/api/login", json={}).status_code == 503
     ready = client.get("/readyz")
     assert ready.status_code == 503
     assert ready.json()["reason"].startswith("backup")
     assert client.get("/novos").status_code == 503
 
 
-def test_deck_buttons_have_the_btn_class(client):
-    """Deck buttons have the btn class."""
+def test_deck_payload_has_the_expected_actions(client):
+    """Deck cards expose the fields the action buttons and links need."""
     _login(client)
-
-    body = client.get("/deck").text
-
-    assert 'class="btn no"' in body
-    assert 'class="btn maybe"' in body
-    assert 'class="btn yes"' in body
+    card = client.get("/api/deck").json()["cards"][0]
+    for key in ("id", "price", "neighborhood", "photo_large_url", "interested"):
+        assert key in card
 
 
 def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
     """Deck css uses nth of type and allows vertical swipes."""
-    from pathlib import Path
-
-    css = (Path(__file__).resolve().parents[1] / "src/imovel/web/static/deck.css").read_text()
+    css = (Path(__file__).resolve().parents[1] / "frontend/src/styles/deck.css").read_text()
     assert ".deck-card:nth-of-type(2)" in css
     assert ".deck-card:nth-of-type(3)" in css
     assert "touch-action: none;" in css
+    assert "touch-action: pan-y;" in css
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
-    """Recent pagination uses a keyset cursor."""
+    """Recent pagination returns a keyset cursor."""
     from imovel.web.queries import card_payload
 
     _login(client)
     with session_scope(settings) as session:
         card = card_payload(session.get(Listing, 1), None, 1)
 
-    def fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, before_id=None):
+    def fake_fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, **kwargs):
         return [card], True, 1
 
-    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
-    response = client.get("/novos?sort=recent", headers={"HX-Request": "true"})
-    sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
-
-    assert sentinel is not None
-    assert sentinel.attributes["hx-get"] == f"/novos?sort=recent&cursor={card['first_seen_at'].isoformat()}:1"
+    monkeypatch.setattr("imovel.api.listings.fetch_cards", fake_fetch_cards)
+    response = client.get("/api/listings", params={"mode": "novos", "sort": "recent"})
+    assert response.status_code == 200
+    assert response.json()["next_cursor"] == f"{card['first_seen_at'].isoformat()}:1"
 
 
 def test_price_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
-    """Price pagination uses a keyset cursor."""
+    """Price pagination returns a keyset cursor."""
     from imovel.web.queries import card_payload
 
     _login(client)
     with session_scope(settings) as session:
         card = card_payload(session.get(Listing, 1), None, 1)
 
-    def fetch_cards(
-        _session,
-        _filters,
-        *,
-        mode,
-        page,
-        sort,
-        with_total,
-        **kwargs,
-    ):
+    def fake_fetch_cards(_session, _filters, *, mode, page, sort, with_total, settings=None, **kwargs):
         return [card], True, 1
 
-    monkeypatch.setattr("imovel.web.listings_routes.fetch_cards", fetch_cards)
-    response = client.get("/novos?sort=price", headers={"HX-Request": "true"})
-    sentinel = LexborHTMLParser(response.text).css_first('[hx-trigger="revealed"]')
-
-    assert sentinel is not None
-    assert f"cursor={card['price']}:1" in sentinel.attributes["hx-get"]
+    monkeypatch.setattr("imovel.api.listings.fetch_cards", fake_fetch_cards)
+    response = client.get("/api/listings", params={"mode": "novos", "sort": "price"})
+    assert response.status_code == 200
+    assert f"cursor={card['price']}:1" in f"cursor={response.json()['next_cursor']}"
 
 
 def test_price_keyset_does_not_repeat_equal_prices(client, settings):
@@ -2000,39 +1871,36 @@ def test_price_keyset_does_not_repeat_equal_prices(client, settings):
 def test_bulk_apply_rejects_a_changed_preview(client):
     """Bulk apply rejects a changed preview."""
     _login(client)
-    preview = client.post(
-        "/triagem/lote/preview", data={"decision": "no", "q": ""}
-    )
-    match = re.search(r'name="token" value="([^"]+)"', preview.text)
-    assert match is not None
+    preview = _preview(client, "no")
+    assert preview["token"]
 
     response = client.post(
-        "/triagem/lote/aplicar",
-        data={"decision": "no", "q": "", "token": secrets.token_hex(8)},
+        "/api/bulk/apply",
+        json={"decision": "no", "q": "", "token": secrets.token_hex(8)},
     )
 
     assert response.status_code == 409
     with session_scope(client.app.state.settings) as session:
-        assert session.scalar(
-            select(func.count()).select_from(TriageEvent).where(TriageEvent.decision == "no")
-        ) == 0
+        assert (
+            session.scalar(select(func.count()).select_from(TriageEvent).where(TriageEvent.decision == "no"))
+            == 0
+        )
 
 
 def test_safety_dump_can_be_restored_without_downloading(client):
     """Safety dump can be restored without downloading."""
     _login(client)
-    token = _csrf(client)
     manager = client.app.state.backup
     path = manager._safety_path()
     manager.dump(path)
 
     response = client.post(
-        f"/backup/safety/{path.name}/restore",
-        data={"csrf": token, "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
-        follow_redirects=False,
+        f"/api/backup/safety/{path.name}/restore",
+        json={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
     )
 
-    assert response.status_code == 303
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
 
 
 def test_criteria_admin_rejects_inverted_prices():
@@ -2056,16 +1924,18 @@ def test_criteria_admin_rejects_non_list_json():
         _validate_criteria({"property_types": "house"})
 
 
-def test_repeated_undo_updates_detail_buttons(client):
-    """Repeated undo updates detail buttons."""
+def test_repeated_undo_updates_detail_state(client):
+    """Repeated undo updates the detail state back to unclassified."""
     _login(client)
     for decision in ("yes", "no", "maybe"):
-        saved = client.post("/triagem/1", data={"mode": "detail", "decision": decision})
-        pressed = LexborHTMLParser(saved.text).css('#triage-buttons [aria-pressed="true"]')
-        assert [button.attributes["data-decision"] for button in pressed] == [decision]
-        undone = client.post("/triagem/1/undo", data={"mode": "detail"})
-        assert len(LexborHTMLParser(undone.text).css('#triage-buttons [aria-pressed="false"]')) == 3
-    assert 'id="card-1"' in client.get("/novos").text
+        saved = _triage(client, 1, decision)
+        assert saved.status_code == 200
+        assert saved.json()["interested"] == decision
+        undone = client.post("/api/listings/1/undo", json={})
+        assert undone.status_code == 200
+        assert undone.json()["interested"] is None
+        assert undone.json()["card"]["seen"] is False
+    assert 1 in _card_ids(client, "novos")
 
 
 def test_invalid_safety_dump_is_rejected_before_replacement(client):
@@ -2074,12 +1944,14 @@ def test_invalid_safety_dump_is_rejected_before_replacement(client):
     manager = client.app.state.backup
     path = manager._safety_path()
     path.write_bytes(b"invalid archive")
-    response = client.post(f"/backup/safety/{path.name}/restore", data={
-        "csrf": _csrf(client), "password": ADMIN_PASSWORD, "confirmation": "RESTAURAR",
-    })
-    assert "arquivo inválido" in response.text
+    response = client.post(
+        f"/api/backup/safety/{path.name}/restore",
+        json={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+    )
+    assert response.status_code == 400
+    assert "arquivo inválido" in response.json()["detail"]
     assert len(manager.safety_dumps()) == 1
-    assert 'id="card-1"' in client.get("/novos").text
+    assert 1 in _card_ids(client, "novos")
 
 
 @pytest.mark.parametrize("sort", ["recent", "ppm2"])
@@ -2098,8 +1970,16 @@ def test_cursor_tracks_sql_order_across_ties(client, settings, monkeypatch, sort
             row.area_usable = row.area_land = None
             row.area_total = 100
             row.price = 100040 + i
-        session.add(Listing(source_id="agency", external_id="third", url="https://example.com/3",
-                            first_seen_at=now, price=100040, area_total=100))
+        session.add(
+            Listing(
+                source_id="agency",
+                external_id="third",
+                url="https://example.com/3",
+                first_seen_at=now,
+                price=100040,
+                area_total=100,
+            )
+        )
         session.flush()
         cursor = None
         ids = []
@@ -2116,13 +1996,13 @@ def test_prune_then_undo_keeps_the_replay_baseline(client):
     from imovel.maintenance import prune
 
     _login(client)
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
-    client.post("/triagem/1", data={"decision": "yes", "mode": "novos"})
-    client.post("/triagem/1/undo", data={"mode": "novos"})
+    _triage(client, 1, "yes")
+    _triage(client, 1, "yes")
+    client.post("/api/listings/1/undo", json={})
     prune(client.app.state.settings, keep_events=2)
 
-    client.post("/triagem/1", data={"decision": "no", "mode": "novos"})
-    client.post("/triagem/1/undo", data={"mode": "novos"})
+    _triage(client, 1, "no")
+    client.post("/api/listings/1/undo", json={})
 
     with session_scope(client.app.state.settings) as session:
         row = session.get(Triage, 1)
@@ -2141,10 +2021,10 @@ def test_legacy_undo_reset_is_not_replayed_as_stack_pop(client, settings):
                 TriageEvent(listing_id=1, decision="undo"),
             ]
         )
-    client.post("/triagem/1", data={"decision": "maybe", "mode": "novos"})
-    client.post("/triagem/1/undo", data={"mode": "novos"})
+    _triage(client, 1, "maybe")
+    client.post("/api/listings/1/undo", json={})
 
-    with session_scope(settings) as session:
+    with session_scope(client.app.state.settings) as session:
         row = session.get(Triage, 1)
         assert row.seen is False
         assert row.interested is None

@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import re
 import secrets
 from datetime import timedelta
 from decimal import Decimal
-from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 from cryptography.fernet import Fernet
@@ -78,20 +76,23 @@ def _client(settings: Settings) -> TestClient:
     return TestClient(create_app(settings, bootstrap_admin=("admin", ADMIN_PASSWORD)))
 
 
-def _login(client: TestClient) -> None:
+def _login(client: TestClient) -> str:
     response = client.post(
-        "/login",
-        data={"username": "admin", "password": ADMIN_PASSWORD},
-        follow_redirects=False,
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
     )
-    assert response.status_code == 303
+    assert response.status_code == 200
+    csrf = response.json()["csrf"]
+    client.headers["X-CSRF-Token"] = csrf
+    return csrf
 
 
 def _csrf(client: TestClient) -> str:
-    text = client.get("/novos").text
-    match = re.search(r'<meta name="csrf-token" content="([^"]+)"', text)
-    assert match, "csrf meta missing"
-    return match.group(1)
+    response = client.get("/api/session")
+    assert response.status_code == 200
+    token = response.json()["csrf"]
+    client.headers["X-CSRF-Token"] = token
+    return token
 
 
 def test_new_drop_and_complete_filters(session, settings):
@@ -135,16 +136,15 @@ def test_complete_filter_requires_bedrooms(session):
     assert list(session.scalars(query)) == [complete]
 
 
-
 def test_status_page_requires_auth(settings):
     settings = _settings(settings)
     create_all(settings)
     with _client(settings) as client:
-        assert client.get("/status", follow_redirects=False).status_code == 303
+        assert client.get("/api/status").status_code == 401
         _login(client)
-        body = client.get("/status").text
-        assert "Fontes" in body
-        assert "Imagens" in body
+        body = client.get("/api/status").json()
+        assert "sources" in body
+        assert "image_stats" in body
 
 
 def test_insights_detect_new_drop_and_missing(session, settings):
@@ -238,16 +238,13 @@ def test_telegram_screen_never_renders_token(settings):
 
     with _client(settings) as client:
         _login(client)
-        body = client.get("/configuracoes/telegram").text
+        response = client.get("/api/settings/telegram")
+        body = response.text
         assert token not in body
-        assert "••••" in body or "…" in body
-        csrf = _csrf(client)
-        response = client.post(
-            "/configuracoes/telegram/desativar",
-            data={"csrf": csrf},
-            follow_redirects=False,
-        )
-        assert response.status_code == 303
+        assert "…" in body
+        disabled = client.post("/api/settings/telegram/disable", json={})
+        assert disabled.status_code == 200
+        assert disabled.json()["enabled"] is False
     with session_scope(settings) as db:
         assert telegram.get_row(db).telegram_enabled is False
 
@@ -262,26 +259,27 @@ def test_telegram_screen_saves_encrypts_and_tests(settings, monkeypatch):
     )
     with _client(settings) as client:
         _login(client)
-        csrf = _csrf(client)
-        saved = client.post(
-            "/configuracoes/telegram",
-            data={
-                "csrf": csrf,
-                "enabled": "true",
+        saved = client.put(
+            "/api/settings/telegram",
+            json={
+                "enabled": True,
                 "chat_id": "-100123",
                 "token": token,
-                "hour": "0",
+                "hour": 0,
             },
         )
-        assert "Configuração salva" in saved.text
-        assert 'value="0" selected' in saved.text
-        assert 'value="23"' in saved.text
-        tested = client.post("/configuracoes/telegram/testar", data={"csrf": csrf})
-        assert "Teste enviado" in tested.text
+        assert saved.status_code == 200
+        assert saved.json()["message"] == "Configuração salva."
+        assert saved.json()["hour"] == 0
+        tested = client.post("/api/settings/telegram/test", json={})
+        assert tested.status_code == 200
+        assert tested.json()["message"] == "Teste enviado."
         settings.digest_enabled = False
-        failed = client.post("/configuracoes/telegram/testar", data={"csrf": csrf})
-        assert "desativado no ambiente" in failed.text
-        assert "falhou" in failed.text
+        failed = client.post("/api/settings/telegram/test", json={})
+        assert failed.status_code == 400
+        assert "desativado no ambiente" in failed.json()["detail"]
+        refreshed = client.get("/api/settings/telegram").json()
+        assert "falhou" in refreshed["last_test"]
     assert len(sent) == 1
     with session_scope(settings) as db:
         row = telegram.get_row(db)
@@ -298,26 +296,24 @@ def test_saved_filter_crud_and_default(settings):
         _listing(db)
     with _client(settings) as client:
         _login(client)
-        csrf = _csrf(client)
         response = client.post(
-            "/buscas",
-            data={"csrf": csrf, "name": "Centro", "query": "bairro=Centro", "is_default": "true"},
-            follow_redirects=False,
+            "/api/saved-filters",
+            json={"name": "Centro", "query": "bairro=Centro", "is_default": True},
         )
-        assert response.status_code == 303
-        body = client.get("/novos").text
-        assert "Centro" in body
-        # The default redirects /novos to the saved query.
-        assert "bairro=Centro" in client.get("/novos", follow_redirects=False).headers["location"]
+        assert response.status_code == 200
+        assert response.json()["name"] == "Centro"
+        payload = client.get("/api/listings", params={"mode": "novos"}).json()
+        assert payload["applied_default"] is True
+        assert payload["query"] == "bairro=Centro"
+        assert payload["filters"]["neighborhoods"] == ["Centro"]
+        assert any(item["name"] == "Centro" and item["is_default"] for item in payload["saved_filters"])
         with session_scope(settings) as db:
             _listing(db, external_id="2", neighborhood="Outro", group_key="outro")
-        assert "?limpar=1" in body
-        cleared = client.get("/novos?limpar=1", follow_redirects=False)
-        assert cleared.status_code == 200
-        assert '>Outro ·' in cleared.text
+        cleared = client.get("/api/listings", params={"mode": "novos", "limpar": "1"}).json()
+        assert cleared["applied_default"] is False
+        assert {card["neighborhood"] for card in cleared["cards"]} == {"Centro", "Outro"}
     with _client(settings) as anonymous:
-        redirect = anonymous.get("/novos", follow_redirects=False)
-        assert redirect.headers["location"] == "/login"
+        assert anonymous.get("/api/listings").status_code == 401
 
 
 def test_note_route_persists_and_renders(settings):
@@ -329,16 +325,16 @@ def test_note_route_persists_and_renders(settings):
         listing_id = listing.id
     with _client(settings) as client:
         _login(client)
-        csrf = _csrf(client)
-        response = client.post(
-            f"/triagem/{listing.id}/nota",
-            data={"csrf": csrf, "notes": "pedir desconto", "next": f"/imovel/{listing_id}"},
-            follow_redirects=False,
+        response = client.put(
+            f"/api/listings/{listing.id}/notes",
+            json={"notes": "pedir desconto"},
         )
-        assert response.status_code == 303
-        assert "pedir desconto" in client.get(f"/imovel/{listing_id}").text
-        restored = client.post(f"/triagem/{listing_id}/undo", data={"csrf": csrf})
-        assert "pedir desconto" in restored.text
+        assert response.status_code == 200
+        detail = client.get(f"/api/listings/{listing_id}").json()
+        assert detail["triage"]["notes"] == "pedir desconto"
+        restored = client.post(f"/api/listings/{listing_id}/undo", json={})
+        assert restored.status_code == 200
+        assert restored.json()["card"]["notes"] == "pedir desconto"
     with session_scope(settings) as db:
         assert db.get(Triage, listing_id).notes == "pedir desconto"
 
@@ -352,26 +348,23 @@ def test_bulk_apply_and_undo(settings):
         listing_id = listing.id
     with _client(settings) as client:
         _login(client)
-        csrf = _csrf(client)
-        data = {"csrf": csrf, "decision": "yes", "q": "", "next": "/novos"}
-        missing = client.post("/triagem/lote/aplicar", data=data)
+        data = {"decision": "yes", "q": ""}
+        missing = client.post("/api/bulk/apply", json={**data, "token": "bad"})
         assert missing.status_code == 409
-        data["token"] = re.search(r'name="token" value="([^"]+)"', missing.text)[1]
         response = client.post(
-            "/triagem/lote/aplicar",
-            data=data,
-            follow_redirects=False,
+            "/api/bulk/apply",
+            json={**data, "token": missing.json()["token"]},
         )
-        assert response.status_code == 303
-        batch = parse_qs(urlsplit(response.headers["location"]).query)["batch"][0]
-        assert client.get("/novos").text
-        client.post(f"/triagem/{listing_id}/nota", data={"csrf": csrf, "notes": "rever depois"})
-        undo = client.post(
-            f"/triagem/lote/desfazer/{batch}",
-            data={"csrf": csrf, "next": "/novos"},
-            follow_redirects=False,
+        assert response.status_code == 200
+        batch = response.json()["batch_id"]
+        assert client.get("/api/listings", params={"mode": "novos"}).status_code == 200
+        client.put(
+            f"/api/listings/{listing_id}/notes",
+            json={"notes": "rever depois"},
         )
-        assert undo.status_code == 303
+        undo = client.post(f"/api/bulk/{batch}/undo", json={})
+        assert undo.status_code == 200
+        assert undo.json()["reverted"] == 1
     with session_scope(settings) as db:
         row = db.get(Triage, listing_id)
         assert row is not None
@@ -381,7 +374,7 @@ def test_bulk_apply_and_undo(settings):
 
 
 def test_group_override_changes_effective_key(settings, monkeypatch):
-    monkeypatch.setattr("imovel.web.detail_routes._ensure_detail", lambda *_: False)
+    monkeypatch.setattr("imovel.api.detail._ensure_detail", lambda *_: False)
     settings = _settings(settings)
     create_all(settings)
     with session_scope(settings) as db:
@@ -393,25 +386,20 @@ def test_group_override_changes_effective_key(settings, monkeypatch):
         first_id, second_id, third_id = first.id, second.id, third.id
     with _client(settings) as client:
         _login(client)
-        csrf = _csrf(client)
-        response = client.post(
-            f"/grupo/{first_id}/separar",
-            data={"csrf": csrf},
-            follow_redirects=False,
-        )
-        assert response.status_code == 303
-        url = f"/imovel/{first_id}/extra"
-        assert "desfazer correção" in client.get(url).text
-        results = client.get(url, params={"mesclar_busca": "Colina"}).text
-        assert f'<option value="{third_id}">' in results
+        response = client.post(f"/api/listings/{first_id}/split", json={})
+        assert response.status_code == 200
+        url = f"/api/listings/{first_id}/extra"
+        detail = client.get(url).json()
+        assert detail["listing"]["group_key_override"]
+        assert detail["listing"]["group_key_override"] != f"manual:{first_id}"
+        results = client.get(url, params={"buscar": "Colina"}).json()
+        assert third_id in [target["id"] for target in results["merge_targets"]]
         with session_scope(settings) as db:
             assert db.get(Listing, first_id).group_key == "grupo-1"
             assert db.get(Listing, first_id).group_key_override != f"manual:{first_id}"
             assert db.get(Listing, second_id).group_key_override == f"manual:{first_id}"
-        merged = client.post(
-            f"/grupo/{first_id}/mesclar", data={"csrf": csrf, "target_id": third_id}, follow_redirects=False
-        )
-        assert merged.status_code == 303
+        merged = client.post(f"/api/listings/{first_id}/merge", json={"target_id": third_id})
+        assert merged.status_code == 200
     with session_scope(settings) as db:
         assert db.get(Listing, first_id).group_key_override == "grupo-2"
         keys = db.scalars(select(effective_group_key()).where(Listing.id.in_([first_id, second_id]))).all()
@@ -499,7 +487,6 @@ def test_digest_fails_when_second_telegram_chunk_is_rejected(settings):
         last = db.scalar(select(DigestRun))
         assert last.status == "failed"
         assert last.sent_at is None
-
 
 
 def test_image_proxy_clears_misses_and_reports_stats(tmp_path, settings):
