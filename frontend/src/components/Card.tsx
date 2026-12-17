@@ -1,5 +1,5 @@
 import type { SyntheticEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import type { DomImage } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card, Decision, Interested } from '../types';
@@ -126,46 +126,24 @@ interface ListingCardProps {
 }
 
 export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>) {
-  const navigate = useNavigate();
   const open = card.photo_url || '/static/placeholder.svg';
 
-  const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
-    const target = event.target;
-    if (target instanceof Element && target.closest('a, button')) return;
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
-    navigate(`/imovel/${card.id}`);
-  };
-
-  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
-    navigate(`/imovel/${card.id}`);
-  };
-
   return (
-    <article
-      className="card"
-      id={`card-${card.id}`}
-      data-href={`/imovel/${card.id}`}
-      role="link"
-      tabIndex={0}
-      onClick={handleCardClick}
-      onKeyDown={handleCardKeyDown}
-    >
-      <Link className="media" to={`/imovel/${card.id}`}>
-        <img
-          src={open}
-          alt={card.title || 'Foto do imóvel'}
-          loading="lazy"
-          width={640}
-          height={480}
-          onError={handleImageFallback}
-        />
-        <CardBadges card={card} />
+    <article className="card" id={`card-${card.id}`} data-href={`/imovel/${card.id}`}>
+      <Link className="card-open" to={`/imovel/${card.id}`}>
+        <div className="media">
+          <img
+            src={open}
+            alt={card.title || 'Foto do imóvel'}
+            loading="lazy"
+            width={640}
+            height={480}
+            onError={handleImageFallback}
+          />
+          <CardBadges card={card} />
+        </div>
+        <CardBody card={card} />
       </Link>
-      <CardBody card={card} />
       <CardActions card={card} busy={busy} onDecide={onDecide} />
     </article>
   );

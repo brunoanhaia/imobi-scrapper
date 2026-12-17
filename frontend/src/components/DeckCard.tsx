@@ -1,6 +1,6 @@
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent, RefObject } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { eventElement, type TriageDecision } from '../deck';
+import type { RefObject } from 'react';
+import { Link } from 'react-router-dom';
+import type { TriageDecision } from '../deck';
 import type { DomForm } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card } from '../types';
@@ -92,28 +92,7 @@ export function DeckCard({
   suppressClickRef,
   onDecide,
 }: Readonly<DeckCardProps>) {
-  const navigate = useNavigate();
   const remaining = total - index;
-
-  const openCard = () => {
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
-    navigate(`/imovel/${card.id}`);
-  };
-
-  const handleClick = (event: MouseEvent<DomForm>) => {
-    if (Date.now() < suppressClickRef.current || !active) return;
-    const target = eventElement(event.target);
-    if (target?.closest('a, button, .deck-actions')) return;
-    openCard();
-  };
-
-  const handleKeyDown = (event: ReactKeyboardEvent<DomForm>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    event.stopPropagation();
-    openCard();
-  };
 
   return (
     <form
@@ -122,32 +101,33 @@ export function DeckCard({
       data-id={card.id}
       data-href={`/imovel/${card.id}`}
       data-remaining={remaining}
-      role="link"
-      tabIndex={0}
-      onSubmit={(event) => {
-        event.preventDefault();
-      }}
-      onClick={handleClick}
-      onKeyDown={handleKeyDown}
     >
-      <Link className="media" to={`/imovel/${card.id}`}>
-        <img
-          className="deck-photo"
-          draggable={false}
-          src={card.photo_large_url || '/static/placeholder.svg'}
-          alt=""
-          fetchPriority={active ? 'high' : 'low'}
-          onDragStart={(event) => {
-            event.preventDefault();
-          }}
-          onError={handleImageFallback}
-        />
-        <span className="badge source">{card.source_id}</span>
-        {card.sources_count > 1 && (
-          <span className="badge multi">{card.sources_count} sites</span>
-        )}
+      <Link
+        className="deck-main"
+        to={`/imovel/${card.id}`}
+        onClick={(event) => {
+          if (Date.now() < suppressClickRef.current) event.preventDefault();
+        }}
+      >
+        <div className="media">
+          <img
+            className="deck-photo"
+            draggable={false}
+            src={card.photo_large_url || '/static/placeholder.svg'}
+            alt=""
+            fetchPriority={active ? 'high' : 'low'}
+            onDragStart={(event) => {
+              event.preventDefault();
+            }}
+            onError={handleImageFallback}
+          />
+          <span className="badge source">{card.source_id}</span>
+          {card.sources_count > 1 && (
+            <span className="badge multi">{card.sources_count} sites</span>
+          )}
+        </div>
+        <DeckCardBody card={card} />
       </Link>
-      <DeckCardBody card={card} />
       <DeckCardActions
         busy={busy}
         onDecide={(decision) => {
