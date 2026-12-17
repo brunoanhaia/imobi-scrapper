@@ -128,7 +128,7 @@ function BackupRestoreForm({
   maxMb: number;
   busy: boolean;
   // eslint-disable-next-line no-unused-vars
-  onRestore: (file: File, password: string, confirmation: string) => Promise<void>;
+  onRestore: (file: File, password: string, confirmation: string) => Promise<boolean>;
 }>) {
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState('');
@@ -138,7 +138,8 @@ function BackupRestoreForm({
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!file) return;
-    void onRestore(file, password, confirmation).then(() => {
+    void onRestore(file, password, confirmation).then((ok) => {
+      if (!ok) return;
       setPassword('');
       setConfirmation('');
       setFile(null);
@@ -212,7 +213,11 @@ export function BackupPage() {
     }
   };
 
-  const restore = async (file: File, password: string, confirmation: string) => {
+  const restore = async (
+    file: File,
+    password: string,
+    confirmation: string,
+  ): Promise<boolean> => {
     setBusy(true);
     backup.setError(null);
     setOk(null);
@@ -227,8 +232,10 @@ export function BackupPage() {
       });
       setOk(response.message);
       void backup.load().catch(() => undefined);
+      return true;
     } catch (err) {
       backup.setError(err instanceof ApiError ? err.message : 'Não foi possível restaurar.');
+      return false;
     } finally {
       setBusy(false);
     }

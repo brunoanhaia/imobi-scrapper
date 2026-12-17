@@ -108,6 +108,7 @@ export function DeckCard({
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<DomForm>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     event.stopPropagation();

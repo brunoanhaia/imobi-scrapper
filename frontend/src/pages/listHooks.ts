@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
-import { useOfflineQueue, useToast } from '../state';
+import { runListingMutation } from '../mutations';
+import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type {
   BulkPreview,
   Card,
@@ -10,7 +11,21 @@ import type {
   TriageDecision,
   TriageResponse,
 } from '../types';
-import { applyDecisionUpdate, belongsToMode, type BulkNotice } from './listHelpers';
+import { applyDecisionUpdate, type BulkNotice } from './listHelpers';
+
+function nextPageParams(
+  current: ListResponse,
+  searchParams: URLSearchParams,
+  mode: ListMode,
+  sort: SortKey,
+): URLSearchParams {
+  const params = new URLSearchParams(current.applied_default ? current.query : searchParams);
+  params.set('mode', mode);
+  params.set('sort', sort);
+  params.set('cursor', current.next_cursor ?? '');
+  params.set('partial', '1');
+  return params;
+}
 
 export function useListings(
   mode: ListMode,
@@ -20,6 +35,8 @@ export function useListings(
   // eslint-disable-next-line no-unused-vars
   setHealthBanner: (value: string) => void,
 ) {
+  const searchString = searchParams.toString();
+  const queryKey = `${mode}|${searchString}|${sort}`;
   const [data, setData] = useState<ListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -27,11 +44,16 @@ export function useListings(
   const [moreFailed, setMoreFailed] = useState(false);
   const generation = useRef(0);
   const dataRef = useRef<ListResponse | null>(null);
+  const loadedQuery = useRef<string | null>(null);
   const loadingMoreRef = useRef(false);
-  dataRef.current = data;
-
-  const searchString = searchParams.toString();
+  dataRef.current = loadedQuery.current === queryKey ? data : null;
+  const currentQuery = useRef(queryKey);
   useEffect(() => {
+    if (currentQuery.current !== queryKey) {
+      currentQuery.current = queryKey;
+      loadedQuery.current = null;
+      dataRef.current = null;
+    }
     const request = ++generation.current;
     loadingMoreRef.current = false;
     setLoadingMore(false);
@@ -44,6 +66,8 @@ export function useListings(
     api<ListResponse>(`/api/listings?${params.toString()}`)
       .then((response) => {
         if (request !== generation.current) return;
+        loadedQuery.current = queryKey;
+        dataRef.current = response;
         setData(response);
         setHealthBanner(response.health_banner);
       })
@@ -58,22 +82,19 @@ export function useListings(
       // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
       generation.current++;
     };
-  }, [mode, searchString, sort, reloadTick, setHealthBanner]);
+  }, [mode, searchString, sort, queryKey, reloadTick, setHealthBanner]);
 
   const loadMore = useCallback(async () => {
     const current = dataRef.current;
     if (!current) return;
+    if (currentQuery.current !== queryKey) return;
     if (!current.next_cursor || !current.has_next || loadingMoreRef.current) return;
     const request = generation.current;
     setMoreFailed(false);
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const params = new URLSearchParams(current.applied_default ? current.query : searchParams);
-      params.set('mode', mode);
-      params.set('sort', sort);
-      params.set('cursor', current.next_cursor);
-      params.set('partial', '1');
+      const params = nextPageParams(current, searchParams, mode, sort);
       const response = await api<ListResponse>(`/api/listings?${params.toString()}`);
       if (request !== generation.current) return;
       setData((prev) => {
@@ -96,7 +117,7 @@ export function useListings(
         setLoadingMore(false);
       }
     }
-  }, [mode, searchParams, sort]);
+  }, [mode, searchParams, sort, queryKey]);
 
   return {
     data,
@@ -234,6 +255,7 @@ export function useListActions(
   mode: ListMode,
   // eslint-disable-next-line no-unused-vars
   setData: (updater: (prev: ListResponse | null) => ListResponse | null) => void,
+  reload: () => void,
 ) {
   const { enqueue } = useOfflineQueue();
   const { showToast } = useToast();
@@ -242,20 +264,21 @@ export function useListActions(
   const undo = useCallback(
     async (listingId: number) => {
       try {
-        const response = await api<TriageResponse>(`/api/listings/${listingId}/undo`, {
-          method: 'POST',
-          json: {},
+        let startedAt = Date.now();
+        await runListingMutation(listingId, () => {
+          startedAt = Date.now();
+          return api<TriageResponse>(`/api/listings/${listingId}/undo`, {
+            method: 'POST',
+            json: {},
+          });
         });
-        if (!belongsToMode(response.card, mode)) return;
-        setData((prev) => {
-          if (!prev || prev.cards.some((card) => card.id === response.card.id)) return prev;
-          return { ...prev, cards: [response.card, ...prev.cards], total: prev.total + 1 };
-        });
+        discardQueuedDecisions(listingId, startedAt);
+        reload();
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
       }
     },
-    [mode, setData, showToast],
+    [reload, showToast],
   );
 
   const decide = async (card: Card, decision: TriageDecision) => {
@@ -264,17 +287,25 @@ export function useListActions(
     };
     setBusyIds((prev) => new Set(prev).add(card.id));
     try {
-      const response = await api<TriageResponse>(`/api/listings/${card.id}/triage`, {
-        method: 'POST',
-        json: { decision },
+      let startedAt = Date.now();
+      const response = await runListingMutation(card.id, () => {
+        startedAt = Date.now();
+        return api<TriageResponse>(`/api/listings/${card.id}/triage`, {
+          method: 'POST',
+          json: { decision },
+        });
       });
+      discardQueuedDecisions(card.id, startedAt);
       update(response.card);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undo(card.id) });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
-        enqueue(card.id, decision);
-        update({ ...card, seen: true, interested: decision });
-        showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
+        if (enqueue(card.id, decision)) {
+          update({ ...card, seen: true, interested: decision });
+          showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
+        } else {
+          showToast('Sem conexão — não foi possível guardar a decisão.', { tone: 'offline' });
+        }
       } else {
         const message = err instanceof ApiError ? err.message : 'Não deu para salvar.';
         showToast(`Não deu para salvar: ${message}`);

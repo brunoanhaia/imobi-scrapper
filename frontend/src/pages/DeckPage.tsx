@@ -20,7 +20,8 @@ import {
 } from '../deck';
 import type { DomDiv, DomForm } from '../dom';
 import { safeHttpUrl } from '../format';
-import { useToast } from '../state';
+import { runListingMutation } from '../mutations';
+import { discardQueuedDecisions, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
 
 function savedLabel(tone: TriageDecision): string {
@@ -201,6 +202,16 @@ export function DeckPage() {
   }, [setHealthBanner]);
 
   useEffect(() => {
+    const onFlushed = () => {
+      setReloadTick((tick) => tick + 1);
+    };
+    window.addEventListener('imovel:queue-flushed', onFlushed);
+    return () => {
+      window.removeEventListener('imovel:queue-flushed', onFlushed);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!flash) return;
     const timer = window.setTimeout(() => {
       setFlash(null);
@@ -217,10 +228,15 @@ export function DeckPage() {
       setBusy(true);
       if (el) el.classList.add('flying', flyClass(decision));
       try {
-        await api(`/api/listings/${card.id}/triage`, {
-          method: 'POST',
-          json: { decision },
+        let startedAt = Date.now();
+        await runListingMutation(card.id, () => {
+          startedAt = Date.now();
+          return api(`/api/listings/${card.id}/triage`, {
+            method: 'POST',
+            json: { decision },
+          });
         });
+        discardQueuedDecisions(card.id, startedAt);
         generation.current++;
         const current = dataRef.current;
         if (current.cards.at(0)?.id === card.id) {
@@ -249,7 +265,12 @@ export function DeckPage() {
     const decided = flash?.decidedId;
     if (!decided) return;
     try {
-      await api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
+      let startedAt = Date.now();
+      await runListingMutation(decided, () => {
+        startedAt = Date.now();
+        return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
+      });
+      discardQueuedDecisions(decided, startedAt);
       setFlash(null);
       setReloadTick((tick) => tick + 1);
     } catch (err) {

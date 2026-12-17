@@ -9,7 +9,7 @@ function setupErrorMessage(err: unknown): string {
 }
 
 export function SetupPage() {
-  const { session, refresh, loading, markConfigured } = useSession();
+  const { session, loading, markConfigured } = useSession();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -38,7 +38,6 @@ export function SetupPage() {
       }
     }
     markConfigured();
-    void refresh().catch(() => undefined);
     // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate('/login', { replace: true });
   };

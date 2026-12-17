@@ -7,7 +7,8 @@ import {
   type FormEvent,
 } from 'react';
 import { api, ApiError } from '../api';
-import { useToast } from '../state';
+import { runListingMutation } from '../mutations';
+import { discardQueuedDecisions, useToast } from '../state';
 import type { DetailResponse, TriageDecision, TriageInfo, TriageResponse } from '../types';
 
 export function useDetailData(listingId: number) {
@@ -112,32 +113,51 @@ export function useTriageActions(
 ) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const pending = useRef(0);
+
+  const adjustBusy = useCallback(
+    (delta: number) => {
+      pending.current = Math.max(0, pending.current + delta);
+      if (isActive()) setBusy(pending.current > 0);
+    },
+    [isActive],
+  );
 
   const undoDecision = useCallback(async () => {
-    if (!isActive()) return;
+    adjustBusy(1);
     try {
-      await api<TriageResponse>(`/api/listings/${listingId}/undo`, {
-        method: 'POST',
-        json: {},
+      await runListingMutation(listingId, async () => {
+        const startedAt = Date.now();
+        await api<TriageResponse>(`/api/listings/${listingId}/undo`, {
+          method: 'POST',
+          json: {},
+        });
+        discardQueuedDecisions(listingId, startedAt);
+        if (!isActive()) return;
+        const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
+        if (!isActive()) return;
+        setData((prev) => (prev ? { ...prev, triage: fresh.triage } : fresh));
       });
-      if (!isActive()) return;
-      const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
-      if (!isActive()) return;
-      setData((prev) => (prev ? { ...prev, triage: fresh.triage } : fresh));
     } catch (err) {
       if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
+    } finally {
+      adjustBusy(-1);
     }
-  }, [isActive, listingId, setData, showToast]);
+  }, [adjustBusy, isActive, listingId, setData, showToast]);
 
   const decide = async (decision: TriageDecision) => {
-    if (busy) return;
-    setBusy(true);
+    adjustBusy(1);
     try {
-      const response = await api<TriageResponse & { triage: TriageInfo }>(
-        `/api/listings/${listingId}/triage`,
-        { method: 'POST', json: { decision } },
-      );
+      let startedAt = Date.now();
+      const response = await runListingMutation(listingId, () => {
+        startedAt = Date.now();
+        return api<TriageResponse & { triage: TriageInfo }>(
+          `/api/listings/${listingId}/triage`,
+          { method: 'POST', json: { decision } },
+        );
+      });
+      discardQueuedDecisions(listingId, startedAt);
       if (!isActive()) return;
       updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
@@ -145,7 +165,7 @@ export function useTriageActions(
       if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
     } finally {
-      if (isActive()) setBusy(false);
+      adjustBusy(-1);
     }
   };
 
@@ -165,13 +185,15 @@ export function useNoteForm(
   const saveNotes = async () => {
     setSavingNotes(true);
     try {
-      const response = await api<{ notes: string | null }>(`/api/listings/${listingId}/notes`, {
-        method: 'PUT',
-        json: { notes },
+      await runListingMutation(listingId, async () => {
+        const response = await api<{ notes: string | null }>(
+          `/api/listings/${listingId}/notes`,
+          { method: 'PUT', json: { notes } },
+        );
+        if (!isActive()) return;
+        updateTriage({ notes: response.notes });
+        showToast('Nota salva');
       });
-      if (!isActive()) return;
-      updateTriage({ notes: response.notes });
-      showToast('Nota salva');
     } catch (err) {
       if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível salvar a nota.');

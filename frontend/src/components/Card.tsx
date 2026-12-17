@@ -137,6 +137,7 @@ export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>
   };
 
   const handleCardKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored

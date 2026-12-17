@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, ApiError, setCsrfToken } from './api';
+import { runListingMutation } from './mutations';
 import type { Decision, SessionInfo } from './types';
 
 interface SessionContextValue {
@@ -33,6 +34,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
+  const pendingRefresh = useRef<Promise<SessionInfo> | null>(null);
 
   const markConfigured = useCallback(() => {
     generation.current++;
@@ -47,9 +49,15 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
 
   const refresh = useCallback(async () => {
     const request = ++generation.current;
-    const info = await api<SessionInfo>('/api/session');
-    if (generation.current === request) applySession(info);
-    return info;
+    const promise = api<SessionInfo>('/api/session');
+    pendingRefresh.current = promise;
+    try {
+      const info = await promise;
+      if (generation.current === request) applySession(info);
+      return info;
+    } finally {
+      if (pendingRefresh.current === promise) pendingRefresh.current = null;
+    }
   }, [applySession]);
 
   useEffect(() => {
@@ -60,6 +68,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
         if (active) setLoading(false);
       });
     const onUnauthorized = () => {
+      if (window.location.pathname === '/login' || window.location.pathname === '/setup') return;
       void refresh().catch(() => undefined);
     };
     window.addEventListener('imovel:unauthorized', onUnauthorized);
@@ -71,6 +80,8 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
 
   const login = useCallback(
     async (username: string, password: string) => {
+      const pending = pendingRefresh.current;
+      if (pending) await pending.catch(() => undefined);
       const info = await api<SessionInfo>('/api/login', {
         method: 'POST',
         json: { username, password },
@@ -86,8 +97,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
     await api('/api/logout', { method: 'POST', json: {} });
     setCsrfToken('');
     setSession((prev) => prev && { ...prev, authenticated: false, csrf: '' });
-    await refresh().catch(() => undefined);
-  }, [refresh]);
+  }, []);
 
   const value = useMemo(
     () => ({ session, loading, refresh, markConfigured, login, logout }),
@@ -212,35 +222,52 @@ function readQueue(): QueuedDecision[] {
   }
 }
 
-function writeQueue(items: QueuedDecision[]): void {
+function writeQueue(items: QueuedDecision[]): boolean {
   try {
     window.localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+    return true;
   } catch {
-    // Storage unavailable: the decision stays for this page only.
+    return false;
   }
 }
 
 async function sendQueuedDecision(item: QueuedDecision): Promise<'sent' | 'rejected' | 'retry'> {
   try {
-    await api(`/api/listings/${item.id}/triage`, {
-      method: 'POST',
-      json: { decision: item.decision },
-    });
+    await runListingMutation(item.id, () =>
+      api(`/api/listings/${item.id}/triage`, {
+        method: 'POST',
+        json: { decision: item.decision },
+      }),
+    );
     return 'sent';
   } catch (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 422)) {
-      return 'rejected';
+    if (error instanceof ApiError) {
+      if (error.status === 422) return 'rejected';
+      if (error.status === 404 && error.message === 'imóvel não encontrado') {
+        return 'rejected';
+      }
     }
     return 'retry';
   }
 }
 
-function removeQueuedDecision(item: QueuedDecision): void {
-  const remaining = readQueue().filter(
+function removeQueuedDecision(item: QueuedDecision): boolean {
+  const queue = readQueue();
+  const index = queue.findIndex(
     (entry) =>
-      entry.id !== item.id || entry.at !== item.at || entry.decision !== item.decision,
+      entry.id === item.id && entry.at === item.at && entry.decision === item.decision,
   );
-  writeQueue(remaining);
+  if (index === -1) return true;
+  queue.splice(index, 1);
+  return writeQueue(queue);
+}
+
+export function discardQueuedDecisions(listingId: number, before?: number): void {
+  const queue = readQueue();
+  const remaining = queue.filter(
+    (entry) => !(entry.id === listingId && (before === undefined || entry.at <= before)),
+  );
+  if (remaining.length !== queue.length) writeQueue(remaining);
 }
 
 function announceFlushResult(
@@ -257,7 +284,7 @@ function announceFlushResult(
 interface OfflineContextValue {
   online: boolean;
   // eslint-disable-next-line no-unused-vars
-  enqueue: (id: number, decision: Exclude<Decision, 'seen'>) => void;
+  enqueue: (id: number, decision: Exclude<Decision, 'seen'>) => boolean;
 }
 
 const OfflineContext = createContext<OfflineContextValue | null>(null);
@@ -277,17 +304,19 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
 
   const flush = useCallback(async () => {
     if (flushing.current || !navigator.onLine || !csrf) return;
-    const queue = readQueue();
     flushing.current = true;
     let sent = 0;
     let rejected = 0;
     try {
-      for (const item of queue) {
+      while (true) {
+        const queue = readQueue();
+        if (queue.length === 0) break;
+        const item = queue[0];
         const result = await sendQueuedDecision(item);
         if (result === 'retry') break;
         if (result === 'sent') sent += 1;
         else rejected += 1;
-        removeQueuedDecision(item);
+        if (!removeQueuedDecision(item)) break;
       }
     } finally {
       flushing.current = false;
@@ -315,10 +344,10 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
     };
   }, [flush]);
 
-  const enqueue = useCallback((id: number, decision: Exclude<Decision, 'seen'>) => {
-    const queue = readQueue().filter((item) => item.id !== id);
+  const enqueue = useCallback((id: number, decision: Exclude<Decision, 'seen'>): boolean => {
+    const queue = readQueue();
     queue.push({ id, decision, at: Date.now() });
-    writeQueue(queue);
+    return writeQueue(queue);
   }, []);
 
   const value = useMemo(() => ({ online, enqueue }), [online, enqueue]);

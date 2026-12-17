@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Filters } from '../components/Filters';
 import { useLayoutContext } from '../components/Layout';
@@ -25,9 +25,12 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const sort = isSortKey(requestedSort) ? requestedSort : defaultSortForMode(mode);
   const [reloadTick, setReloadTick] = useState(0);
   const sentinelRef = useRef<DomDiv | null>(null);
+  const reloadList = useCallback(() => {
+    setReloadTick((tick) => tick + 1);
+  }, []);
   const listings = useListings(mode, searchParams, sort, reloadTick, setHealthBanner);
   const bulk = useBulkActions(listings.data, setReloadTick, showToast);
-  const actions = useListActions(mode, listings.setData);
+  const actions = useListActions(mode, listings.setData, reloadList);
 
   useEffect(() => {
     return () => {
