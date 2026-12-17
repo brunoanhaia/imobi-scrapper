@@ -39,7 +39,7 @@ export function SetupPage() {
     }
     markConfigured();
     void refresh().catch(() => undefined);
-    void navigate('/login', { replace: true });
+    navigate('/login', { replace: true });
   };
 
   const handleSubmit = (event: FormEvent) => {

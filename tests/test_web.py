@@ -1337,8 +1337,8 @@ def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
     monkeypatch.setattr("imovel.api.triage.MAX_BULK", 1)
     _login(client)
     response = client.post(
-        "/api/bulk/apply", json={"decision": "no", "q": "", "token": "x"}
-    )  # nosec B105
+        "/api/bulk/apply", json={"decision": "no", "q": "", "token": secrets.token_hex(8)}
+    )
     assert response.status_code == 400
     assert "refine os filtros" in response.json()["detail"]
 

@@ -132,7 +132,7 @@ export function ListingCard({ card, busy, onDecide }: ListingCardProps) {
   const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
     const target = event.target;
     if (target instanceof Element && target.closest('a, button')) return;
-    void navigate(`/imovel/${card.id}`);
+    navigate(`/imovel/${card.id}`);
   };
 
   return (

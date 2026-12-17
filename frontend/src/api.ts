@@ -83,8 +83,8 @@ async function requestResponse(
       body: buildBody(options),
       credentials: 'same-origin',
     });
-  } catch {
-    throw new ApiError(0, 'Sem conexão com o servidor.');
+  } catch (error) {
+    throw new ApiError(0, 'Sem conexão com o servidor.', error);
   }
 }
 

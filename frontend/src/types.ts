@@ -1,4 +1,5 @@
 export type Decision = 'yes' | 'maybe' | 'no' | 'seen';
+export type TriageDecision = Exclude<Decision, 'seen'>;
 export type Interested = 'yes' | 'maybe' | 'no' | null;
 export type ListMode = 'novos' | 'yes' | 'maybe' | 'no';
 export type SortKey = 'recent' | 'price' | 'ppm2';

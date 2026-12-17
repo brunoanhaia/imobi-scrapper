@@ -202,7 +202,7 @@ function DeckCard({
     if (Date.now() < suppressClickRef.current || !active) return;
     const target = eventElement(event.target);
     if (target?.closest('a, button, .deck-actions')) return;
-    void navigate(`/imovel/${card.id}`);
+    navigate(`/imovel/${card.id}`);
   };
 
   return (
@@ -501,7 +501,7 @@ export function DeckPage() {
 
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
-    void navigate(query ? `/deck?${query}` : '/deck');
+    navigate(query ? `/deck?${query}` : '/deck');
   };
 
   return (
@@ -516,7 +516,7 @@ export function DeckPage() {
           sort=""
           onApply={applyFilters}
           onClear={() => {
-            void navigate('/deck');
+            navigate('/deck');
           }}
           onSavedChange={() => {
             setReloadTick((tick) => tick + 1);

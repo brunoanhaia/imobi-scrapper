@@ -51,7 +51,7 @@ function formFromFilters(filters: FiltersPayload): FilterFormState {
 function buildFilterParams(form: FilterFormState, sort: string): URLSearchParams {
   const params = new URLSearchParams();
   if (sort) params.set('sort', sort);
-  const textFields: Array<[string, string]> = [
+  const textFields: [string, string][] = [
     ['q', form.q.trim()],
     ['preco_min', form.minPrice.trim()],
     ['preco_max', form.maxPrice.trim()],
@@ -62,7 +62,7 @@ function buildFilterParams(form: FilterFormState, sort: string): URLSearchParams
   for (const [key, value] of textFields) {
     if (value) params.set(key, value);
   }
-  const selectFields: Array<[string, string]> = [
+  const selectFields: [string, string][] = [
     ['quartos', form.bedrooms],
     ['vagas', form.parking],
     ['tipo', form.propertyType],
