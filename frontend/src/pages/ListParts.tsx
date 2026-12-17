@@ -20,13 +20,13 @@ export function ListHeader({
   path,
   searchParams,
   sort,
-}: {
+}: Readonly<{
   title: string;
   data: ListResponse | null;
   path: string;
   searchParams: URLSearchParams;
   sort: SortKey;
-}) {
+}>) {
   const sortLinks = buildSortLinks(path, searchParams, data);
   const deckHref = data?.query ? `/deck?${data.query}` : '/deck';
   const exportBase = data?.query ? `${data.query}&` : '';
@@ -74,7 +74,7 @@ interface BulkPanelProps {
   onPreview: (decision: BulkPreview['decision']) => void;
 }
 
-export function BulkPanel({ onPreview }: BulkPanelProps) {
+export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
   return (
     <details className="bulk">
       <summary>Ações em lote</summary>
@@ -105,7 +105,7 @@ interface BulkPreviewPanelProps {
   onCancel: () => void;
 }
 
-export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: BulkPreviewPanelProps) {
+export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: Readonly<BulkPreviewPanelProps>) {
   const noun = preview.count === 1 ? 'imóvel' : 'imóveis';
   const message = error ?? preview.error;
   return (
@@ -138,11 +138,11 @@ export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: 
 export function ListNotice({
   notice,
   onUndoBulk,
-}: {
+}: Readonly<{
   notice: BulkNotice;
   // eslint-disable-next-line no-unused-vars
   onUndoBulk: (batchId: string) => void;
-}) {
+}>) {
   const batchId = notice.kind === 'applied' ? notice.batchId : undefined;
   return (
     <p className="notice">
@@ -169,7 +169,7 @@ interface CardsGridProps {
   onDecide: (card: Card, decision: TriageDecision) => void;
 }
 
-export function CardsGrid({ cards, busyIds, onDecide }: CardsGridProps) {
+export function CardsGrid({ cards, busyIds, onDecide }: Readonly<CardsGridProps>) {
   return (
     <>
       {cards.map((card) => (
@@ -202,7 +202,7 @@ export function PaginationFooter({
   moreFailed,
   sentinelRef,
   onRetryMore,
-}: PaginationFooterProps) {
+}: Readonly<PaginationFooterProps>) {
   if (loading || !data) return null;
   if (data.has_next && !moreFailed) {
     return (
@@ -242,7 +242,7 @@ export function ListCards({
   sentinelRef,
   onRetryMore,
   onDecide,
-}: ListCardsProps) {
+}: Readonly<ListCardsProps>) {
   const cards = data?.cards ?? [];
   const empty = !loading && data !== null && cards.length === 0 && !data.has_next;
   return (
@@ -268,7 +268,7 @@ interface BulkAreaProps {
   bulk: ReturnType<typeof useBulkActions>;
 }
 
-export function BulkArea({ mode, data, bulk }: BulkAreaProps) {
+export function BulkArea({ mode, data, bulk }: Readonly<BulkAreaProps>) {
   const showBulk = mode === 'novos' && data !== null && data.total > 0;
   return (
     <>

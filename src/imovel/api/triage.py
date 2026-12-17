@@ -73,7 +73,13 @@ def _card_for(session, listing: Listing, settings) -> dict:
     )
 
 
-@router.post("/listings/{listing_id}/triage", responses={404: {"description": LISTING_NOT_FOUND}})
+@router.post(
+    "/listings/{listing_id}/triage",
+    responses={
+        400: {"description": INVALID_DECISION},
+        404: {"description": LISTING_NOT_FOUND},
+    },
+)
 def triage(listing_id: int, request: Request, body: DecisionBody) -> dict:
     """Record a decision for one listing."""
     ensure_auth(request)
@@ -148,7 +154,9 @@ def undo(listing_id: int, request: Request) -> dict:
     return {"ok": True, "listing_id": listing_id, "card": card, "interested": card["interested"]}
 
 
-@router.put("/listings/{listing_id}/notes")
+@router.put(
+    "/listings/{listing_id}/notes", responses={404: {"description": LISTING_NOT_FOUND}}
+)
 def save_note(listing_id: int, request: Request, body: NotesBody) -> dict:
     """Persist the user's note for one listing without touching scraper fields."""
     ensure_auth(request)

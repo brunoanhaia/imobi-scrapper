@@ -8,11 +8,11 @@ function SafetyItem({
   item,
   tz,
   onRestored,
-}: {
+}: Readonly<{
   item: SafetyDump;
   tz: string;
   onRestored: () => void;
-}) {
+}>) {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,7 +50,7 @@ function SafetyItem({
         <summary>Restaurar este dump</summary>
         <form onSubmit={handleSubmit}>
           <label>
-            Senha do admin
+            Senha do admin{' '}
             <input
               type="password"
               autoComplete="current-password"
@@ -62,7 +62,7 @@ function SafetyItem({
             />
           </label>
           <label>
-            Digite RESTAURAR
+            Digite RESTAURAR{' '}
             <input
               type="text"
               autoComplete="off"
@@ -124,12 +124,12 @@ function BackupRestoreForm({
   maxMb,
   busy,
   onRestore,
-}: {
+}: Readonly<{
   maxMb: number;
   busy: boolean;
   // eslint-disable-next-line no-unused-vars
   onRestore: (file: File, password: string, confirmation: string) => Promise<void>;
-}) {
+}>) {
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -161,7 +161,7 @@ function BackupRestoreForm({
         />
       </label>
       <label>
-        Senha do admin
+        Senha do admin{' '}
         <input
           type="password"
           autoComplete="current-password"
@@ -173,7 +173,7 @@ function BackupRestoreForm({
         />
       </label>
       <label>
-        Digite RESTAURAR para confirmar
+        Digite RESTAURAR para confirmar{' '}
         <input
           type="text"
           autoComplete="off"

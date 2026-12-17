@@ -27,7 +27,7 @@ function decisionLabel(decision: TriageDecision): string {
   return 'Interessa';
 }
 
-function SourceBadges({ sourceId, count }: { sourceId: string; count: number }) {
+function SourceBadges({ sourceId, count }: Readonly<{ sourceId: string; count: number }>) {
   return (
     <>
       <span className="badge source">{sourceId}</span>
@@ -36,7 +36,7 @@ function SourceBadges({ sourceId, count }: { sourceId: string; count: number }) 
   );
 }
 
-function CardBadges({ card }: { card: Card }) {
+function CardBadges({ card }: Readonly<{ card: Card }>) {
   const drop = card.price_drop;
   return (
     <>
@@ -64,7 +64,7 @@ function CardBadges({ card }: { card: Card }) {
   );
 }
 
-function CardBody({ card }: { card: Card }) {
+function CardBody({ card }: Readonly<{ card: Card }>) {
   return (
     <div className="body">
       <div className="row">
@@ -93,7 +93,7 @@ interface CardActionsProps {
   onDecide: (decision: TriageDecision) => void;
 }
 
-function CardActions({ card, busy, onDecide }: CardActionsProps) {
+function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
   return (
     <div className="actions">
       {DECISIONS.map((decision) => (
@@ -125,7 +125,7 @@ interface ListingCardProps {
   onDecide: (decision: TriageDecision) => void;
 }
 
-export function ListingCard({ card, busy, onDecide }: ListingCardProps) {
+export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>) {
   const navigate = useNavigate();
   const open = card.photo_url || '/static/placeholder.svg';
 
@@ -136,12 +136,22 @@ export function ListingCard({ card, busy, onDecide }: ListingCardProps) {
     navigate(`/imovel/${card.id}`);
   };
 
+  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
+    navigate(`/imovel/${card.id}`);
+  };
+
   return (
     <article
       className="card"
       id={`card-${card.id}`}
       data-href={`/imovel/${card.id}`}
+      role="link"
+      tabIndex={0}
       onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
     >
       <Link className="media" to={`/imovel/${card.id}`}>
         <img

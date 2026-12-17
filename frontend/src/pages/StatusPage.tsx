@@ -5,14 +5,14 @@ import { formatDateTime } from '../format';
 import { useSession, useToast } from '../state';
 import type { DigestInfo, SourceHealth, StatusResponse } from '../types';
 
-function SourceBadge({ row }: { row: SourceHealth }) {
+function SourceBadge({ row }: Readonly<{ row: SourceHealth }>) {
   if (!row.enabled) return <span className="badge">desligada</span>;
   if (row.verdict === 'ok') return <span className="badge ok">ok</span>;
   if (row.verdict === 'missing') return <span className="badge bad">sem run</span>;
   return <span className="badge bad">{row.verdict}</span>;
 }
 
-function SourcesSection({ sources, tz }: { sources: SourceHealth[]; tz: string }) {
+function SourcesSection({ sources, tz }: Readonly<{ sources: SourceHealth[]; tz: string }>) {
   const withErrors = sources.filter((row) => row.error);
   return (
     <section className="block">
@@ -65,7 +65,7 @@ interface ImagesSectionProps {
   onClear: () => void;
 }
 
-function ImagesSection({ stats, clearing, onClear }: ImagesSectionProps) {
+function ImagesSection({ stats, clearing, onClear }: Readonly<ImagesSectionProps>) {
   const hasStats = Object.keys(stats).length > 0;
   return (
     <section className="block">
@@ -88,7 +88,7 @@ function ImagesSection({ stats, clearing, onClear }: ImagesSectionProps) {
   );
 }
 
-function DigestSection({ digest, tz }: { digest: DigestInfo | null; tz: string }) {
+function DigestSection({ digest, tz }: Readonly<{ digest: DigestInfo | null; tz: string }>) {
   return (
     <section className="block">
       <h2>Digest</h2>

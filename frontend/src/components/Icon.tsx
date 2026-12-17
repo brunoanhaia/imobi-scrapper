@@ -1,6 +1,7 @@
-export function Icon({ name, className }: { name: string; className?: string }) {
+export function Icon({ name, className }: Readonly<{ name: string; className?: string }>) {
+  const classes = className ? `icon ${className}` : 'icon';
   return (
-    <svg className={`icon${className ? ` ${className}` : ''}`} aria-hidden="true" focusable="false">
+    <svg className={classes} aria-hidden="true" focusable="false">
       <use href={`/static/icons.svg#${name}`} />
     </svg>
   );

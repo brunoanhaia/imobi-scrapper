@@ -14,7 +14,7 @@ export function DetailPage() {
   return <ListingDetail key={id} listingId={Number(id)} />;
 }
 
-function ListingDetail({ listingId }: { listingId: number }) {
+function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
   const navigate = useNavigate();
   const { session } = useSession();
   const detail = useDetailData(listingId);

@@ -23,6 +23,17 @@ class TelegramBody(BaseModel):
     hour: int = 8
 
 
+def _digest_payload(digest: DigestRun | None) -> dict | None:
+    if digest is None:
+        return None
+    return {
+        "created_at": digest.created_at.isoformat() if digest.created_at else None,
+        "channel": digest.channel,
+        "status": digest.status,
+        "error": digest.error,
+    }
+
+
 def _payload(session, settings) -> dict:
     row = telegram.get_row(session)
     current = telegram.effective(session, settings)
@@ -36,14 +47,7 @@ def _payload(session, settings) -> dict:
         "ready": current.ready,
         "env_disabled": current.env_disabled,
         "last_test": telegram.describe_last_test(row),
-        "digest": {
-            "created_at": digest.created_at.isoformat() if digest and digest.created_at else None,
-            "channel": digest.channel if digest else None,
-            "status": digest.status if digest else None,
-            "error": digest.error if digest else None,
-        }
-        if digest
-        else None,
+        "digest": _digest_payload(digest),
         "tz": settings.tz,
     }
 
@@ -64,7 +68,7 @@ def get_telegram(request: Request) -> dict:
     return _render(request)
 
 
-@router.put("/settings/telegram")
+@router.put("/settings/telegram", responses={400: {"description": "configuração inválida"}})
 def save_telegram(request: Request, body: TelegramBody) -> dict:
     """Persist enabled/chat/token/hour; the token is encrypted at rest."""
     ensure_auth(request)
@@ -85,7 +89,9 @@ def save_telegram(request: Request, body: TelegramBody) -> dict:
     return _render(request, message="Configuração salva.")
 
 
-@router.post("/settings/telegram/test")
+@router.post(
+    "/settings/telegram/test", responses={400: {"description": "envio de teste falhou"}}
+)
 def test_telegram(request: Request) -> dict:
     """Send a one-off message so the operator can validate the bot."""
     ensure_auth(request)

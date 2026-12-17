@@ -83,8 +83,8 @@ export function formatBytes(size: number): string {
 }
 
 export function safeHttpUrl(value: string | null | undefined): string {
-  const url = value ?? '';
-  return /^https?:\/\//i.test(url) ? url : '#';
+  if (!value || !/^https?:\/\//i.test(value)) return '#';
+  return value;
 }
 
 export function imageProxyUrl(url: string, width: number): string {

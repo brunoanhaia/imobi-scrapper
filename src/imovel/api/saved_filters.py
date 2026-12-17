@@ -32,7 +32,7 @@ class SavedFilterBody(BaseModel):
     is_default: bool = False
 
 
-@router.post("/saved-filters")
+@router.post("/saved-filters", responses={400: {"description": "nome inválido"}})
 def create_saved(request: Request, body: SavedFilterBody) -> dict:
     """Save the current filter string under a short name."""
     ensure_auth(request)
@@ -72,7 +72,7 @@ def delete_saved(filter_id: int, request: Request) -> dict:
     return {"ok": True}
 
 
-@router.post("/saved-filters/{filter_id}/default")
+@router.post("/saved-filters/{filter_id}/default", responses={404: {"description": "busca não encontrada"}})
 def make_default(filter_id: int, request: Request) -> dict:
     """Make one saved filter the default for ``/novos``."""
     ensure_auth(request)

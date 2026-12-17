@@ -40,7 +40,7 @@ interface LayoutProps {
   setHealthBanner: (value: string) => void;
 }
 
-export function Layout({ healthBanner, setHealthBanner }: LayoutProps) {
+export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>) {
   const { showToast } = useToast();
   const { session, logout } = useSession();
   const { online } = useOfflineQueue();

@@ -33,7 +33,7 @@ interface BackLinkProps {
   onBack: () => void;
 }
 
-export function BackLink({ onBack }: BackLinkProps) {
+export function BackLink({ onBack }: Readonly<BackLinkProps>) {
   return (
     <a
       className="back"
@@ -56,7 +56,7 @@ interface TriageButtonsProps {
   onDecide: (decision: TriageDecision) => void;
 }
 
-export function TriageButtons({ listingId, interested, busy, onDecide }: TriageButtonsProps) {
+export function TriageButtons({ listingId, interested, busy, onDecide }: Readonly<TriageButtonsProps>) {
   return (
     <div className="actions detail-actions" id="triage-buttons">
       {DECISIONS.map((decision) => (
@@ -81,7 +81,7 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: TriageB
   );
 }
 
-export function Gallery({ photos }: { photos: string[] }) {
+export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
   if (photos.length === 0) {
     return (
       <div className="gallery">
@@ -113,7 +113,7 @@ interface FactsProps {
   tz: string;
 }
 
-export function Facts({ listing, triage, detail, tz }: FactsProps) {
+export function Facts({ listing, triage, detail, tz }: Readonly<FactsProps>) {
   const condo = detail?.condo_fee ?? listing.condo_fee;
   const iptu = detail?.iptu ?? listing.iptu;
   const land = detail?.area_land ?? listing.area_land;
@@ -166,7 +166,7 @@ export function Facts({ listing, triage, detail, tz }: FactsProps) {
   );
 }
 
-export function GroupSection({ group }: { group: GroupListing[] }) {
+export function GroupSection({ group }: Readonly<{ group: GroupListing[] }>) {
   if (group.length === 0) return null;
   return (
     <section className="block">
@@ -193,7 +193,7 @@ export function GroupSection({ group }: { group: GroupListing[] }) {
   );
 }
 
-export function HistorySection({ history, tz }: { history: PricePoint[]; tz: string }) {
+export function HistorySection({ history, tz }: Readonly<{ history: PricePoint[]; tz: string }>) {
   if (history.length <= 1) return null;
   return (
     <section className="block">
@@ -242,7 +242,7 @@ export function GroupCorrection({
   onSplit,
   onReset,
   onSelectTarget,
-}: GroupCorrectionProps) {
+}: Readonly<GroupCorrectionProps>) {
   return (
     <section className="block">
       <h2>Corrigir agrupamento</h2>
@@ -260,7 +260,7 @@ export function GroupCorrection({
       </div>
       <form onSubmit={onSearch}>
         <label>
-          Buscar anúncio para mesclar
+          Buscar anúncio para mesclar{' '}
           <input
             name="mesclar_busca"
             value={mergeInput}
@@ -279,7 +279,7 @@ export function GroupCorrection({
       {mergeTargets.length > 0 ? (
         <form onSubmit={onMerge}>
           <label>
-            Anúncio para mesclar
+            Anúncio para mesclar{' '}
             <select
               name="target_id"
               required

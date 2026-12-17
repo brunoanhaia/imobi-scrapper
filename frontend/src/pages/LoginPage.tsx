@@ -64,7 +64,7 @@ export function LoginPage() {
           <h1>Entrar</h1>
           <form onSubmit={handleSubmit}>
             <label>
-              Usuário
+              Usuário{' '}
               <input
                 name="username"
                 autoComplete="username"
@@ -76,7 +76,7 @@ export function LoginPage() {
               />
             </label>
             <label>
-              Senha
+              Senha{' '}
               <input
                 name="password"
                 type="password"

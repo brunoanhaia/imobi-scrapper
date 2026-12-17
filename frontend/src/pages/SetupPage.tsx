@@ -62,7 +62,7 @@ export function SetupPage() {
           </p>
           <form onSubmit={handleSubmit} autoComplete="off">
             <label>
-              Usuário
+              Usuário{' '}
               <input
                 name="username"
                 required
@@ -76,7 +76,7 @@ export function SetupPage() {
               />
             </label>
             <label>
-              Senha
+              Senha{' '}
               <input
                 name="password"
                 type="password"
@@ -90,7 +90,7 @@ export function SetupPage() {
               />
             </label>
             <label>
-              Confirme a senha
+              Confirme a senha{' '}
               <input
                 name="confirmation"
                 type="password"
@@ -104,7 +104,7 @@ export function SetupPage() {
               />
             </label>
             <label>
-              Token de configuração
+              Token de configuração{' '}
               <input
                 name="token"
                 type="password"

@@ -19,10 +19,10 @@ import type {
 export function DetailHeader({
   data,
   actions,
-}: {
+}: Readonly<{
   data: DetailResponse;
   actions: ReturnType<typeof useTriageActions>;
-}) {
+}>) {
   const { listing, triage } = data;
   return (
     <>
@@ -50,10 +50,10 @@ export function DetailHeader({
 export function NoteForm({
   detail,
   noteForm,
-}: {
+}: Readonly<{
   detail: ReturnType<typeof useDetailData>;
   noteForm: ReturnType<typeof useNoteForm>;
-}) {
+}>) {
   return (
     <form
       className="block note-form"
@@ -86,12 +86,12 @@ export function DetailBase({
   extraFailed,
   tz,
   onRetry,
-}: {
+}: Readonly<{
   data: DetailResponse;
   extraFailed: boolean;
   tz: string;
   onRetry: () => void;
-}) {
+}>) {
   const { listing, triage, detail, photos, description, gone } = data;
   return (
     <>
@@ -126,12 +126,12 @@ export function DetailEnriched({
   detail,
   groupActions,
   tz,
-}: {
+}: Readonly<{
   data: DetailResponse;
   detail: ReturnType<typeof useDetailData>;
   groupActions: ReturnType<typeof useGroupActions>;
   tz: string;
-}) {
+}>) {
   const { listing, group, history, gone, detail: remoteDetail, merge_search, merge_targets } =
     data;
   return (
@@ -159,7 +159,7 @@ export function DetailEnriched({
   );
 }
 
-export function DetailSiteLink({ data }: { data: DetailResponse }) {
+export function DetailSiteLink({ data }: Readonly<{ data: DetailResponse }>) {
   const external = safeHttpUrl(data.listing.url);
   if (data.gone || external === '#') return null;
   return (

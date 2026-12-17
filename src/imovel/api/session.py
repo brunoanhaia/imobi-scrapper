@@ -61,7 +61,13 @@ def get_session(request: Request) -> dict:
     return response
 
 
-@router.post("/login")
+@router.post(
+    "/login",
+    responses={
+        401: {"description": "credenciais inválidas"},
+        429: {"description": "muitas tentativas"},
+    },
+)
 def login(request: Request, body: LoginBody) -> dict:
     """Validate administrator credentials with the shared IP/user throttle."""
     settings = settings_of(request)
@@ -117,7 +123,7 @@ def _setup_token_valid(request: Request, token: str) -> bool:
 
 
 def _setup_complete(
-    request: Request, settings: Settings, username: str, keys: tuple[str, ...], limiter: LoginLimiter
+    request: Request, settings: Settings, keys: tuple[str, ...], limiter: LoginLimiter
 ) -> None:
     for key in keys:
         limiter.reset(key)
@@ -126,10 +132,17 @@ def _setup_complete(
     remove_secret(Path(settings.state_dir) / SETUP_TOKEN_FILENAME)
     request.app.state.session_epoch.rotate()
     request.session.clear()
-    logger.warning("administrator account %s created through the setup screen", username)
+    logger.warning("administrator account created through the setup screen")
 
 
-@router.post("/setup")
+@router.post(
+    "/setup",
+    responses={
+        400: {"description": "dados de configuração inválidos"},
+        409: {"description": "configuração já concluída"},
+        429: {"description": "muitas tentativas"},
+    },
+)
 async def setup(request: Request, body: SetupBody) -> dict:
     """Create the administrator account and leave setup mode."""
     verify_csrf(request, request.headers.get("X-CSRF-Token"))
@@ -159,5 +172,5 @@ async def setup(request: Request, body: SetupBody) -> dict:
     if not created:
         request.app.state.setup_state.mark_configured()
         return {"ok": True}
-    _setup_complete(request, settings, username, keys, limiter)
+    _setup_complete(request, settings, keys, limiter)
     return {"ok": True}

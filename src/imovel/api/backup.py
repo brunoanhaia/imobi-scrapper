@@ -113,7 +113,14 @@ def backup_page(request: Request) -> dict:
     }
 
 
-@router.post("/backup/download", responses={404: {"description": BACKUP_DISABLED}})
+@router.post(
+    "/backup/download",
+    responses={
+        400: {"description": "falha ao gerar o backup"},
+        404: {"description": BACKUP_DISABLED},
+        409: {"description": "backup em andamento"},
+    },
+)
 def backup_download(request: Request) -> Response:
     """Create and download a database dump."""
     ensure_auth(request)
@@ -134,7 +141,15 @@ def backup_download(request: Request) -> Response:
     )
 
 
-@router.post("/backup/restore", responses={404: {"description": BACKUP_DISABLED}})
+@router.post(
+    "/backup/restore",
+    responses={
+        400: {"description": "arquivo ou credenciais inválidos"},
+        404: {"description": BACKUP_DISABLED},
+        409: {"description": "backup em andamento"},
+        429: {"description": "muitas tentativas"},
+    },
+)
 async def backup_restore(
     request: Request,
     file: Annotated[UploadFile, File()],
@@ -169,7 +184,15 @@ async def backup_restore(
     return {"ok": True, "message": "Backup restaurado com sucesso."}
 
 
-@router.post("/backup/safety/{name}/restore", responses={404: {"description": NOT_FOUND}})
+@router.post(
+    "/backup/safety/{name}/restore",
+    responses={
+        400: {"description": "arquivo ou credenciais inválidos"},
+        404: {"description": NOT_FOUND},
+        409: {"description": "backup em andamento"},
+        429: {"description": "muitas tentativas"},
+    },
+)
 async def backup_safety_restore(name: str, request: Request, body: SafetyRestoreBody) -> dict:
     """Restore one of the safety dumps without a download/upload round-trip."""
     ensure_auth(request)

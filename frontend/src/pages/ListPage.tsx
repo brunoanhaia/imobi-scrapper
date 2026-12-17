@@ -13,7 +13,7 @@ import {
 import { useBulkActions, useListings, useListActions } from './listHooks';
 import { BulkArea, ListCards, ListHeader } from './ListParts';
 
-export function ListPage({ mode }: { mode: ListMode }) {
+export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();

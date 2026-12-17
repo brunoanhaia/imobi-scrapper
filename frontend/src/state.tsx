@@ -29,7 +29,7 @@ export function useSession(): SessionContextValue {
   return value;
 }
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
@@ -116,7 +116,7 @@ export function useToast(): ToastContextValue {
   return value;
 }
 
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [message, setMessage] = useState<string | null>(null);
   const [tone, setTone] = useState<'dark' | 'offline'>('dark');
   const [undo, setUndo] = useState<(() => void | Promise<void>) | null>(null);
@@ -268,7 +268,7 @@ export function useOfflineQueue(): OfflineContextValue {
   return value;
 }
 
-export function OfflineProvider({ children }: { children: ReactNode }) {
+export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [online, setOnline] = useState(() => navigator.onLine);
   const { session } = useSession();
   const csrf = session?.authenticated && session.csrf;

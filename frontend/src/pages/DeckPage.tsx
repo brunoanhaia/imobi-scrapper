@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Filters } from '../components/Filters';
@@ -77,7 +85,7 @@ function useDeckRequest(
   return { data, setData, dataRef, generation, loading };
 }
 
-function DeckHeader({ query, total }: { query: string; total: number }) {
+function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>) {
   const suffix = query ? `?${query}` : '';
   return (
     <div className="page-head deck-head">
@@ -99,7 +107,7 @@ function DeckHeader({ query, total }: { query: string; total: number }) {
   );
 }
 
-function DeckFlash({ flash, onUndo }: { flash: FlashState; onUndo: () => void }) {
+function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () => void }>) {
   return (
     <div
       className={`flash flash-${flash.tone}`}
@@ -122,7 +130,7 @@ function DeckFlash({ flash, onUndo }: { flash: FlashState; onUndo: () => void })
   );
 }
 
-function DeckCardBody({ card }: { card: Card }) {
+function DeckCardBody({ card }: Readonly<{ card: Card }>) {
   return (
     <div className="deck-body">
       <div className="row">
@@ -149,25 +157,34 @@ interface DeckCardActionsProps {
   onDecide: (decision: TriageDecision) => void;
 }
 
-function DeckCardActions({ busy, onDecide }: DeckCardActionsProps) {
+function decisionText(decision: TriageDecision): { label: string; title: string } {
+  if (decision === 'no') return { label: 'Não', title: 'Não (←)' };
+  if (decision === 'maybe') return { label: 'Talvez', title: 'Talvez (Shift+↑)' };
+  return { label: 'Interessa', title: 'Interessa (→)' };
+}
+
+function DeckCardActions({ busy, onDecide }: Readonly<DeckCardActionsProps>) {
   return (
     <div className="deck-actions">
-      {DECISIONS.map((decision) => (
-        <button
-          key={decision}
-          type="button"
-          className={`btn ${decision}`}
-          data-decision={decision}
-          disabled={busy}
-          aria-label={decision === 'no' ? 'Não' : decision === 'maybe' ? 'Talvez' : 'Interessa'}
-          title={decision === 'no' ? 'Não (←)' : decision === 'maybe' ? 'Talvez (Shift+↑)' : 'Interessa (→)'}
-          onClick={() => {
-            onDecide(decision);
-          }}
-        >
-          <Icon name={decision} />
-        </button>
-      ))}
+      {DECISIONS.map((decision) => {
+        const text = decisionText(decision);
+        return (
+          <button
+            key={decision}
+            type="button"
+            className={`btn ${decision}`}
+            data-decision={decision}
+            disabled={busy}
+            aria-label={text.label}
+            title={text.title}
+            onClick={() => {
+              onDecide(decision);
+            }}
+          >
+            <Icon name={decision} />
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -195,16 +212,27 @@ function DeckCard({
   activeCardRef,
   suppressClickRef,
   onDecide,
-}: DeckCardProps) {
+}: Readonly<DeckCardProps>) {
   const navigate = useNavigate();
   const remaining = total - index;
+
+  const openCard = () => {
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
+    navigate(`/imovel/${card.id}`);
+  };
 
   const handleClick = (event: MouseEvent<DomForm>) => {
     if (Date.now() < suppressClickRef.current || !active) return;
     const target = eventElement(event.target);
     if (target?.closest('a, button, .deck-actions')) return;
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
-    navigate(`/imovel/${card.id}`);
+    openCard();
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<DomForm>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation();
+    openCard();
   };
 
   return (
@@ -214,10 +242,13 @@ function DeckCard({
       data-id={card.id}
       data-href={`/imovel/${card.id}`}
       data-remaining={remaining}
+      role="link"
+      tabIndex={0}
       onSubmit={(event) => {
         event.preventDefault();
       }}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       <Link className="media" to={`/imovel/${card.id}`}>
         <img
@@ -270,7 +301,7 @@ function DeckStage({
   suppressClickRef,
   onUndo,
   onDecide,
-}: DeckStageProps) {
+}: Readonly<DeckStageProps>) {
   return (
     <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
       {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
@@ -293,7 +324,7 @@ function DeckStage({
         );
       })}
       {loading && !data && <p className="deck-empty">Carregando…</p>}
-      {!loading && data && data.cards.length === 0 && (
+      {!loading && data?.cards.length === 0 && (
         <p className="deck-empty">Nenhum imóvel novo com esses filtros.</p>
       )}
     </div>
@@ -409,7 +440,8 @@ export function DeckPage() {
 
     const onPointerMove = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag) return;
+      if (drag.pointerId !== event.pointerId) return;
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) drag.moved = true;
@@ -425,7 +457,8 @@ export function DeckPage() {
 
     const finishDrag = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag) return;
+      if (drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
       const { el, card, x, y, moved } = drag;
       const dx = event.clientX - x;
@@ -453,7 +486,8 @@ export function DeckPage() {
 
     const onPointerCancel = (event: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag) return;
+      if (drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
       clearDragState(drag.el);
     };

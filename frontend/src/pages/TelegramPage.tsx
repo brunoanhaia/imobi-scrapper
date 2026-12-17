@@ -5,13 +5,13 @@ import { formatDateTime } from '../format';
 import { useSession } from '../state';
 import type { TelegramSettings } from '../types';
 
-function TelegramBadge({ data }: { data: TelegramSettings }) {
+function TelegramBadge({ data }: Readonly<{ data: TelegramSettings }>) {
   if (data.ready) return <span className="badge ok">ativo</span>;
   if (data.enabled) return <span className="badge bad">incompleto</span>;
   return <span className="badge">inativo</span>;
 }
 
-function TelegramStatus({ data, tz }: { data: TelegramSettings; tz: string }) {
+function TelegramStatus({ data, tz }: Readonly<{ data: TelegramSettings; tz: string }>) {
   return (
     <section className="block">
       <p>
@@ -199,7 +199,7 @@ export function TelegramPage() {
         </label>
 
         <label className="field-wide">
-          Token do bot
+          Token do bot{' '}
           <input
             className="form-control"
             disabled={settings.busy}
@@ -216,7 +216,7 @@ export function TelegramPage() {
         </label>
 
         <label className="field-wide">
-          Chat ID
+          Chat ID{' '}
           <input
             className="form-control"
             disabled={settings.busy}
@@ -232,7 +232,7 @@ export function TelegramPage() {
         </label>
 
         <label>
-          Horário do digest
+          Horário do digest{' '}
           <select
             disabled={settings.busy}
             value={settings.hour}

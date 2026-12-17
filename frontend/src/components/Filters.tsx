@@ -89,15 +89,15 @@ function FilterFields({
   form,
   update,
   options,
-}: {
+}: Readonly<{
   form: FilterFormState;
   update: UpdateForm;
   options: Options;
-}) {
+}>) {
   return (
     <>
       <label className="field-wide">
-        Buscar
+        Buscar{' '}
         <input
           name="q"
           value={form.q}
@@ -108,7 +108,7 @@ function FilterFields({
         />
       </label>
       <label>
-        Preço mín.
+        Preço mín.{' '}
         <input
           name="preco_min"
           inputMode="numeric"
@@ -120,7 +120,7 @@ function FilterFields({
         />
       </label>
       <label>
-        Preço máx.
+        Preço máx.{' '}
         <input
           name="preco_max"
           inputMode="numeric"
@@ -132,7 +132,7 @@ function FilterFields({
         />
       </label>
       <label>
-        Quartos (mín.)
+        Quartos (mín.){' '}
         <select
           value={form.bedrooms}
           onChange={(event) => {
@@ -148,7 +148,7 @@ function FilterFields({
         </select>
       </label>
       <label>
-        Vagas (mín.)
+        Vagas (mín.){' '}
         <select
           value={form.parking}
           onChange={(event) => {
@@ -164,7 +164,7 @@ function FilterFields({
         </select>
       </label>
       <label>
-        Área útil (mín.)
+        Área útil (mín.){' '}
         <input
           name="area_min"
           inputMode="numeric"
@@ -176,7 +176,7 @@ function FilterFields({
         />
       </label>
       <label>
-        Terreno (mín.)
+        Terreno (mín.){' '}
         <input
           name="terreno_min"
           inputMode="numeric"
@@ -188,7 +188,7 @@ function FilterFields({
         />
       </label>
       <label>
-        R$/m² máx.
+        R$/m² máx.{' '}
         <input
           name="ppm2_max"
           inputMode="numeric"
@@ -200,7 +200,7 @@ function FilterFields({
         />
       </label>
       <label>
-        Tipo
+        Tipo{' '}
         <select
           value={form.propertyType}
           onChange={(event) => {
@@ -216,7 +216,7 @@ function FilterFields({
         </select>
       </label>
       <label>
-        Fonte
+        Fonte{' '}
         <select
           value={form.sourceId}
           onChange={(event) => {
@@ -232,7 +232,7 @@ function FilterFields({
         </select>
       </label>
       <label className="field-wide">
-        Bairros
+        Bairros{' '}
         <select
           multiple
           size={8}
@@ -291,7 +291,7 @@ interface SavedFiltersProps {
   onSavedChange: () => void;
 }
 
-function SavedFilters({ savedFilters, query, onSavedChange }: SavedFiltersProps) {
+function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFiltersProps>) {
   const [savedName, setSavedName] = useState('');
   const [savedDefault, setSavedDefault] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
@@ -437,7 +437,7 @@ export function Filters({
   onApply,
   onClear,
   onSavedChange,
-}: FiltersProps) {
+}: Readonly<FiltersProps>) {
   const [open, setOpen] = useState(!filters.is_empty);
   const [form, setForm] = useState<FilterFormState>(() => formFromFilters(filters));
 
