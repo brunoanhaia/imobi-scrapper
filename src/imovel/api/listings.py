@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from sqlalchemy import select
@@ -23,23 +24,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 LIST_MODES = {"novos", "yes", "maybe", "no", "todos"}
-FILTER_PARAMS = (
-    "preco_min",
-    "preco_max",
-    "quartos",
-    "vagas",
-    "area_min",
-    "terreno_min",
-    "ppm2_max",
-    "tipo",
-    "fonte",
-    "bairro",
-    "q",
-    "novo",
-    "desconto",
-    "completo",
-)
-
 
 def _filters_payload(filters: Filters) -> dict:
     return {
@@ -99,7 +83,71 @@ def _next_cursor(cards: list[dict], sort: str) -> str | None:
     else:
         value = last["price" if sort == "price" else "sort_ppm2"]
     token = "null" if value is None else str(value)
-    return f"{token}:{last['id']}"
+    cursor = ":".join((token, str(last["id"])))
+    return cursor
+
+
+@dataclass(frozen=True)
+class _ListQuery:
+    mode: str
+    sort: str
+    page: int
+    before_id: int | None
+    cursor: str | None
+    explicit: set[str]
+    partial: bool
+    with_total: bool
+
+
+def _list_query(request: Request) -> _ListQuery:
+    mode = request.query_params.get("mode") or "novos"
+    if mode not in LIST_MODES:
+        mode = "novos"
+    page, before_id, cursor = _page_params(request)
+    partial = request.query_params.get("partial") == "1"
+    return _ListQuery(
+        mode=mode,
+        sort=_sort_for(mode, request),
+        page=page,
+        before_id=before_id,
+        cursor=cursor,
+        explicit=set(request.query_params.keys()) - {"mode"},
+        partial=partial,
+        with_total=not partial and request.query_params.get("with_total") != "false",
+    )
+
+
+def _resolve_filters(session, request: Request, query: _ListQuery) -> tuple[Filters, bool]:
+    filters = Filters.from_params(request.query_params)
+    if query.mode == "novos" and not query.explicit:
+        saved_default = default_query(session)
+        if saved_default:
+            return Filters.from_query_string(saved_default), True
+    return filters, False
+
+
+def _fetch_listing_page(session, filters: Filters, query: _ListQuery, settings):
+    fetch_kwargs: dict = {
+        "mode": query.mode,
+        "page": query.page,
+        "sort": query.sort,
+        "with_total": query.with_total,
+        "settings": settings,
+    }
+    if query.before_id is not None:
+        fetch_kwargs["before_id"] = query.before_id
+    if query.cursor:
+        fetch_kwargs["cursor"] = query.cursor
+    return fetch_cards(session, filters, **fetch_kwargs)
+
+
+def _listing_extras(session, query: _ListQuery, settings):
+    if query.partial:
+        return {"neighborhoods": [], "sources": []}, [], ""
+    options = filter_options(session)
+    saved = _saved_payload(session)
+    health_banner = banner_message(source_health(session, settings))
+    return options, saved, health_banner
 
 
 @router.get("/listings")
@@ -107,46 +155,19 @@ def listings(request: Request) -> dict:
     """Paginated listing cards for one triage mode."""
     ensure_auth(request)
     settings = settings_of(request)
-    mode = request.query_params.get("mode") or "novos"
-    if mode not in LIST_MODES:
-        mode = "novos"
-    sort = _sort_for(mode, request)
-    page, before_id, cursor = _page_params(request)
-    explicit = set(request.query_params.keys()) - {"mode"}
-    partial = request.query_params.get("partial") == "1"
-    with_total = not partial and request.query_params.get("with_total") != "false"
-
-    load_default = False
+    query = _list_query(request)
     with session_scope(settings) as session:
-        filters = Filters.from_params(request.query_params)
-        if mode == "novos" and not explicit:
-            saved_default = default_query(session)
-            if saved_default:
-                filters = Filters.from_query_string(saved_default)
-                load_default = True
-        fetch_kwargs: dict = {
-            "mode": mode,
-            "page": page,
-            "sort": sort,
-            "with_total": with_total,
-            "settings": settings,
-        }
-        if before_id is not None:
-            fetch_kwargs["before_id"] = before_id
-        if cursor:
-            fetch_kwargs["cursor"] = cursor
-        cards, has_next, total = fetch_cards(session, filters, **fetch_kwargs)
-        options = {"neighborhoods": [], "sources": []} if partial else filter_options(session)
-        saved = [] if partial else _saved_payload(session)
-        health_banner = "" if partial else banner_message(source_health(session, settings))
+        filters, load_default = _resolve_filters(session, request, query)
+        cards, has_next, total = _fetch_listing_page(session, filters, query, settings)
+        options, saved, health_banner = _listing_extras(session, query, settings)
     return {
-        "mode": mode,
-        "sort": sort,
+        "mode": query.mode,
+        "sort": query.sort,
         "cards": cards,
-        "has_next": has_next and page < MAX_PAGE,
+        "has_next": has_next and query.page < MAX_PAGE,
         "total": total,
-        "page": page,
-        "next_cursor": _next_cursor(cards, sort) if has_next else None,
+        "page": query.page,
+        "next_cursor": _next_cursor(cards, query.sort) if has_next else None,
         "query": filters.as_query(),
         "filters": _filters_payload(filters),
         "options": options,

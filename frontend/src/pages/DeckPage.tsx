@@ -1,60 +1,55 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Filters } from '../components/Filters';
 import { Icon } from '../components/Icon';
+import { handleImageFallback } from '../components/Card';
 import { useLayoutContext } from '../components/Layout';
+import {
+  applyDragFeedback,
+  clearDragState,
+  dragFeedback,
+  eventElement,
+  finalSwipeDecision,
+  flyClass,
+  isEditableTarget,
+  isInteractiveTarget,
+  keyboardDecision,
+  type DragState,
+  type TriageDecision,
+} from '../deck';
+import type { DomDiv, DomForm } from '../dom';
 import { brl, intOrDash, safeHttpUrl, typeLabel } from '../format';
 import { useToast } from '../state';
-import type { Card, DeckResponse, Decision } from '../types';
+import type { Card, DeckResponse } from '../types';
 
-const DECISION_LABELS: Record<Exclude<Decision, 'seen'>, string> = {
-  yes: 'Interessa',
-  maybe: 'Talvez',
-  no: 'Não',
-};
+const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
+
+function savedLabel(tone: TriageDecision): string {
+  if (tone === 'yes') return 'Interessa';
+  if (tone === 'maybe') return 'Talvez';
+  return 'Não';
+}
 
 interface FlashState {
-  tone: 'yes' | 'maybe' | 'no' | 'error';
+  tone: TriageDecision | 'error';
   decidedId?: number;
 }
 
-export function DeckPage() {
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const { setHealthBanner } = useLayoutContext();
-  const { showToast } = useToast();
+function useDeckRequest(
+  searchString: string,
+  reloadTick: number,
+  // eslint-disable-next-line no-unused-vars
+  setHealthBanner: (value: string) => void,
+  // eslint-disable-next-line no-unused-vars
+  showToast: (message: string) => void,
+) {
   const [data, setData] = useState<DeckResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<FlashState | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
-  const deckRef = useRef<HTMLDivElement | null>(null);
-  const activeCardRef = useRef<HTMLFormElement | null>(null);
-  const dragRef = useRef<{
-    el: HTMLFormElement;
-    card: Card;
-    x: number;
-    y: number;
-    pointerId: number;
-    moved: boolean;
-  } | null>(null);
-  const suppressClickRef = useRef(0);
-  const busyRef = useRef(false);
   const dataRef = useRef<DeckResponse | null>(null);
   const generation = useRef(0);
+  dataRef.current = data;
 
-  useEffect(() => {
-    return () => setHealthBanner('');
-  }, [setHealthBanner]);
-
-  useEffect(() => {
-    if (!flash) return;
-    const timer = window.setTimeout(() => setFlash(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [flash]);
-
-  const searchString = searchParams.toString();
   useEffect(() => {
     const request = ++generation.current;
     setLoading(true);
@@ -78,12 +73,274 @@ export function DeckPage() {
     };
   }, [searchString, reloadTick, setHealthBanner, showToast]);
 
+  return { data, setData, dataRef, generation, loading };
+}
+
+function DeckHeader({ query, total }: { query: string; total: number }) {
+  const suffix = query ? `?${query}` : '';
+  return (
+    <div className="page-head deck-head">
+      <div>
+        <h1>Descobrir</h1>
+        <p className="deck-progress">
+          <span id="deck-progress">{total}</span> restantes
+        </p>
+      </div>
+      <div className="deck-head-actions">
+        <Link className="icon-btn" to={`/novos${suffix}`} title="Ver em lista" aria-label="Ver em lista">
+          <Icon name="list" />
+        </Link>
+        <Link className="icon-btn active" to={`/deck${suffix}`} title="Modo deck" aria-label="Modo deck">
+          <Icon name="deck" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function DeckFlash({ flash, onUndo }: { flash: FlashState; onUndo: () => void }) {
+  return (
+    <div
+      className={`flash flash-${flash.tone}`}
+      aria-live="polite"
+      role={flash.tone === 'error' ? 'alert' : undefined}
+    >
+      {flash.tone === 'error' ? (
+        <span>Não deu para salvar. Tente de novo.</span>
+      ) : (
+        <>
+          <span>✓ {savedLabel(flash.tone)} salvo</span>
+          {flash.decidedId && (
+            <button type="button" className="flash-undo" onClick={onUndo}>
+              Desfazer
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function DeckCardBody({ card }: { card: Card }) {
+  return (
+    <div className="deck-body">
+      <div className="row">
+        <strong className="price">R$ {brl(card.price)}</strong>
+        {card.price_per_sqm !== null && (
+          <span className="ppm2">R$ {brl(card.price_per_sqm)}/m²</span>
+        )}
+      </div>
+      <p className="meta strong">
+        {card.neighborhood} · {typeLabel(card.property_type)}
+      </p>
+      <p className="meta">
+        {intOrDash(card.bedrooms)} q · {intOrDash(card.bathrooms)} ban · {intOrDash(card.parking)}{' '}
+        vaga · {intOrDash(card.area_usable)} m²
+        {card.area_land ? ` · terreno ${intOrDash(card.area_land)} m²` : ''}
+      </p>
+    </div>
+  );
+}
+
+interface DeckCardActionsProps {
+  busy: boolean;
+  // eslint-disable-next-line no-unused-vars
+  onDecide: (decision: TriageDecision) => void;
+}
+
+function DeckCardActions({ busy, onDecide }: DeckCardActionsProps) {
+  return (
+    <div className="deck-actions">
+      {DECISIONS.map((decision) => (
+        <button
+          key={decision}
+          type="button"
+          className={`btn ${decision}`}
+          data-decision={decision}
+          disabled={busy}
+          aria-label={decision === 'no' ? 'Não' : decision === 'maybe' ? 'Talvez' : 'Interessa'}
+          title={decision === 'no' ? 'Não (←)' : decision === 'maybe' ? 'Talvez (Shift+↑)' : 'Interessa (→)'}
+          onClick={() => {
+            onDecide(decision);
+          }}
+        >
+          <Icon name={decision} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface DeckCardProps {
+  card: Card;
+  index: number;
+  total: number;
+  active: boolean;
+  failed: boolean;
+  busy: boolean;
+  activeCardRef: RefObject<DomForm | null>;
+  suppressClickRef: RefObject<number>;
+  // eslint-disable-next-line no-unused-vars
+  onDecide: (card: Card, decision: TriageDecision, el: DomForm | null) => void;
+}
+
+function DeckCard({
+  card,
+  index,
+  total,
+  active,
+  failed,
+  busy,
+  activeCardRef,
+  suppressClickRef,
+  onDecide,
+}: DeckCardProps) {
+  const navigate = useNavigate();
+  const remaining = total - index;
+
+  const handleClick = (event: MouseEvent<DomForm>) => {
+    if (Date.now() < suppressClickRef.current || !active) return;
+    const target = eventElement(event.target);
+    if (target?.closest('a, button, .deck-actions')) return;
+    void navigate(`/imovel/${card.id}`);
+  };
+
+  return (
+    <form
+      ref={active ? activeCardRef : undefined}
+      className={`deck-card${active ? ' is-active' : ''}${failed ? ' card-failed' : ''}`}
+      data-id={card.id}
+      data-href={`/imovel/${card.id}`}
+      data-remaining={remaining}
+      onSubmit={(event) => {
+        event.preventDefault();
+      }}
+      onClick={handleClick}
+    >
+      <Link className="media" to={`/imovel/${card.id}`}>
+        <img
+          className="deck-photo"
+          draggable={false}
+          src={card.photo_large_url || '/static/placeholder.svg'}
+          alt=""
+          fetchPriority={active ? 'high' : 'low'}
+          onDragStart={(event) => {
+            event.preventDefault();
+          }}
+          onError={handleImageFallback}
+        />
+        <span className="badge source">{card.source_id}</span>
+        {card.sources_count > 1 && (
+          <span className="badge multi">{card.sources_count} sites</span>
+        )}
+      </Link>
+      <DeckCardBody card={card} />
+      <DeckCardActions
+        busy={busy}
+        onDecide={(decision) => {
+          onDecide(card, decision, active ? activeCardRef.current : null);
+        }}
+      />
+    </form>
+  );
+}
+
+interface DeckStageProps {
+  deckRef: RefObject<DomDiv | null>;
+  data: DeckResponse | null;
+  loading: boolean;
+  flash: FlashState | null;
+  busy: boolean;
+  activeCardRef: RefObject<DomForm | null>;
+  suppressClickRef: RefObject<number>;
+  onUndo: () => void;
+  // eslint-disable-next-line no-unused-vars
+  onDecide: (card: Card, decision: TriageDecision, el: DomForm | null) => void;
+}
+
+function DeckStage({
+  deckRef,
+  data,
+  loading,
+  flash,
+  busy,
+  activeCardRef,
+  suppressClickRef,
+  onUndo,
+  onDecide,
+}: DeckStageProps) {
+  return (
+    <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
+      {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
+      {data?.cards.map((card, index) => {
+        const active = index === 0;
+        const failed = flash?.tone === 'error' && active;
+        return (
+          <DeckCard
+            key={card.id}
+            card={card}
+            index={index}
+            total={data.total}
+            active={active}
+            failed={failed}
+            busy={busy}
+            activeCardRef={activeCardRef}
+            suppressClickRef={suppressClickRef}
+            onDecide={onDecide}
+          />
+        );
+      })}
+      {loading && !data && <p className="deck-empty">Carregando…</p>}
+      {!loading && data && data.cards.length === 0 && (
+        <p className="deck-empty">Nenhum imóvel novo com esses filtros.</p>
+      )}
+    </div>
+  );
+}
+
+export function DeckPage() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { setHealthBanner } = useLayoutContext();
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<FlashState | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const deckRef = useRef<DomDiv | null>(null);
+  const activeCardRef = useRef<DomForm | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const suppressClickRef = useRef(0);
+  const busyRef = useRef(false);
+  const searchString = searchParams.toString();
+  const { data, setData, dataRef, generation, loading } = useDeckRequest(
+    searchString,
+    reloadTick,
+    setHealthBanner,
+    showToast,
+  );
+
+  useEffect(() => {
+    return () => {
+      setHealthBanner('');
+    };
+  }, [setHealthBanner]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => {
+      setFlash(null);
+    }, 6000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [flash]);
+
   const decide = useCallback(
-    async (card: Card, decision: Exclude<Decision, 'seen'>, el?: HTMLFormElement | null) => {
-      if (busyRef.current || dataRef.current?.cards[0]?.id !== card.id) return;
+    async (card: Card, decision: TriageDecision, el: DomForm | null) => {
+      if (busyRef.current || dataRef.current?.cards.at(0)?.id !== card.id) return;
       busyRef.current = true;
       setBusy(true);
-      if (el) el.classList.add('flying', `fly-${decision === 'yes' ? 'right' : decision === 'no' ? 'left' : 'up'}`);
+      if (el) el.classList.add('flying', flyClass(decision));
       try {
         await api(`/api/listings/${card.id}/triage`, {
           method: 'POST',
@@ -91,27 +348,26 @@ export function DeckPage() {
         });
         generation.current++;
         const current = dataRef.current;
-        if (current?.cards[0]?.id === card.id) {
-          const next = { ...current, cards: current.cards.slice(1), total: Math.max(0, current.total - 1) };
+        if (current.cards.at(0)?.id === card.id) {
+          const next = {
+            ...current,
+            cards: current.cards.slice(1),
+            total: Math.max(0, current.total - 1),
+          };
           dataRef.current = next;
           setData(next);
         }
         setFlash({ tone: decision, decidedId: card.id });
         setReloadTick((tick) => tick + 1);
       } catch {
-        if (el) {
-          el.classList.remove('flying', 'fly-right', 'fly-left', 'fly-up');
-          el.classList.remove('dragging', 'drag-left', 'drag-right', 'drag-up');
-          delete el.dataset.decision;
-          el.style.transform = '';
-        }
+        if (el) clearDragState(el);
         setFlash({ tone: 'error' });
       } finally {
         busyRef.current = false;
         setBusy(false);
       }
     },
-    [],
+    [dataRef, generation, setData],
   );
 
   const undo = useCallback(async () => {
@@ -131,10 +387,9 @@ export function DeckPage() {
     if (!deck) return;
 
     const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as HTMLElement;
-      const el = target.closest('form.deck-card.is-active') as HTMLFormElement | null;
-      if (!el) return;
-      if (target.closest('.deck-actions')) return;
+      const target = eventElement(event.target);
+      const el = target?.closest<DomForm>('form.deck-card.is-active') ?? null;
+      if (!el || target?.closest('.deck-actions')) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const card = dataRef.current?.cards.find((item) => item.id === Number(el.dataset.id));
       if (!card) return;
@@ -147,7 +402,7 @@ export function DeckPage() {
         moved: false,
       };
       el.classList.add('dragging');
-      el.setPointerCapture?.(event.pointerId);
+      el.setPointerCapture(event.pointerId);
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -155,24 +410,18 @@ export function DeckPage() {
       if (!drag || drag.pointerId !== event.pointerId) return;
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
-      const width = drag.el.offsetWidth || 1;
-      const height = drag.el.offsetHeight || 1;
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) drag.moved = true;
       drag.el.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${dx / 20}deg)`;
-      let feedback: string | null = null;
-      if (Math.abs(dx) > width * 0.35) feedback = dx > 0 ? 'yes' : 'no';
-      else if (dy < -height * 0.25) feedback = 'maybe';
-      else if (dx > width * 0.12) feedback = 'yes';
-      else if (dx < -width * 0.12) feedback = 'no';
-      else if (dy < -height * 0.25 * 0.6) feedback = 'maybe';
-      if (feedback) drag.el.dataset.decision = feedback;
-      else delete drag.el.dataset.decision;
-      drag.el.classList.toggle('drag-right', feedback === 'yes');
-      drag.el.classList.toggle('drag-left', feedback === 'no');
-      drag.el.classList.toggle('drag-up', feedback === 'maybe');
+      const feedback = dragFeedback(
+        dx,
+        dy,
+        drag.el.offsetWidth || 1,
+        drag.el.offsetHeight || 1,
+      );
+      applyDragFeedback(drag.el, feedback);
     };
 
-    const finish = (event: PointerEvent) => {
+    const finishDrag = (event: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
@@ -183,59 +432,54 @@ export function DeckPage() {
         suppressClickRef.current = Date.now() + 400;
         el.classList.remove('dragging');
       }
-      const width = el.offsetWidth || 1;
-      const height = el.offsetHeight || 1;
-      let decision: Exclude<Decision, 'seen'> | null = null;
-      if (Math.abs(dx) > width * 0.35) decision = dx > 0 ? 'yes' : 'no';
-      else if (dy < -height * 0.25) decision = 'maybe';
+      const decision = finalSwipeDecision(
+        dx,
+        dy,
+        el.offsetWidth || 1,
+        el.offsetHeight || 1,
+      );
       if (decision) {
-        decide(card, decision, el).catch(() => undefined);
+        void decide(card, decision, el);
         return;
       }
-      el.classList.remove('dragging', 'drag-left', 'drag-right', 'drag-up');
-      delete el.dataset.decision;
+      clearDragState(el);
       el.classList.add('snap-back');
       window.setTimeout(() => {
         el.classList.remove('snap-back');
-        el.style.transform = '';
       }, 220);
-      el.style.transform = '';
     };
 
     const onPointerCancel = (event: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
-      drag.el.classList.remove('dragging', 'drag-left', 'drag-right', 'drag-up');
-      delete drag.el.dataset.decision;
-      drag.el.style.transform = '';
+      clearDragState(drag.el);
     };
 
     deck.addEventListener('pointerdown', onPointerDown);
     deck.addEventListener('pointermove', onPointerMove);
-    deck.addEventListener('pointerup', finish);
+    deck.addEventListener('pointerup', finishDrag);
     deck.addEventListener('pointercancel', onPointerCancel);
-    const preventDrag = (event: Event) => event.preventDefault();
+    const preventDrag = (event: Event) => {
+      event.preventDefault();
+    };
     deck.addEventListener('dragstart', preventDrag);
     return () => {
       deck.removeEventListener('pointerdown', onPointerDown);
       deck.removeEventListener('pointermove', onPointerMove);
-      deck.removeEventListener('pointerup', finish);
+      deck.removeEventListener('pointerup', finishDrag);
       deck.removeEventListener('pointercancel', onPointerCancel);
       deck.removeEventListener('dragstart', preventDrag);
     };
-  }, [decide]);
+  }, [dataRef, decide]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
-      const target = event.target as HTMLElement | null;
-      const editable = Boolean(target?.closest?.('input, textarea, select, [contenteditable]'));
-      const cards = dataRef.current?.cards ?? [];
-      const active = cards[0];
+      const active = dataRef.current?.cards.at(0);
       if (!active) return;
       if (event.key === 'Enter') {
-        if (target?.closest?.('input, textarea, select, button, a, [contenteditable]')) return;
+        if (isInteractiveTarget(event.target)) return;
         const external = safeHttpUrl(active.url);
         if (external !== '#') {
           event.preventDefault();
@@ -243,193 +487,57 @@ export function DeckPage() {
         }
         return;
       }
-      if (editable) return;
-      let decision: Exclude<Decision, 'seen'> | null = null;
-      if (event.key === 'ArrowUp' && event.shiftKey) decision = 'maybe';
-      else if (event.key === 'ArrowLeft') decision = 'no';
-      else if (event.key === 'ArrowRight') decision = 'yes';
+      if (isEditableTarget(event.target)) return;
+      const decision = keyboardDecision(event);
       if (!decision) return;
       event.preventDefault();
-      decide(active, decision, activeCardRef.current).catch(() => undefined);
+      void decide(active, decision, activeCardRef.current);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [decide]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [dataRef, decide]);
 
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
-    navigate(query ? `/deck?${query}` : '/deck');
+    void navigate(query ? `/deck?${query}` : '/deck');
   };
-
-  const sortParam = '';
 
   return (
     <>
-      <div className="page-head deck-head">
-        <div>
-          <h1>Descobrir</h1>
-          <p className="deck-progress">
-            <span id="deck-progress">{data?.total ?? 0}</span> restantes
-          </p>
-        </div>
-        <div className="deck-head-actions">
-          <Link
-            className="icon-btn"
-            to={`/novos${data?.query ? `?${data.query}` : ''}`}
-            title="Ver em lista"
-            aria-label="Ver em lista"
-          >
-            <Icon name="list" />
-          </Link>
-          <Link
-            className="icon-btn active"
-            to={`/deck${data?.query ? `?${data.query}` : ''}`}
-            title="Modo deck"
-            aria-label="Modo deck"
-          >
-            <Icon name="deck" />
-          </Link>
-        </div>
-      </div>
-
+      <DeckHeader query={data?.query ?? ''} total={data?.total ?? 0} />
       {data && (
         <Filters
           filters={data.filters}
           options={data.options}
           savedFilters={[]}
           query={data.query}
-          sort={sortParam}
+          sort=""
           onApply={applyFilters}
-          onClear={() => navigate('/deck')}
-          onSavedChange={() => setReloadTick((tick) => tick + 1)}
+          onClear={() => {
+            void navigate('/deck');
+          }}
+          onSavedChange={() => {
+            setReloadTick((tick) => tick + 1);
+          }}
         />
       )}
-
-      <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
-        {flash && (
-          <div
-            className={`flash flash-${flash.tone}`}
-            aria-live="polite"
-            role={flash.tone === 'error' ? 'alert' : undefined}
-          >
-            {flash.tone === 'error' ? (
-              <span>Não deu para salvar. Tente de novo.</span>
-            ) : (
-              <>
-                <span>✓ {DECISION_LABELS[flash.tone]} salvo</span>
-                {flash.decidedId && (
-                  <button type="button" className="flash-undo" onClick={() => undo()}>
-                    Desfazer
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {data &&
-          data.cards.map((card, index) => {
-            const active = index === 0;
-            const failed = flash?.tone === 'error' && active;
-            const remaining = data.total - index;
-            return (
-              <form
-                key={card.id}
-                ref={active ? activeCardRef : undefined}
-                className={`deck-card${active ? ' is-active' : ''}${failed ? ' card-failed' : ''}`}
-                data-id={card.id}
-                data-href={`/imovel/${card.id}`}
-                data-remaining={remaining}
-                onSubmit={(event) => event.preventDefault()}
-                onClick={(event) => {
-                  if (Date.now() < suppressClickRef.current) return;
-                  if (!active) return;
-                  const target = event.target as HTMLElement;
-                  if (target.closest('a, button, .deck-actions')) return;
-                  navigate(`/imovel/${card.id}`);
-                }}
-              >
-                <Link className="media" to={`/imovel/${card.id}`}>
-                  <img
-                    className="deck-photo"
-                    draggable={false}
-                    src={card.photo_large_url || '/static/placeholder.svg'}
-                    alt=""
-                    fetchPriority={active ? 'high' : 'low'}
-                    onDragStart={(event) => event.preventDefault()}
-                    onError={(event) => {
-                      if (!event.currentTarget.src.endsWith('/static/placeholder.svg')) {
-                        event.currentTarget.src = '/static/placeholder.svg';
-                      }
-                    }}
-                  />
-                  <span className="badge source">{card.source_id}</span>
-                  {card.sources_count > 1 && (
-                    <span className="badge multi">{card.sources_count} sites</span>
-                  )}
-                </Link>
-
-                <div className="deck-body">
-                  <div className="row">
-                    <strong className="price">R$ {brl(card.price)}</strong>
-                    {card.price_per_sqm !== null && (
-                      <span className="ppm2">R$ {brl(card.price_per_sqm)}/m²</span>
-                    )}
-                  </div>
-                  <p className="meta strong">
-                    {card.neighborhood} · {typeLabel(card.property_type)}
-                  </p>
-                  <p className="meta">
-                    {intOrDash(card.bedrooms)} q · {intOrDash(card.bathrooms)} ban ·{' '}
-                    {intOrDash(card.parking)} vaga · {intOrDash(card.area_usable)} m²
-                    {card.area_land ? ` · terreno ${intOrDash(card.area_land)} m²` : ''}
-                  </p>
-                </div>
-
-                <div className="deck-actions">
-                  <button
-                    type="button"
-                    className="btn no"
-                    data-decision="no"
-                    disabled={busy}
-                    aria-label="Não"
-                    title="Não (←)"
-                    onClick={() => decide(card, 'no', active ? activeCardRef.current : null)}
-                  >
-                    <Icon name="no" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn maybe"
-                    data-decision="maybe"
-                    disabled={busy}
-                    aria-label="Talvez"
-                    title="Talvez (Shift+↑)"
-                    onClick={() => decide(card, 'maybe', active ? activeCardRef.current : null)}
-                  >
-                    <Icon name="maybe" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn yes"
-                    data-decision="yes"
-                    disabled={busy}
-                    aria-label="Interessa"
-                    title="Interessa (→)"
-                    onClick={() => decide(card, 'yes', active ? activeCardRef.current : null)}
-                  >
-                    <Icon name="yes" />
-                  </button>
-                </div>
-              </form>
-            );
-          })}
-
-        {loading && !data && <p className="deck-empty">Carregando…</p>}
-        {!loading && data && data.cards.length === 0 && (
-          <p className="deck-empty">Nenhum imóvel novo com esses filtros.</p>
-        )}
-      </div>
+      <DeckStage
+        deckRef={deckRef}
+        data={data}
+        loading={loading}
+        flash={flash}
+        busy={busy}
+        activeCardRef={activeCardRef}
+        suppressClickRef={suppressClickRef}
+        onUndo={() => {
+          void undo();
+        }}
+        onDecide={(chosen, decision, el) => {
+          void decide(chosen, decision, el);
+        }}
+      />
     </>
   );
 }

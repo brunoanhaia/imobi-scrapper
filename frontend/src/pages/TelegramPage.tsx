@@ -5,9 +5,35 @@ import { formatDateTime } from '../format';
 import { useSession } from '../state';
 import type { TelegramSettings } from '../types';
 
-export function TelegramPage() {
-  const { session } = useSession();
-  const tz = session?.tz ?? 'America/Sao_Paulo';
+function TelegramBadge({ data }: { data: TelegramSettings }) {
+  if (data.ready) return <span className="badge ok">ativo</span>;
+  if (data.enabled) return <span className="badge bad">incompleto</span>;
+  return <span className="badge">inativo</span>;
+}
+
+function TelegramStatus({ data, tz }: { data: TelegramSettings; tz: string }) {
+  return (
+    <section className="block">
+      <p>
+        <TelegramBadge data={data} /> · Token: {data.token_source}
+        {data.hint ? ` (${data.hint})` : ''} · Último teste: {data.last_test}
+      </p>
+      {data.digest && (
+        <p>
+          Último digest: {formatDateTime(data.digest.created_at, tz)} · {data.digest.status}
+          {data.digest.error && (
+            <>
+              <br />
+              <small>{data.digest.error}</small>
+            </>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function useTelegramSettings() {
   const [data, setData] = useState<TelegramSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
@@ -49,10 +75,7 @@ export function TelegramPage() {
     };
   }, [apply]);
 
-  const run = async (
-    action: () => Promise<TelegramSettings>,
-    fallbackError: string,
-  ): Promise<boolean> => {
+  const run = async (action: () => Promise<TelegramSettings>, fallbackError: string) => {
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -84,28 +107,60 @@ export function TelegramPage() {
     });
   };
 
-  const test = () => {
-    run(
-      () => api<TelegramSettings>('/api/settings/telegram/test', { method: 'POST', json: {} }),
-      'Não foi possível enviar o teste.',
-    );
+  const runSimple = (action: () => Promise<TelegramSettings>, fallbackError: string) => {
+    void run(action, fallbackError);
   };
 
-  const disable = () => {
-    run(
-      () => api<TelegramSettings>('/api/settings/telegram/disable', { method: 'POST', json: {} }),
-      'Não foi possível desativar.',
-    );
+  return {
+    data,
+    loading,
+    enabled,
+    setEnabled,
+    chatId,
+    setChatId,
+    token,
+    setToken,
+    hour,
+    setHour,
+    busy,
+    error,
+    message,
+    save,
+    test: () => {
+      runSimple(
+        () => api<TelegramSettings>('/api/settings/telegram/test', { method: 'POST', json: {} }),
+        'Não foi possível enviar o teste.',
+      );
+    },
+    disable: () => {
+      runSimple(
+        () =>
+          api<TelegramSettings>('/api/settings/telegram/disable', {
+            method: 'POST',
+            json: {},
+          }),
+        'Não foi possível desativar.',
+      );
+    },
+    removeToken: () => {
+      runSimple(
+        () =>
+          api<TelegramSettings>('/api/settings/telegram/token', {
+            method: 'DELETE',
+          }),
+        'Não foi possível remover o token.',
+      );
+    },
   };
+}
 
-  const removeToken = () => {
-    run(
-      () => api<TelegramSettings>('/api/settings/telegram/token', { method: 'DELETE' }),
-      'Não foi possível remover o token.',
-    );
-  };
+export function TelegramPage() {
+  const { session } = useSession();
+  const tz = session?.tz ?? 'America/Sao_Paulo';
+  const settings = useTelegramSettings();
+  const { data } = settings;
 
-  if (loading && !data) return <p className="empty">Carregando…</p>;
+  if (settings.loading && !data) return <p className="empty">Carregando…</p>;
 
   return (
     <>
@@ -117,51 +172,28 @@ export function TelegramPage() {
           </Link>
         </div>
       </div>
-
-      {message && <output className="notice">{message}</output>}
-      {error && (
+      {settings.message && <output className="notice">{settings.message}</output>}
+      {settings.error && (
         <p className="warn" role="alert">
-          {error}
+          {settings.error}
         </p>
       )}
       {data?.env_disabled && (
-        <p className="warn">Envio desabilitado pelo ambiente (<code>DIGEST_ENABLED=false</code>).</p>
+        <p className="warn">
+          Envio desabilitado pelo ambiente (<code>DIGEST_ENABLED=false</code>).
+        </p>
       )}
+      {data && <TelegramStatus data={data} tz={tz} />}
 
-      {data && (
-        <section className="block">
-          <p>
-            {data.ready ? (
-              <span className="badge ok">ativo</span>
-            ) : data.enabled ? (
-              <span className="badge bad">incompleto</span>
-            ) : (
-              <span className="badge">inativo</span>
-            )}{' '}
-            · Token: {data.token_source}
-            {data.hint ? ` (${data.hint})` : ''} · Último teste: {data.last_test}
-          </p>
-          {data.digest && (
-            <p>
-              Último digest: {formatDateTime(data.digest.created_at, tz)} · {data.digest.status}
-              {data.digest.error && (
-                <>
-                  <br />
-                  <small>{data.digest.error}</small>
-                </>
-              )}
-            </p>
-          )}
-        </section>
-      )}
-
-      <form className="block form-grid" onSubmit={save}>
+      <form className="block form-grid" onSubmit={settings.save}>
         <label className="field-wide">
           <input
-            disabled={busy}
+            disabled={settings.busy}
             type="checkbox"
-            checked={enabled}
-            onChange={(event) => setEnabled(event.target.checked)}
+            checked={settings.enabled}
+            onChange={(event) => {
+              settings.setEnabled(event.target.checked);
+            }}
           />{' '}
           Ativar envio pelo Telegram
         </label>
@@ -169,12 +201,15 @@ export function TelegramPage() {
         <label className="field-wide">
           Token do bot
           <input
-            disabled={busy}
+            className="form-control"
+            disabled={settings.busy}
             type="password"
             autoComplete="off"
             spellCheck={false}
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
+            value={settings.token}
+            onChange={(event) => {
+              settings.setToken(event.target.value);
+            }}
             placeholder={data?.hint ? `•••••••• ${data.hint}` : '123456789:AA...'}
           />
           <small>Crie um bot com @BotFather. O token é cifrado no banco e nunca é exibido.</small>
@@ -183,9 +218,12 @@ export function TelegramPage() {
         <label className="field-wide">
           Chat ID
           <input
-            disabled={busy}
-            value={chatId}
-            onChange={(event) => setChatId(event.target.value)}
+            className="form-control"
+            disabled={settings.busy}
+            value={settings.chatId}
+            onChange={(event) => {
+              settings.setChatId(event.target.value);
+            }}
             placeholder="-1001234567890"
           />
           <small>
@@ -195,7 +233,13 @@ export function TelegramPage() {
 
         <label>
           Horário do digest
-          <select disabled={busy} value={hour} onChange={(event) => setHour(event.target.value)}>
+          <select
+            disabled={settings.busy}
+            value={settings.hour}
+            onChange={(event) => {
+              settings.setHour(event.target.value);
+            }}
+          >
             {Array.from({ length: 24 }, (_, index) => index).map((value) => (
               <option key={value} value={value}>
                 {String(value).padStart(2, '0')}:00
@@ -205,20 +249,35 @@ export function TelegramPage() {
         </label>
 
         <div className="filter-actions field-wide">
-          <button className="btn yes" type="submit" disabled={busy}>
+          <button className="btn yes" type="submit" disabled={settings.busy}>
             Salvar
           </button>
-          <button className="btn ghost" type="button" disabled={busy} onClick={test}>
+          <button
+            className="btn ghost"
+            type="button"
+            disabled={settings.busy}
+            onClick={settings.test}
+          >
             Enviar teste
           </button>
         </div>
       </form>
 
       <section className="block">
-        <button className="btn no" type="button" disabled={busy} onClick={disable}>
+        <button
+          className="btn no"
+          type="button"
+          disabled={settings.busy}
+          onClick={settings.disable}
+        >
           Desativar envio
         </button>{' '}
-        <button className="btn ghost" type="button" disabled={busy} onClick={removeToken}>
+        <button
+          className="btn ghost"
+          type="button"
+          disabled={settings.busy}
+          onClick={settings.removeToken}
+        >
           Remover token
         </button>
         <p className="bulk-hint">

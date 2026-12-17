@@ -83,7 +83,7 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
     return impl(settings, listing_id, backup)
 
 
-def _spa(request: Request) -> Response:
+def _spa(_request: Request) -> Response:
     if not INDEX_HTML.is_file():
         return HTMLResponse(
             "<h1>Frontend não compilado</h1><p>Execute <code>npm run build</code> em "

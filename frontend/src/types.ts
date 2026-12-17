@@ -233,7 +233,7 @@ export interface StatusResponse {
   sources: SourceHealth[];
   degraded: SourceHealth[];
   banner: string;
-  image_stats: Record<string, number>;
+  image_stats: Record<string, number | undefined>;
   digest: DigestInfo | null;
   tz: string;
 }

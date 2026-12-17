@@ -15,7 +15,7 @@ from ..web.common import CSRF_HEADER, csrf_token, verify_csrf
 
 
 def ensure_auth(request: Request) -> None:
-    """API callers get a JSON 401 instead of an HTML redirect."""
+    """Return a JSON 401 for unauthenticated API callers instead of an HTML redirect."""
     if not request.session.get("authenticated"):
         raise HTTPException(status_code=401, detail="não autenticado")
 
@@ -34,7 +34,7 @@ def settings_of(request: Request) -> Settings:
 def session_payload(request: Request) -> dict:
     """Bootstrap data the React shell needs before rendering any route."""
     configured = request.app.state.setup_state.configured()
-    authenticated = bool(request.session.get("authenticated"))
+    authenticated = request.session.get("authenticated") is True
     return {
         "authenticated": authenticated,
         "configured": configured,

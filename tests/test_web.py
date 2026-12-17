@@ -184,7 +184,7 @@ def test_requires_login(client):
 
 def test_login_rejects_wrong_password(client):
     """Login rejects wrong password."""
-    response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})
+    response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})  # nosec B105
     assert response.status_code == 401
 
 
@@ -199,7 +199,7 @@ def test_login_accepts_admin_credentials(client):
 def test_login_is_rate_limited(client):
     """Too many failures lock the IP even for the right password."""
     for _ in range(5):
-        response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})
+        response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})  # nosec B105
         assert response.status_code == 401
 
     response = client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
@@ -997,7 +997,7 @@ def test_restore_rejects_a_wrong_password(client):
     _login(client)
     response = client.post(
         "/api/backup/restore",
-        data={"password": "nope", "confirmation": "RESTAURAR"},
+        data={"password": "nope", "confirmation": "RESTAURAR"},  # nosec B105
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
@@ -1094,7 +1094,7 @@ def test_triage_rejects_a_wrong_csrf_token(client):
 
 def test_login_rejects_non_ascii_credentials_without_crashing(client):
     """Login rejects non ascii credentials without crashing."""
-    response = client.post("/api/login", json={"username": "usuário", "password": "x"})
+    response = client.post("/api/login", json={"username": "usuário", "password": "x"})  # nosec B105
     assert response.status_code == 401
 
 
@@ -1104,13 +1104,13 @@ def test_admin_login_uses_the_shared_limiter(client):
     for _ in range(5):
         response = client.post(
             "/admin/login",
-            data={"username": "admin", "password": "wrong"},
+            data={"username": "admin", "password": "wrong"},  # nosec B105
         )
         assert response.status_code == 400
     assert (
         client.post(
             "/admin/login",
-            data={"username": "admin", "password": "wrong"},
+            data={"username": "admin", "password": "wrong"},  # nosec B105
         ).status_code
         == 429
     )
@@ -1165,7 +1165,7 @@ def test_restore_rejects_a_non_ascii_password_without_crashing(client):
     _login(client)
     response = client.post(
         "/api/backup/restore",
-        data={"password": "senhã", "confirmation": "RESTAURAR"},
+        data={"password": "senhã", "confirmation": "RESTAURAR"},  # nosec B105
         files={"file": ("backup.dump", b"not a dump", "application/octet-stream")},
     )
     assert response.status_code == 400
@@ -1336,7 +1336,9 @@ def test_bulk_apply_refuses_above_the_cap(client, monkeypatch):
     """Bulk apply refuses above the cap."""
     monkeypatch.setattr("imovel.api.triage.MAX_BULK", 1)
     _login(client)
-    response = client.post("/api/bulk/apply", json={"decision": "no", "q": "", "token": "x"})
+    response = client.post(
+        "/api/bulk/apply", json={"decision": "no", "q": "", "token": "x"}
+    )  # nosec B105
     assert response.status_code == 400
     assert "refine os filtros" in response.json()["detail"]
 
@@ -1493,7 +1495,7 @@ def test_admin_login_failure_injects_the_csrf_token(client):
     _admin_csrf(client)
     response = client.post(
         "/admin/login",
-        data={"username": "admin", "password": "wrong"},
+        data={"username": "admin", "password": "wrong"},  # nosec B105
     )
     assert response.status_code == 400
     assert 'name="admin-csrf-token"' in response.text
@@ -1677,7 +1679,7 @@ def test_restore_password_is_rate_limited(client):
     for _ in range(5):
         response = client.post(
             "/api/backup/restore",
-            data={"password": "nope", "confirmation": "RESTAURAR"},
+            data={"password": "nope", "confirmation": "RESTAURAR"},  # nosec B105
             files={"file": ("backup.dump", b"x", "application/octet-stream")},
         )
         assert response.status_code == 400

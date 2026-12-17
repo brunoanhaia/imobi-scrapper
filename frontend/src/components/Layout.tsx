@@ -9,15 +9,17 @@ const TABS = [
   { to: '/descartados', label: 'Descartados', icon: 'no', modes: ['no'] },
 ];
 
-const MODE_BY_PATH: Record<string, string> = {
-  '/novos': 'novos',
-  '/deck': 'deck',
-  '/interessados': 'yes',
-  '/talvez': 'maybe',
-  '/descartados': 'no',
-};
+function modeForPath(path: string): string | undefined {
+  if (path === '/novos') return 'novos';
+  if (path === '/deck') return 'deck';
+  if (path === '/interessados') return 'yes';
+  if (path === '/talvez') return 'maybe';
+  if (path === '/descartados') return 'no';
+  return undefined;
+}
 
 export interface LayoutContext {
+  // eslint-disable-next-line no-unused-vars
   setHealthBanner: (value: string) => void;
 }
 
@@ -32,19 +34,25 @@ export function carryQuery(search: string): string {
   return value ? `?${value}` : '';
 }
 
-export function Layout({
-  healthBanner,
-  setHealthBanner,
-}: {
+interface LayoutProps {
   healthBanner: string;
+  // eslint-disable-next-line no-unused-vars
   setHealthBanner: (value: string) => void;
-}) {
+}
+
+export function Layout({ healthBanner, setHealthBanner }: LayoutProps) {
   const { showToast } = useToast();
   const { session, logout } = useSession();
   const { online } = useOfflineQueue();
   const location = useLocation();
   const carried = carryQuery(location.search);
-  const mode = MODE_BY_PATH[location.pathname];
+  const mode = modeForPath(location.pathname);
+
+  const handleLogout = () => {
+    void logout().catch(() => {
+      showToast('Não foi possível sair. Tente novamente.');
+    });
+  };
 
   return (
     <>
@@ -67,7 +75,7 @@ export function Layout({
           className="logout-form"
           onSubmit={(event) => {
             event.preventDefault();
-            logout().catch(() => showToast('Não foi possível sair. Tente novamente.'));
+            handleLogout();
           }}
         >
           <button type="submit" className="link">
@@ -91,16 +99,19 @@ export function Layout({
       </main>
 
       <nav className="tabbar" aria-label="Navegação principal">
-        {TABS.map((tab) => (
-          <NavLink
-            key={tab.to}
-            to={`${tab.to}${carried}`}
-            className={`tabbar-link${mode && tab.modes.includes(mode) ? ' active' : ''}`}
-            aria-current={mode && tab.modes.includes(mode) ? 'page' : undefined}
-          >
-            <Icon name={tab.icon} /> {tab.label}
-          </NavLink>
-        ))}
+        {TABS.map((tab) => {
+          const active = mode !== undefined && tab.modes.includes(mode);
+          return (
+            <NavLink
+              key={tab.to}
+              to={`${tab.to}${carried}`}
+              className={`tabbar-link${active ? ' active' : ''}`}
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon name={tab.icon} /> {tab.label}
+            </NavLink>
+          );
+        })}
       </nav>
     </>
   );

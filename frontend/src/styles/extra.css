@@ -14,7 +14,7 @@
   color: var(--muted);
 }
 
-.form-grid input:not([type="checkbox"]),
+.form-grid .form-control,
 .form-grid select,
 .note-form textarea {
   width: 100%;
@@ -70,7 +70,7 @@
   color: var(--ink);
 }
 
-.saved-filters .inline-form .link {
+.link-button {
   background: none;
   border: 0;
   padding: 0;
@@ -78,15 +78,6 @@
   color: var(--accent);
   cursor: pointer;
   text-decoration: underline;
-}
-
-button.link {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  color: var(--accent);
-  cursor: pointer;
 }
 
 .export-menu summary {

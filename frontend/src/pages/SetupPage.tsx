@@ -3,6 +3,11 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useSession } from '../state';
 
+function setupErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Não foi possível concluir a configuração.';
+}
+
 export function SetupPage() {
   const { session, refresh, loading, markConfigured } = useSession();
   const navigate = useNavigate();
@@ -17,8 +22,7 @@ export function SetupPage() {
     return <Navigate to="/login" replace />;
   }
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -28,14 +32,19 @@ export function SetupPage() {
       });
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) {
-        setError(err instanceof ApiError ? err.message : 'Não foi possível concluir a configuração.');
+        setError(setupErrorMessage(err));
         setBusy(false);
         return;
       }
     }
     markConfigured();
     void refresh().catch(() => undefined);
-    navigate('/login', { replace: true });
+    void navigate('/login', { replace: true });
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submit();
   };
 
   return (
@@ -50,7 +59,7 @@ export function SetupPage() {
             Crie a conta de administrador. Este formulário fica disponível apenas até a primeira
             conta ser criada.
           </p>
-          <form onSubmit={submit} autoComplete="off">
+          <form onSubmit={handleSubmit} autoComplete="off">
             <label>
               Usuário
               <input
@@ -60,7 +69,9 @@ export function SetupPage() {
                 maxLength={64}
                 pattern="[A-Za-z0-9_.\-]+"
                 value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                }}
               />
             </label>
             <label>
@@ -72,7 +83,9 @@ export function SetupPage() {
                 minLength={session?.min_password ?? 12}
                 autoComplete="new-password"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                }}
               />
             </label>
             <label>
@@ -84,7 +97,9 @@ export function SetupPage() {
                 minLength={session?.min_password ?? 12}
                 autoComplete="new-password"
                 value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
+                onChange={(event) => {
+                  setConfirmation(event.target.value);
+                }}
               />
             </label>
             <label>
@@ -96,7 +111,9 @@ export function SetupPage() {
                 autoComplete="off"
                 spellCheck={false}
                 value={token}
-                onChange={(event) => setToken(event.target.value)}
+                onChange={(event) => {
+                  setToken(event.target.value);
+                }}
               />
             </label>
             <p className="bulk-hint">

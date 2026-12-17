@@ -42,12 +42,6 @@ class DecisionBody(BaseModel):
     decision: str = ""
 
 
-class UndoBody(BaseModel):
-    """Request to undo a listing decision."""
-
-    pass
-
-
 class NotesBody(BaseModel):
     """Replacement notes for a listing."""
 

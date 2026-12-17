@@ -1,10 +1,10 @@
-const TYPE_LABELS: Record<string, string> = {
-  house: 'Casa',
-  apartment: 'Apartamento',
-  land: 'Terreno',
-  farm: 'Chácara',
-  commercial: 'Comercial',
-};
+const TYPE_LABELS = new Map<string, string>([
+  ['house', 'Casa'],
+  ['apartment', 'Apartamento'],
+  ['land', 'Terreno'],
+  ['farm', 'Chácara'],
+  ['commercial', 'Comercial'],
+]);
 
 function toNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -35,8 +35,8 @@ export function areaOrDash(value: unknown): string {
 
 export function typeLabel(value: string | null | undefined): string {
   if (!value) return 'Imóvel';
-  const key = value.toLowerCase();
-  if (Object.hasOwn(TYPE_LABELS, key)) return TYPE_LABELS[key];
+  const label = TYPE_LABELS.get(value.toLowerCase());
+  if (label) return label;
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
@@ -76,14 +76,10 @@ export function formatDate(iso: string | null | undefined, tz: string): string {
 
 export function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = size;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1 && units[index] !== 'GB') {
-    value /= 1024;
-    index += 1;
-  }
-  return index === 0 ? `${value} B` : `${value.toFixed(1)} ${units[index]}`;
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 ** 2) return `${(size / 1024).toFixed(1)} KB`;
+  if (size < 1024 ** 3) return `${(size / 1024 ** 2).toFixed(1)} MB`;
+  return `${(size / 1024 ** 3).toFixed(1)} GB`;
 }
 
 export function safeHttpUrl(value: string | null | undefined): string {

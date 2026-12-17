@@ -18,8 +18,7 @@ function SafetyItem({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const restore = async (event: FormEvent) => {
-    event.preventDefault();
+  const restore = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -37,6 +36,11 @@ function SafetyItem({
     }
   };
 
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void restore();
+  };
+
   return (
     <li>
       <a href={`/api/backup/safety/${encodeURIComponent(item.name)}`}>{item.name}</a>
@@ -44,7 +48,7 @@ function SafetyItem({
       {formatDateTime(item.when, tz)} — {formatBytes(item.size)}
       <details className="restore-safety">
         <summary>Restaurar este dump</summary>
-        <form onSubmit={restore}>
+        <form onSubmit={handleSubmit}>
           <label>
             Senha do admin
             <input
@@ -52,7 +56,9 @@ function SafetyItem({
               autoComplete="current-password"
               required
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+              }}
             />
           </label>
           <label>
@@ -62,7 +68,9 @@ function SafetyItem({
               autoComplete="off"
               required
               value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
+              onChange={(event) => {
+                setConfirmation(event.target.value);
+              }}
             />
           </label>
           {error && (
@@ -79,18 +87,10 @@ function SafetyItem({
   );
 }
 
-export function BackupPage() {
-  const { session } = useSession();
-  const tz = session?.tz ?? 'America/Sao_Paulo';
+function useBackupInfo() {
   const [info, setInfo] = useState<BackupInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const [file, setFile] = useState<File | null>(null);
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     const response = await api<BackupInfo>('/api/backup');
@@ -105,7 +105,9 @@ export function BackupPage() {
         if (!cancelled) setInfo(response);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : 'Backup indisponível.');
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : 'Backup indisponível.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -115,26 +117,104 @@ export function BackupPage() {
     };
   }, []);
 
+  return { info, loading, error, setError, load };
+}
+
+function BackupRestoreForm({
+  maxMb,
+  busy,
+  onRestore,
+}: {
+  maxMb: number;
+  busy: boolean;
+  // eslint-disable-next-line no-unused-vars
+  onRestore: (file: File, password: string, confirmation: string) => Promise<void>;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!file) return;
+    void onRestore(file, password, confirmation).then(() => {
+      setPassword('');
+      setConfirmation('');
+      setFile(null);
+      if (fileRef.current) fileRef.current.value = '';
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <label>
+        Arquivo .dump (máximo {maxMb} MB)
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".dump,application/octet-stream"
+          required
+          onChange={(event) => {
+            setFile(event.target.files?.[0] ?? null);
+          }}
+        />
+      </label>
+      <label>
+        Senha do admin
+        <input
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(event) => {
+            setPassword(event.target.value);
+          }}
+        />
+      </label>
+      <label>
+        Digite RESTAURAR para confirmar
+        <input
+          type="text"
+          autoComplete="off"
+          required
+          value={confirmation}
+          onChange={(event) => {
+            setConfirmation(event.target.value);
+          }}
+        />
+      </label>
+      <div className="backup-actions">
+        <button className="btn no" type="submit" disabled={busy}>
+          {busy ? 'Processando…' : 'Restaurar'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function BackupPage() {
+  const { session } = useSession();
+  const tz = session?.tz ?? 'America/Sao_Paulo';
+  const backup = useBackupInfo();
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState<string | null>(null);
+
   const download = async () => {
     setBusy(true);
-    setError(null);
+    backup.setError(null);
     try {
       await downloadFile('/api/backup/download', 'imovel.dump');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível baixar o backup.');
+      backup.setError(err instanceof ApiError ? err.message : 'Não foi possível baixar o backup.');
     } finally {
       setBusy(false);
     }
   };
 
-  const restore = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!file) {
-      setError('Selecione um arquivo .dump.');
-      return;
-    }
+  const restore = async (file: File, password: string, confirmation: string) => {
     setBusy(true);
-    setError(null);
+    backup.setError(null);
     setOk(null);
     const form = new FormData();
     form.append('file', file);
@@ -146,23 +226,21 @@ export function BackupPage() {
         form,
       });
       setOk(response.message);
-      setPassword('');
-      setConfirmation('');
-      setFile(null);
-      if (fileRef.current) fileRef.current.value = '';
-      load().catch(() => undefined);
+      void backup.load().catch(() => undefined);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível restaurar.');
+      backup.setError(err instanceof ApiError ? err.message : 'Não foi possível restaurar.');
     } finally {
       setBusy(false);
     }
   };
 
-  const onRestored = () => {
+  const handleRestored = () => {
     setOk('Backup restaurado com sucesso.');
-    setError(null);
-    load().catch(() => undefined);
+    backup.setError(null);
+    void backup.load().catch(() => undefined);
   };
+
+  const info = backup.info;
 
   return (
     <section className="backup">
@@ -172,7 +250,14 @@ export function BackupPage() {
         seguro: ele contém todos os anúncios e a sua triagem.
       </p>
       <div className="backup-actions">
-        <button type="button" className="btn yes" disabled={busy} onClick={download}>
+        <button
+          type="button"
+          className="btn yes"
+          disabled={busy}
+          onClick={() => {
+            void download();
+          }}
+        >
           Baixar backup agora
         </button>
       </div>
@@ -182,52 +267,15 @@ export function BackupPage() {
         A restauração substitui todos os dados atuais pelos dados do arquivo enviado. Um safety
         dump do estado atual é criado automaticamente antes da restauração.
       </p>
-      <form onSubmit={restore}>
-        <label>
-          Arquivo .dump (máximo {info?.max_mb ?? 512} MB)
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".dump,application/octet-stream"
-            required
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          />
-        </label>
-        <label>
-          Senha do admin
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        <label>
-          Digite RESTAURAR para confirmar
-          <input
-            type="text"
-            autoComplete="off"
-            required
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-          />
-        </label>
-        <div className="backup-actions">
-          <button className="btn no" type="submit" disabled={busy}>
-            {busy ? 'Processando…' : 'Restaurar'}
-          </button>
-        </div>
-      </form>
+      <BackupRestoreForm maxMb={info?.max_mb ?? 512} busy={busy} onRestore={restore} />
 
-      {error && (
+      {backup.error && (
         <p className="warn" role="alert">
-          {error}
+          {backup.error}
         </p>
       )}
       {ok && <output className="ok">{ok}</output>}
-
-      {loading && !info && <p className="empty">Carregando…</p>}
+      {backup.loading && !info && <p className="empty">Carregando…</p>}
 
       {info && info.safety.length > 0 && (
         <>
@@ -238,7 +286,7 @@ export function BackupPage() {
           </p>
           <ul className="backup-list">
             {info.safety.map((item) => (
-              <SafetyItem key={item.name} item={item} tz={tz} onRestored={onRestored} />
+              <SafetyItem key={item.name} item={item} tz={tz} onRestored={handleRestored} />
             ))}
           </ul>
         </>

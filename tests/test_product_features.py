@@ -349,7 +349,7 @@ def test_bulk_apply_and_undo(settings):
     with _client(settings) as client:
         _login(client)
         data = {"decision": "yes", "q": ""}
-        missing = client.post("/api/bulk/apply", json={**data, "token": "bad"})
+        missing = client.post("/api/bulk/apply", json={**data, "token": secrets.token_hex(8)})
         assert missing.status_code == 409
         response = client.post(
             "/api/bulk/apply",

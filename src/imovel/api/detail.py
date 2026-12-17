@@ -193,9 +193,9 @@ def _detail_response(
     *,
     gone: bool,
     enriched: bool,
-    merge_search: str = "",
-    targets: list[Listing] | None = None,
+    merge: tuple[str, list[Listing]] | None = None,
 ) -> dict:
+    merge_search, targets = merge or ("", [])
     detail_row = local["detail_row"]
     return {
         "listing": listing_payload(listing),
@@ -272,6 +272,5 @@ def detail_extra(listing_id: int, request: Request) -> dict:
             local,
             gone=gone or not listing.is_active,
             enriched=True,
-            merge_search=search,
-            targets=merge_targets(session, listing_id, search),
+            merge=(search, merge_targets(session, listing_id, search)),
         )

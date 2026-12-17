@@ -16,14 +16,14 @@ export function LoginPage() {
   }
   if (!loading && session?.authenticated) {
     const from = location.state?.from;
-    const target = from?.pathname && from.pathname !== '/login'
-      ? { pathname: from.pathname, search: from.search, hash: from.hash }
-      : '/novos';
+    const target =
+      from?.pathname && from.pathname !== '/login'
+        ? { pathname: from.pathname, search: from.search, hash: from.hash }
+        : '/novos';
     return <Navigate to={target} replace />;
   }
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -33,6 +33,11 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submit();
   };
 
   return (
@@ -46,7 +51,7 @@ export function LoginPage() {
       <main className="page">
         <div className="login">
           <h1>Entrar</h1>
-          <form onSubmit={submit}>
+          <form onSubmit={handleSubmit}>
             <label>
               Usuário
               <input
@@ -54,7 +59,9 @@ export function LoginPage() {
                 autoComplete="username"
                 required
                 value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                }}
               />
             </label>
             <label>
@@ -65,7 +72,9 @@ export function LoginPage() {
                 autoComplete="current-password"
                 required
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                }}
               />
             </label>
             {error && (

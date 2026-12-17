@@ -22,49 +22,105 @@ interface RequestOptions {
   form?: FormData;
 }
 
-export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const method = options.method ?? (options.json !== undefined || options.form ? 'POST' : 'GET');
+function resolveMethod(options: RequestOptions): string {
+  if (options.method) return options.method;
+  return options.json !== undefined || options.form ? 'POST' : 'GET';
+}
+
+function buildHeaders(method: string, options: RequestOptions): Record<string, string> {
   const headers: Record<string, string> = {};
   if (method !== 'GET' && method !== 'HEAD' && csrfToken) {
     headers['X-CSRF-Token'] = csrfToken;
   }
-  let body: BodyInit | undefined;
-  if (options.form) {
-    body = options.form;
-  } else if (options.json !== undefined) {
+  if (options.json !== undefined && !options.form) {
     headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(options.json);
   }
-  let response: Response;
+  return headers;
+}
+
+function buildBody(options: RequestOptions): BodyInit | undefined {
+  if (options.form) return options.form;
+  if (options.json !== undefined) return JSON.stringify(options.json);
+  return undefined;
+}
+
+function isJsonResponse(response: Response): boolean {
+  return (response.headers.get('content-type') ?? '').includes('application/json');
+}
+
+async function readPayload(response: Response, method: string): Promise<unknown> {
+  if (isJsonResponse(response)) {
+    return response.json().catch(() => null);
+  }
+  if (response.ok && method !== 'GET' && method !== 'HEAD') {
+    return response.text().catch(() => null);
+  }
+  return null;
+}
+
+function errorDetail(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object' || !('detail' in payload)) return null;
+  const detail = (payload as { detail: unknown }).detail;
+  return typeof detail === 'string' ? detail : null;
+}
+
+function notifyUnauthorized(response: Response, path: string): void {
+  const ignored = path.startsWith('/api/login') || path.startsWith('/api/session');
+  if (response.status === 401 && !ignored) {
+    window.dispatchEvent(new Event('imovel:unauthorized'));
+  }
+}
+
+async function requestResponse(
+  path: string,
+  method: string,
+  options: RequestOptions,
+): Promise<Response> {
   try {
-    response = await fetch(path, {
+    return await fetch(path, {
       method,
-      headers,
-      body,
+      headers: buildHeaders(method, options),
+      body: buildBody(options),
       credentials: 'same-origin',
     });
   } catch {
     throw new ApiError(0, 'Sem conexão com o servidor.');
   }
-  const contentType = response.headers.get('content-type') ?? '';
-  let payload: unknown = null;
-  if (contentType.includes('application/json')) {
-    payload = await response.json().catch(() => null);
-  } else if (response.ok && method !== 'GET') {
-    payload = await response.text().catch(() => null);
-  }
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = resolveMethod(options);
+  const response = await requestResponse(path, method, options);
+  const payload = await readPayload(response, method);
   if (!response.ok) {
-    let message = `Erro ${response.status}`;
-    if (payload && typeof payload === 'object' && 'detail' in payload) {
-      const detail = (payload as { detail: unknown }).detail;
-      if (typeof detail === 'string') message = detail;
-    }
-    if (response.status === 401 && !path.startsWith('/api/login') && !path.startsWith('/api/session')) {
-      window.dispatchEvent(new Event('imovel:unauthorized'));
-    }
-    throw new ApiError(response.status, message, payload);
+    notifyUnauthorized(response, path);
+    throw new ApiError(
+      response.status,
+      errorDetail(payload) ?? `Erro ${response.status}`,
+      payload,
+    );
   }
   return payload as T;
+}
+
+async function downloadErrorMessage(response: Response): Promise<string> {
+  if (isJsonResponse(response)) {
+    const payload = await response.json().catch(() => null);
+    if (payload && typeof payload.detail === 'string') return payload.detail;
+  }
+  return `Erro ${response.status}`;
+}
+
+type AnchorTarget = HTMLAnchorElement;
+
+function saveBlob(blob: Blob, anchor: AnchorTarget, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {
@@ -76,25 +132,12 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
     credentials: 'same-origin',
   });
   if (!response.ok) {
-    let message = `Erro ${response.status}`;
-    const contentType = response.headers.get('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      const payload = await response.json().catch(() => null);
-      if (payload && typeof payload.detail === 'string') message = payload.detail;
-    }
     if (response.status === 401) window.dispatchEvent(new Event('imovel:unauthorized'));
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, await downloadErrorMessage(response));
   }
   const blob = await response.blob();
   const disposition = response.headers.get('content-disposition') ?? '';
   const match = /filename="?([^";]+)"?/.exec(disposition);
   const filename = match ? match[1] : fallbackName;
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  saveBlob(blob, document.createElement('a'), filename);
 }

@@ -5,7 +5,12 @@ import './styles/app.css';
 import './styles/deck.css';
 import './styles/extra.css';
 
-createRoot(document.getElementById('root') as HTMLElement).render(
+const container = document.getElementById('root');
+if (!container) {
+  throw new Error('Elemento root não encontrado.');
+}
+
+createRoot(container).render(
   <StrictMode>
     <App />
   </StrictMode>,

@@ -16,6 +16,7 @@ interface SessionContextValue {
   loading: boolean;
   refresh: () => Promise<SessionInfo>;
   markConfigured: () => void;
+  // eslint-disable-next-line no-unused-vars
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -31,8 +32,8 @@ export function useSession(): SessionContextValue {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
-
   const generation = useRef(0);
+
   const markConfigured = useCallback(() => {
     generation.current++;
     setSession((prev) => prev && { ...prev, configured: true });
@@ -53,13 +54,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    refresh()
+    void refresh()
       .catch(() => undefined)
       .finally(() => {
         if (active) setLoading(false);
       });
     const onUnauthorized = () => {
-      refresh().catch(() => undefined);
+      void refresh().catch(() => undefined);
     };
     window.addEventListener('imovel:unauthorized', onUnauthorized);
     return () => {
@@ -102,6 +103,7 @@ interface ToastOptions {
 }
 
 interface ToastContextValue {
+  // eslint-disable-next-line no-unused-vars
   showToast: (message: string, options?: ToastOptions) => void;
   hideToast: () => void;
 }
@@ -120,32 +122,39 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [undo, setUndo] = useState<(() => void | Promise<void>) | null>(null);
   const timer = useRef<number | null>(null);
 
-  const clearTimer = () => {
+  const clearTimer = useCallback(() => {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
     }
-  };
+  }, []);
 
   const hideToast = useCallback(() => {
     clearTimer();
     setMessage(null);
     setUndo(null);
-  }, []);
+  }, [clearTimer]);
 
-  const showToast = useCallback((text: string, options: ToastOptions = {}) => {
-    clearTimer();
-    setMessage(text);
-    setTone(options.tone ?? 'dark');
-    setUndo(() => options.undo ?? null);
-    timer.current = window.setTimeout(() => {
-      setMessage(null);
-      setUndo(null);
-      timer.current = null;
-    }, 6000);
-  }, []);
+  const showToast = useCallback(
+    (text: string, options: ToastOptions = {}) => {
+      clearTimer();
+      setMessage(text);
+      setTone(options.tone ?? 'dark');
+      setUndo(() => options.undo ?? null);
+      timer.current = window.setTimeout(() => {
+        setMessage(null);
+        setUndo(null);
+        timer.current = null;
+      }, 6000);
+    },
+    [clearTimer],
+  );
 
-  useEffect(() => () => clearTimer(), []);
+  useEffect(() => {
+    return () => {
+      clearTimer();
+    };
+  }, [clearTimer]);
 
   const onUndo = async () => {
     if (!undo) return;
@@ -168,7 +177,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <>
             <span>{message}</span>
             {undo && (
-              <button type="button" className="undo" onClick={onUndo}>
+              <button
+                type="button"
+                className="undo"
+                onClick={() => {
+                  void onUndo();
+                }}
+              >
                 Desfazer
               </button>
             )}
@@ -205,8 +220,43 @@ function writeQueue(items: QueuedDecision[]): void {
   }
 }
 
+async function sendQueuedDecision(item: QueuedDecision): Promise<'sent' | 'rejected' | 'retry'> {
+  try {
+    await api(`/api/listings/${item.id}/triage`, {
+      method: 'POST',
+      json: { decision: item.decision },
+    });
+    return 'sent';
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 422)) {
+      return 'rejected';
+    }
+    return 'retry';
+  }
+}
+
+function removeQueuedDecision(item: QueuedDecision): void {
+  const remaining = readQueue().filter(
+    (entry) =>
+      entry.id !== item.id || entry.at !== item.at || entry.decision !== item.decision,
+  );
+  writeQueue(remaining);
+}
+
+function announceFlushResult(
+  sent: number,
+  rejected: number,
+  showToast: ToastContextValue['showToast'],
+): void {
+  const parts: string[] = [];
+  if (sent > 0) parts.push(`${sent} decisão(ões) enviada(s)`);
+  if (rejected > 0) parts.push(`${rejected} decisão(ões) não puderam ser salvas`);
+  if (parts.length > 0) showToast(parts.join(' · '), { tone: 'offline' });
+}
+
 interface OfflineContextValue {
   online: boolean;
+  // eslint-disable-next-line no-unused-vars
   enqueue: (id: number, decision: Exclude<Decision, 'seen'>) => void;
 }
 
@@ -219,36 +269,25 @@ export function useOfflineQueue(): OfflineContextValue {
 }
 
 export function OfflineProvider({ children }: { children: ReactNode }) {
-  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  const [online, setOnline] = useState(() => navigator.onLine);
   const { session } = useSession();
   const csrf = session?.authenticated && session.csrf;
   const flushing = useRef(false);
   const { showToast } = useToast();
 
   const flush = useCallback(async () => {
-    if (flushing.current || !navigator.onLine) return;
-    if (!csrf) return;
+    if (flushing.current || !navigator.onLine || !csrf) return;
     const queue = readQueue();
     flushing.current = true;
     let sent = 0;
     let rejected = 0;
     try {
       for (const item of queue) {
-        try {
-          await api(`/api/listings/${item.id}/triage`, {
-            method: 'POST',
-            json: { decision: item.decision },
-          });
-          sent += 1;
-        } catch (error) {
-          if (!(error instanceof ApiError) || ![404, 422].includes(error.status)) break;
-          rejected += 1;
-        }
-        // Preserve replacements queued while this request was pending.
-        const remaining = readQueue().filter((entry) =>
-          entry.id !== item.id || entry.at !== item.at || entry.decision !== item.decision
-        );
-        writeQueue(remaining);
+        const result = await sendQueuedDecision(item);
+        if (result === 'retry') break;
+        if (result === 'sent') sent += 1;
+        else rejected += 1;
+        removeQueuedDecision(item);
       }
     } finally {
       flushing.current = false;
@@ -256,21 +295,20 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     if (sent > 0) {
       window.dispatchEvent(new Event('imovel:queue-flushed'));
     }
-    const parts: string[] = [];
-    if (sent > 0) parts.push(`${sent} decisão(ões) enviada(s)`);
-    if (rejected > 0) parts.push(`${rejected} decisão(ões) não puderam ser salvas`);
-    if (parts.length) showToast(parts.join(' · '), { tone: 'offline' });
+    announceFlushResult(sent, rejected, showToast);
   }, [csrf, showToast]);
 
   useEffect(() => {
     const onOnline = () => {
       setOnline(true);
-      flush().catch(() => undefined);
+      void flush();
     };
-    const onOffline = () => setOnline(false);
+    const onOffline = () => {
+      setOnline(false);
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    flush().catch(() => undefined);
+    void flush();
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
