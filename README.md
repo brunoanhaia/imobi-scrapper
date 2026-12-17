@@ -88,6 +88,7 @@ so the Python package and Docker image work without Node; after changing the UI 
 ```bash
 cd frontend
 npm ci
+npm run lint
 npm run build
 ```
 

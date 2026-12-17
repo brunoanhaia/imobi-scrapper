@@ -27,6 +27,7 @@ export function useDetailData(listingId: number) {
     active.current = true;
     return () => {
       active.current = false;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
       extraRequest.current++;
     };
   }, []);

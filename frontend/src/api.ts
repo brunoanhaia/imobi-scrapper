@@ -60,8 +60,7 @@ async function readPayload(response: Response, method: string): Promise<unknown>
 
 function errorDetail(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object' || !('detail' in payload)) return null;
-  const detail = (payload as { detail: unknown }).detail;
-  return typeof detail === 'string' ? detail : null;
+  return typeof payload.detail === 'string' ? payload.detail : null;
 }
 
 function notifyUnauthorized(response: Response, path: string): void {
@@ -104,11 +103,8 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 }
 
 async function downloadErrorMessage(response: Response): Promise<string> {
-  if (isJsonResponse(response)) {
-    const payload = await response.json().catch(() => null);
-    if (payload && typeof payload.detail === 'string') return payload.detail;
-  }
-  return `Erro ${response.status}`;
+  const payload = await readPayload(response, 'GET');
+  return errorDetail(payload) ?? `Erro ${response.status}`;
 }
 
 type AnchorTarget = HTMLAnchorElement;

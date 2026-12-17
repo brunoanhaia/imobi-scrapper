@@ -45,15 +45,17 @@ export function ListPage({ mode }: { mode: ListMode }) {
     };
   }, []);
 
+  const { data: listData, loading: listLoading, moreFailed: listMoreFailed } = listings;
+  const listLoadMore = listings.loadMore;
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !listings.data?.has_next || listings.loading || listings.moreFailed) {
+    if (!node || !listData?.has_next || listLoading || listMoreFailed) {
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          void listings.loadMore();
+          void listLoadMore();
         }
       },
       { rootMargin: '400px' },
@@ -62,17 +64,20 @@ export function ListPage({ mode }: { mode: ListMode }) {
     return () => {
       observer.disconnect();
     };
-  }, [listings.data?.has_next, listings.data?.next_cursor, listings.loading, listings.moreFailed]);
+  }, [listData?.has_next, listData?.next_cursor, listLoading, listMoreFailed, listLoadMore]);
 
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
     bulk.clearNotice();
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate(query ? `${path}?${query}` : path);
   };
 
   const clearFilters = () => {
     bulk.clearNotice();
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     if (mode === 'novos') navigate(`${path}?limpar=1`);
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     else navigate(path);
   };
 

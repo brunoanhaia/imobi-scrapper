@@ -69,6 +69,7 @@ function useDeckRequest(
         if (request === generation.current) setLoading(false);
       });
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
       generation.current++;
     };
   }, [searchString, reloadTick, setHealthBanner, showToast]);
@@ -202,6 +203,7 @@ function DeckCard({
     if (Date.now() < suppressClickRef.current || !active) return;
     const target = eventElement(event.target);
     if (target?.closest('a, button, .deck-actions')) return;
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate(`/imovel/${card.id}`);
   };
 
@@ -501,6 +503,7 @@ export function DeckPage() {
 
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate(query ? `/deck?${query}` : '/deck');
   };
 
@@ -516,6 +519,7 @@ export function DeckPage() {
           sort=""
           onApply={applyFilters}
           onClear={() => {
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
             navigate('/deck');
           }}
           onSavedChange={() => {

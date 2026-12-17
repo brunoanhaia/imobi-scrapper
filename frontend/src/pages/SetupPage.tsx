@@ -39,6 +39,7 @@ export function SetupPage() {
     }
     markConfigured();
     void refresh().catch(() => undefined);
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate('/login', { replace: true });
   };
 

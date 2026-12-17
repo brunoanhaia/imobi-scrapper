@@ -55,6 +55,7 @@ export function useListings(
         if (request === generation.current) setLoading(false);
       });
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
       generation.current++;
     };
   }, [mode, searchString, sort, reloadTick, setHealthBanner]);

@@ -36,7 +36,9 @@ function ListingDetail({ listingId }: { listingId: number }) {
   const tz = session?.tz ?? 'America/Sao_Paulo';
 
   const goBack = () => {
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     if (window.history.length > 1) navigate(-1);
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     else navigate('/novos');
   };
 

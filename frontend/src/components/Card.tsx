@@ -132,6 +132,7 @@ export function ListingCard({ card, busy, onDecide }: ListingCardProps) {
   const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
     const target = event.target;
     if (target instanceof Element && target.closest('a, button')) return;
+    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate(`/imovel/${card.id}`);
   };
 
