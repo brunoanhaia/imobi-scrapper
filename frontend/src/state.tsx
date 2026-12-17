@@ -308,15 +308,15 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
     let sent = 0;
     let rejected = 0;
     try {
-      while (true) {
-        const queue = readQueue();
-        if (queue.length === 0) break;
+      let queue = readQueue();
+      while (queue.length > 0) {
         const item = queue[0];
         const result = await sendQueuedDecision(item);
         if (result === 'retry') break;
         if (result === 'sent') sent += 1;
         else rejected += 1;
         if (!removeQueuedDecision(item)) break;
+        queue = readQueue();
       }
     } finally {
       flushing.current = false;
