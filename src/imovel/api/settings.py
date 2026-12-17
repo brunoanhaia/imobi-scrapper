@@ -15,6 +15,8 @@ router = APIRouter()
 
 
 class TelegramBody(BaseModel):
+    """Telegram configuration request."""
+
     enabled: bool = False
     chat_id: str = ""
     token: str = ""

@@ -103,7 +103,9 @@ jobs:
         run: npm run build
 
       - name: Verify the committed bundle is up to date
-        run: git diff --exit-code -- src/imovel/web/dist
+        run: |
+          git add -N -- src/imovel/web/dist
+          git diff --exit-code -- src/imovel/web/dist
 
   postgres:
     name: PostgreSQL migrations

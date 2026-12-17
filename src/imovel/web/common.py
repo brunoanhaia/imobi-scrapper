@@ -42,6 +42,11 @@ def ensure_auth(request: Request) -> None:
     """Reject a request whose session has not been authenticated yet."""
     if request.session.get("authenticated"):
         return
+    if request.url.path in {"/export.csv", "/export.json"} and (
+        request.headers.get("sec-fetch-mode") == "navigate"
+        or "text/html" in request.headers.get("accept", "")
+    ):
+        raise HTTPException(status_code=303, headers={"Location": "/login"})
     raise HTTPException(status_code=401, detail="não autenticado")
 
 

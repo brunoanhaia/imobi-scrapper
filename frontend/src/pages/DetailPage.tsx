@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Icon } from '../components/Icon';
@@ -18,7 +18,20 @@ import type { Decision, DetailResponse, TriageInfo, TriageResponse } from '../ty
 
 export function DetailPage() {
   const { id } = useParams();
-  const listingId = Number(id);
+  return <ListingDetail key={id} listingId={Number(id)} />;
+}
+
+function ListingDetail({ listingId }: { listingId: number }) {
+  const active = useRef(false);
+  const extraRequest = useRef(0);
+  const [extraFailed, setExtraFailed] = useState(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      extraRequest.current++;
+    };
+  }, []);
   const navigate = useNavigate();
   const { session } = useSession();
   const { showToast } = useToast();
@@ -33,6 +46,25 @@ export function DetailPage() {
   const [mergeTargetId, setMergeTargetId] = useState('');
   const tz = session?.tz ?? 'America/Sao_Paulo';
 
+  const refreshExtra = useCallback(
+    async (search: string) => {
+      if (!active.current) return;
+      const request = ++extraRequest.current;
+      setExtraFailed(false);
+      try {
+        const params = search.trim() ? `?buscar=${encodeURIComponent(search.trim())}` : '';
+        const extra = await api<DetailResponse>(`/api/listings/${listingId}/extra${params}`);
+        if (!active.current || request !== extraRequest.current || extra.listing.id !== listingId) return;
+        setData((prev) => prev ? { ...extra, triage: prev.triage } : prev);
+        setEnriched(true);
+        setMergeTargetId('');
+      } catch {
+        if (active.current && request === extraRequest.current) setExtraFailed(true);
+      }
+    },
+    [listingId],
+  );
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -44,11 +76,7 @@ export function DetailPage() {
         setData(base);
         setNotes(base.triage.notes ?? '');
         setLoading(false);
-        return api<DetailResponse>(`/api/listings/${listingId}/extra`).then((extra) => {
-          if (cancelled || !extra) return;
-          setData(extra);
-          setEnriched(true);
-        });
+        void refreshExtra('');
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -58,36 +86,25 @@ export function DetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [listingId]);
-
-  const refreshExtra = useCallback(
-    async (search: string) => {
-      try {
-        const params = search.trim() ? `?buscar=${encodeURIComponent(search.trim())}` : '';
-        const extra = await api<DetailResponse>(`/api/listings/${listingId}/extra${params}`);
-        setData(extra);
-        setEnriched(true);
-        setMergeTargetId('');
-      } catch (err) {
-        showToast(err instanceof ApiError ? err.message : 'Não foi possível atualizar.');
-      }
-    },
-    [listingId, showToast],
-  );
+  }, [listingId, refreshExtra]);
 
   const updateTriage = (patch: Partial<TriageInfo>) => {
     setData((prev) => (prev ? { ...prev, triage: { ...prev.triage, ...patch } } : prev));
   };
 
   const undoDecision = useCallback(async () => {
+    if (!active.current) return;
     try {
       await api<TriageResponse>(`/api/listings/${listingId}/undo`, {
         method: 'POST',
         json: {},
       });
+      if (!active.current) return;
       const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
+      if (!active.current) return;
       setData((prev) => (prev ? { ...prev, triage: fresh.triage } : fresh));
     } catch (err) {
+      if (!active.current) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
     }
   }, [listingId, showToast]);
@@ -96,16 +113,18 @@ export function DetailPage() {
     if (busy) return;
     setBusy(true);
     try {
-      const response = await api<TriageResponse>(`/api/listings/${listingId}/triage`, {
+      const response = await api<TriageResponse & { triage: TriageInfo }>(`/api/listings/${listingId}/triage`, {
         method: 'POST',
         json: { decision },
       });
-      updateTriage({ seen: true, interested: response.interested });
+      if (!active.current) return;
+      updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
     } catch (err) {
+      if (!active.current) return;
       showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
     } finally {
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   };
 
@@ -117,12 +136,14 @@ export function DetailPage() {
         method: 'PUT',
         json: { notes },
       });
+      if (!active.current) return;
       updateTriage({ notes: response.notes });
       showToast('Nota salva');
     } catch (err) {
+      if (!active.current) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível salvar a nota.');
     } finally {
-      setSavingNotes(false);
+      if (active.current) setSavingNotes(false);
     }
   };
 
@@ -131,6 +152,7 @@ export function DetailPage() {
       await api(`/api/listings/${listingId}/${path}`, { method, json: body });
       await refreshExtra('');
     } catch (err) {
+      if (!active.current) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível atualizar o grupo.');
     }
   };
@@ -155,7 +177,7 @@ export function DetailPage() {
     return <p className="empty">Carregando…</p>;
   }
 
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="detail">
         <a
@@ -239,6 +261,14 @@ export function DetailPage() {
       </form>
 
       <div id="detail-extra">
+        {extraFailed && (
+          <p className="warn" role="alert">
+            Não foi possível carregar os detalhes adicionais.{' '}
+            <button type="button" className="link" onClick={() => refreshExtra(mergeInput)}>
+              Tentar novamente
+            </button>
+          </p>
+        )}
         {gone && (
           <p className="gone">
             Este anúncio saiu do ar na imobiliária. Ele foi desativado aqui e não aparece mais nas

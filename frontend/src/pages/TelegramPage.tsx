@@ -63,7 +63,7 @@ export function TelegramPage() {
       return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : fallbackError);
-      load().catch(() => undefined);
+      await load().catch(() => undefined);
       return false;
     } finally {
       setBusy(false);
@@ -158,6 +158,7 @@ export function TelegramPage() {
       <form className="block form-grid" onSubmit={save}>
         <label className="field-wide">
           <input
+            disabled={busy}
             type="checkbox"
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
@@ -168,6 +169,7 @@ export function TelegramPage() {
         <label className="field-wide">
           Token do bot
           <input
+            disabled={busy}
             type="password"
             autoComplete="off"
             spellCheck={false}
@@ -181,6 +183,7 @@ export function TelegramPage() {
         <label className="field-wide">
           Chat ID
           <input
+            disabled={busy}
             value={chatId}
             onChange={(event) => setChatId(event.target.value)}
             placeholder="-1001234567890"
@@ -192,7 +195,7 @@ export function TelegramPage() {
 
         <label>
           Horário do digest
-          <select value={hour} onChange={(event) => setHour(event.target.value)}>
+          <select disabled={busy} value={hour} onChange={(event) => setHour(event.target.value)}>
             {Array.from({ length: 24 }, (_, index) => index).map((value) => (
               <option key={value} value={value}>
                 {String(value).padStart(2, '0')}:00

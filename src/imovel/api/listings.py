@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from sqlalchemy import select
@@ -99,7 +98,7 @@ def _next_cursor(cards: list[dict], sort: str) -> str | None:
         value = last["first_seen_at"].isoformat()
     else:
         value = last["price" if sort == "price" else "sort_ppm2"]
-    token = "null" if value is None else quote(str(value), safe=":")
+    token = "null" if value is None else str(value)
     return f"{token}:{last['id']}"
 
 

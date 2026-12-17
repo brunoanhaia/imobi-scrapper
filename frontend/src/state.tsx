@@ -15,6 +15,7 @@ interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
   refresh: () => Promise<SessionInfo>;
+  markConfigured: () => void;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -31,24 +32,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const generation = useRef(0);
+  const markConfigured = useCallback(() => {
+    generation.current++;
+    setSession((prev) => prev && { ...prev, configured: true });
+    setLoading(false);
+  }, []);
+
   const applySession = useCallback((info: SessionInfo) => {
     setCsrfToken(info.csrf);
     setSession(info);
   }, []);
 
   const refresh = useCallback(async () => {
+    const request = ++generation.current;
     const info = await api<SessionInfo>('/api/session');
-    applySession(info);
+    if (generation.current === request) applySession(info);
     return info;
   }, [applySession]);
 
   useEffect(() => {
     let active = true;
-    api<SessionInfo>('/api/session')
-      .then((info) => {
-        if (!active) return;
-        applySession(info);
-      })
+    refresh()
       .catch(() => undefined)
       .finally(() => {
         if (active) setLoading(false);
@@ -61,7 +66,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       active = false;
       window.removeEventListener('imovel:unauthorized', onUnauthorized);
     };
-  }, [applySession, refresh]);
+  }, [refresh]);
 
   const login = useCallback(
     async (username: string, password: string) => {
@@ -69,23 +74,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         method: 'POST',
         json: { username, password },
       });
+      generation.current++;
       applySession(info);
+      setLoading(false);
     },
     [applySession],
   );
 
   const logout = useCallback(async () => {
-    try {
-      await api('/api/logout', { method: 'POST', json: {} });
-    } finally {
-      const info = await api<SessionInfo>('/api/session');
-      applySession(info);
-    }
-  }, [applySession]);
+    await api('/api/logout', { method: 'POST', json: {} });
+    setCsrfToken('');
+    setSession((prev) => prev && { ...prev, authenticated: false, csrf: '' });
+    await refresh().catch(() => undefined);
+  }, [refresh]);
 
   const value = useMemo(
-    () => ({ session, loading, refresh, login, logout }),
-    [session, loading, refresh, login, logout],
+    () => ({ session, loading, refresh, markConfigured, login, logout }),
+    [session, loading, refresh, markConfigured, login, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -215,49 +220,38 @@ export function useOfflineQueue(): OfflineContextValue {
 
 export function OfflineProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(() => navigator.onLine !== false);
+  const { session } = useSession();
+  const csrf = session?.authenticated && session.csrf;
   const flushing = useRef(false);
   const { showToast } = useToast();
 
   const flush = useCallback(async () => {
     if (flushing.current || !navigator.onLine) return;
-    if (['/login', '/setup'].includes(window.location.pathname)) return;
+    if (!csrf) return;
     const queue = readQueue();
-    if (!queue.length) return;
     flushing.current = true;
     let sent = 0;
     let rejected = 0;
-    let authLost = false;
     try {
-      while (queue.length) {
-        const item = queue[0];
+      for (const item of queue) {
         try {
           await api(`/api/listings/${item.id}/triage`, {
             method: 'POST',
             json: { decision: item.decision },
           });
           sent += 1;
-          queue.shift();
-          writeQueue(queue);
         } catch (error) {
-          if (error instanceof ApiError && error.status === 401) {
-            authLost = true;
-            break;
-          }
-          if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
-            rejected += 1;
-            queue.shift();
-            writeQueue(queue);
-            continue;
-          }
-          break;
+          if (!(error instanceof ApiError) || ![404, 422].includes(error.status)) break;
+          rejected += 1;
         }
+        // Preserve replacements queued while this request was pending.
+        const remaining = readQueue().filter((entry) =>
+          entry.id !== item.id || entry.at !== item.at || entry.decision !== item.decision
+        );
+        writeQueue(remaining);
       }
     } finally {
       flushing.current = false;
-    }
-    if (authLost) {
-      window.location.assign('/login');
-      return;
     }
     if (sent > 0) {
       window.dispatchEvent(new Event('imovel:queue-flushed'));
@@ -266,7 +260,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     if (sent > 0) parts.push(`${sent} decisão(ões) enviada(s)`);
     if (rejected > 0) parts.push(`${rejected} decisão(ões) não puderam ser salvas`);
     if (parts.length) showToast(parts.join(' · '), { tone: 'offline' });
-  }, [showToast]);
+  }, [csrf, showToast]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -284,11 +278,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   }, [flush]);
 
   const enqueue = useCallback((id: number, decision: Exclude<Decision, 'seen'>) => {
-    const queue = readQueue();
-    if (!queue.some((item) => item.id === id)) {
-      queue.push({ id, decision, at: Date.now() });
-      writeQueue(queue);
-    }
+    const queue = readQueue().filter((item) => item.id !== id);
+    queue.push({ id, decision, at: Date.now() });
+    writeQueue(queue);
   }, []);
 
   const value = useMemo(() => ({ online, enqueue }), [online, enqueue]);

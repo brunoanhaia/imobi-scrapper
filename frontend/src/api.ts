@@ -82,6 +82,7 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
       const payload = await response.json().catch(() => null);
       if (payload && typeof payload.detail === 'string') message = payload.detail;
     }
+    if (response.status === 401) window.dispatchEvent(new Event('imovel:unauthorized'));
     throw new ApiError(response.status, message);
   }
   const blob = await response.blob();

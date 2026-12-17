@@ -59,5 +59,6 @@ def clear_image_misses(request: Request) -> dict:
     require_csrf(request)
     proxy = getattr(request.app.state, "image_proxy", None)
     if proxy is not None and hasattr(proxy, "clear_misses"):
-        proxy.clear_misses()
-    return {"ok": True}
+        removed = proxy.clear_misses()
+        return {"ok": proxy.stats()["misses"] == 0, "removed": removed}
+    return {"ok": False, "removed": 0}

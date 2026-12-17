@@ -28,7 +28,7 @@ from ..web.state import (
     bulk_statement,
     bulk_token,
 )
-from .common import ensure_auth, require_csrf, settings_of
+from .common import ensure_auth, require_csrf, settings_of, triage_payload
 
 router = APIRouter()
 
@@ -37,23 +37,33 @@ DECISION_LABELS = {"yes": "Interessa", "no": "Não", "maybe": "Talvez", "seen": 
 
 
 class DecisionBody(BaseModel):
+    """Decision for a single listing."""
+
     decision: str = ""
 
 
 class UndoBody(BaseModel):
+    """Request to undo a listing decision."""
+
     pass
 
 
 class NotesBody(BaseModel):
+    """Replacement notes for a listing."""
+
     notes: str = ""
 
 
 class BulkPreviewBody(BaseModel):
+    """Filters and decision for a bulk preview."""
+
     q: str = ""
     decision: str = ""
 
 
 class BulkApplyBody(BaseModel):
+    """Confirmed bulk decision and preview parameters."""
+
     q: str = ""
     token: str = ""
     decision: str = ""
@@ -94,6 +104,7 @@ def triage(listing_id: int, request: Request, body: DecisionBody) -> dict:
         row.updated_at = utcnow()
         session.add(TriageEvent(listing_id=listing_id, decision=body.decision))
         session.flush()
+        updated = triage_payload(row)
         interested = row.interested
         card = _card_for(session, listing, settings)
     return {
@@ -102,6 +113,7 @@ def triage(listing_id: int, request: Request, body: DecisionBody) -> dict:
         "decision": body.decision,
         "label": DECISION_LABELS[body.decision],
         "interested": interested,
+        "triage": updated,
         "card": card,
     }
 

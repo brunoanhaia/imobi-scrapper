@@ -42,7 +42,7 @@ export function DeckPage() {
   const suppressClickRef = useRef(0);
   const busyRef = useRef(false);
   const dataRef = useRef<DeckResponse | null>(null);
-  dataRef.current = data;
+  const generation = useRef(0);
 
   useEffect(() => {
     return () => setHealthBanner('');
@@ -56,30 +56,31 @@ export function DeckPage() {
 
   const searchString = searchParams.toString();
   useEffect(() => {
-    let cancelled = false;
+    const request = ++generation.current;
     setLoading(true);
     const query = searchString ? `?${searchString}` : '';
     api<DeckResponse>(`/api/deck${query}`)
       .then((response) => {
-        if (cancelled) return;
+        if (request !== generation.current) return;
+        dataRef.current = response;
         setData(response);
         setHealthBanner(response.health_banner);
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (request !== generation.current) return;
         showToast(err instanceof ApiError ? err.message : 'Não foi possível carregar o deck.');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (request === generation.current) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      generation.current++;
     };
   }, [searchString, reloadTick, setHealthBanner, showToast]);
 
   const decide = useCallback(
     async (card: Card, decision: Exclude<Decision, 'seen'>, el?: HTMLFormElement | null) => {
-      if (busyRef.current) return;
+      if (busyRef.current || dataRef.current?.cards[0]?.id !== card.id) return;
       busyRef.current = true;
       setBusy(true);
       if (el) el.classList.add('flying', `fly-${decision === 'yes' ? 'right' : decision === 'no' ? 'left' : 'up'}`);
@@ -88,10 +89,22 @@ export function DeckPage() {
           method: 'POST',
           json: { decision },
         });
+        generation.current++;
+        const current = dataRef.current;
+        if (current?.cards[0]?.id === card.id) {
+          const next = { ...current, cards: current.cards.slice(1), total: Math.max(0, current.total - 1) };
+          dataRef.current = next;
+          setData(next);
+        }
         setFlash({ tone: decision, decidedId: card.id });
         setReloadTick((tick) => tick + 1);
       } catch {
-        if (el) el.classList.remove('flying', 'fly-right', 'fly-left', 'fly-up');
+        if (el) {
+          el.classList.remove('flying', 'fly-right', 'fly-left', 'fly-up');
+          el.classList.remove('dragging', 'drag-left', 'drag-right', 'drag-up');
+          delete el.dataset.decision;
+          el.style.transform = '';
+        }
         setFlash({ tone: 'error' });
       } finally {
         busyRef.current = false;
@@ -412,6 +425,7 @@ export function DeckPage() {
             );
           })}
 
+        {loading && !data && <p className="deck-empty">Carregando…</p>}
         {!loading && data && data.cards.length === 0 && (
           <p className="deck-empty">Nenhum imóvel novo com esses filtros.</p>
         )}

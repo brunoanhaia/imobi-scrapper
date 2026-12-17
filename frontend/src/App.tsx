@@ -28,7 +28,11 @@ function ProtectedRoutes() {
   if (!session.authenticated) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
-  return <Layout healthBanner={healthBanner} setHealthBanner={setHealthBanner} />;
+  return (
+    <OfflineProvider>
+      <Layout healthBanner={healthBanner} setHealthBanner={setHealthBanner} />
+    </OfflineProvider>
+  );
 }
 
 export function App() {
@@ -36,31 +40,29 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <ToastProvider>
-          <OfflineProvider>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/setup" element={<SetupPage />} />
-              <Route element={<ProtectedRoutes />}>
-                <Route index element={<Navigate to="/novos" replace />} />
-                <Route path="/novos" element={<ListPage key="novos" mode="novos" />} />
-                <Route
-                  path="/interessados"
-                  element={<ListPage key="yes" mode="yes" />}
-                />
-                <Route path="/talvez" element={<ListPage key="maybe" mode="maybe" />} />
-                <Route
-                  path="/descartados"
-                  element={<ListPage key="no" mode="no" />}
-                />
-                <Route path="/deck" element={<DeckPage />} />
-                <Route path="/imovel/:id" element={<DetailPage />} />
-                <Route path="/status" element={<StatusPage />} />
-                <Route path="/configuracoes/telegram" element={<TelegramPage />} />
-                <Route path="/backup" element={<BackupPage />} />
-                <Route path="*" element={<Navigate to="/novos" replace />} />
-              </Route>
-            </Routes>
-          </OfflineProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/setup" element={<SetupPage />} />
+            <Route element={<ProtectedRoutes />}>
+              <Route index element={<Navigate to="/novos" replace />} />
+              <Route path="/novos" element={<ListPage key="novos" mode="novos" />} />
+              <Route
+                path="/interessados"
+                element={<ListPage key="yes" mode="yes" />}
+              />
+              <Route path="/talvez" element={<ListPage key="maybe" mode="maybe" />} />
+              <Route
+                path="/descartados"
+                element={<ListPage key="no" mode="no" />}
+              />
+              <Route path="/deck" element={<DeckPage />} />
+              <Route path="/imovel/:id" element={<DetailPage />} />
+              <Route path="/status" element={<StatusPage />} />
+              <Route path="/configuracoes/telegram" element={<TelegramPage />} />
+              <Route path="/backup" element={<BackupPage />} />
+              <Route path="*" element={<Navigate to="/novos" replace />} />
+            </Route>
+          </Routes>
         </ToastProvider>
       </SessionProvider>
     </BrowserRouter>

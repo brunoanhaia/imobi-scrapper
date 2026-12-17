@@ -16,6 +16,8 @@ LISTING_NOT_FOUND = "imóvel não encontrado"
 
 
 class MergeBody(BaseModel):
+    """Target listing for a group merge."""
+
     target_id: int = 0
 
 

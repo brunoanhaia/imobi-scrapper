@@ -330,6 +330,8 @@ def test_triage_returns_the_updated_card(client):
     assert payload["card"]["id"] == 1
     assert payload["card"]["interested"] == "no"
     assert payload["card"]["seen"] is True
+    assert payload["triage"] == client.get("/api/listings/1").json()["triage"]
+    assert payload["triage"]["classified_at"].endswith("+00:00")
 
 
 def test_detail_triage_updates_the_buttons_state(client):
@@ -882,6 +884,34 @@ def test_export_requires_login(client):
     """Export requires login."""
     assert client.get("/export.csv").status_code == 401
     assert client.get("/export.json").status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/export.csv", "/export.json"])
+def test_export_browser_navigation_recovers_login(client, path):
+    """Browser downloads recover via login while API clients still get 401."""
+    response = client.get(path, headers={"Sec-Fetch-Mode": "navigate"}, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+
+
+@pytest.mark.parametrize(("route", "field"), [("login", "username"), ("setup", "token")])
+def test_invalid_utf8_credentials(client, route, field):
+    """Reject unpaired surrogates before processing credentials."""
+    response = client.post(
+        f"/api/{route}",
+        content='{"' + field + r'":"\ud800"}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 400
+
+
+def test_partial_image_clear(client, monkeypatch):
+    """Report remaining markers even if some were removed."""
+    _login(client)
+    proxy = client.app.state.image_proxy
+    monkeypatch.setattr(proxy, "clear_misses", lambda: 1)
+    monkeypatch.setattr(proxy, "stats", lambda: {"misses": 1})
+    assert client.post("/api/images/clear-misses", json={}).json()["ok"] is False
 
 
 def test_admin_export_includes_triage(client):

@@ -4,7 +4,7 @@ import { api, ApiError } from '../api';
 import { useSession } from '../state';
 
 export function SetupPage() {
-  const { session, refresh, loading } = useSession();
+  const { session, refresh, loading, markConfigured } = useSession();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -26,13 +26,16 @@ export function SetupPage() {
         method: 'POST',
         json: { username, password, confirmation, token },
       });
-      await refresh();
-      navigate('/login', { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível concluir a configuração.');
-    } finally {
-      setBusy(false);
+      if (!(err instanceof ApiError && err.status === 409)) {
+        setError(err instanceof ApiError ? err.message : 'Não foi possível concluir a configuração.');
+        setBusy(false);
+        return;
+      }
     }
+    markConfigured();
+    void refresh().catch(() => undefined);
+    navigate('/login', { replace: true });
   };
 
   return (

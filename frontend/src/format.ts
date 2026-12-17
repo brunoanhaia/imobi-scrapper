@@ -36,7 +36,7 @@ export function areaOrDash(value: unknown): string {
 export function typeLabel(value: string | null | undefined): string {
   if (!value) return 'Imóvel';
   const key = value.toLowerCase();
-  if (TYPE_LABELS[key]) return TYPE_LABELS[key];
+  if (Object.hasOwn(TYPE_LABELS, key)) return TYPE_LABELS[key];
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 

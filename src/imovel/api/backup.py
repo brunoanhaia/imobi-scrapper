@@ -24,6 +24,8 @@ NOT_FOUND = "backup não encontrado"
 
 
 class SafetyRestoreBody(BaseModel):
+    """Confirmation and credentials for a safety restore."""
+
     password: str = ""
     confirmation: str = ""
 
@@ -100,6 +102,7 @@ def _safety_payload(manager: BackupManager) -> list[dict]:
 
 @router.get("/backup", responses={404: {"description": BACKUP_DISABLED}})
 def backup_page(request: Request) -> dict:
+    """Return backup settings and available safety dumps."""
     ensure_auth(request)
     manager = _manager(request)
     settings = settings_of(request)
@@ -112,6 +115,7 @@ def backup_page(request: Request) -> dict:
 
 @router.post("/backup/download", responses={404: {"description": BACKUP_DISABLED}})
 def backup_download(request: Request) -> Response:
+    """Create and download a database dump."""
     ensure_auth(request)
     require_csrf(request)
     manager = _manager(request)
@@ -137,6 +141,7 @@ async def backup_restore(
     password: Annotated[str, Form()],
     confirmation: Annotated[str, Form()],
 ) -> dict:
+    """Restore an uploaded database dump."""
     ensure_auth(request)
     require_csrf(request)
     settings = settings_of(request)
@@ -186,6 +191,7 @@ async def backup_safety_restore(name: str, request: Request, body: SafetyRestore
 
 @router.get("/backup/safety/{name}", responses={404: {"description": NOT_FOUND}})
 def backup_safety(name: str, request: Request) -> Response:
+    """Download a named safety dump."""
     ensure_auth(request)
     manager = _manager(request)
     path = manager.safety_path(name)

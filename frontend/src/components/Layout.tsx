@@ -1,5 +1,5 @@
-import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
-import { useOfflineQueue, useSession } from '../state';
+import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
+import { useOfflineQueue, useSession, useToast } from '../state';
 import { Icon } from './Icon';
 
 const TABS = [
@@ -39,10 +39,10 @@ export function Layout({
   healthBanner: string;
   setHealthBanner: (value: string) => void;
 }) {
+  const { showToast } = useToast();
   const { session, logout } = useSession();
   const { online } = useOfflineQueue();
   const location = useLocation();
-  const navigate = useNavigate();
   const carried = carryQuery(location.search);
   const mode = MODE_BY_PATH[location.pathname];
 
@@ -67,9 +67,7 @@ export function Layout({
           className="logout-form"
           onSubmit={(event) => {
             event.preventDefault();
-            logout()
-              .then(() => navigate('/login'))
-              .catch(() => undefined);
+            logout().catch(() => showToast('Não foi possível sair. Tente novamente.'));
           }}
         >
           <button type="submit" className="link">

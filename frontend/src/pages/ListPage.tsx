@@ -76,6 +76,8 @@ export function ListPage({ mode }: { mode: ListMode }) {
   const [notice, setNotice] = useState<BulkNotice | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const generation = useRef(0);
+  const [moreFailed, setMoreFailed] = useState(false);
   const loadingMoreRef = useRef(false);
   const dataRef = useRef<ListResponse | null>(null);
   dataRef.current = data;
@@ -100,29 +102,32 @@ export function ListPage({ mode }: { mode: ListMode }) {
 
   const searchString = searchParams.toString();
   useEffect(() => {
-    let cancelled = false;
+    const request = ++generation.current;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
+    setMoreFailed(false);
     const params = new URLSearchParams(searchParams);
     params.set('mode', mode);
-    params.set('sort', sort);
+    if (mode !== 'novos' || searchString) params.set('sort', sort);
     setLoading(true);
     setError(null);
     setBulkPreview(null);
     setBulkError(null);
     api<ListResponse>(`/api/listings?${params.toString()}`)
       .then((response) => {
-        if (cancelled) return;
+        if (request !== generation.current) return;
         setData(response);
         setHealthBanner(response.health_banner);
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (request !== generation.current) return;
         setError(err instanceof ApiError ? err.message : 'Não foi possível carregar os imóveis.');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (request === generation.current) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      generation.current++;
     };
     // sort derives from searchParams; reloadTick forces a refresh after bulk/undo/queue flush.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,15 +140,18 @@ export function ListPage({ mode }: { mode: ListMode }) {
   const loadMore = useCallback(async () => {
     const current = dataRef.current;
     if (!current || !current.has_next || !current.next_cursor || loadingMoreRef.current) return;
+    const request = generation.current;
+    setMoreFailed(false);
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const params = new URLSearchParams(searchParams);
+      const params = new URLSearchParams(current.applied_default ? current.query : searchParams);
       params.set('mode', mode);
       params.set('sort', sort);
       params.set('cursor', current.next_cursor);
       params.set('partial', '1');
       const response = await api<ListResponse>(`/api/listings?${params.toString()}`);
+      if (request !== generation.current) return;
       setData((prev) => {
         if (!prev) return prev;
         const known = new Set(prev.cards.map((card) => card.id));
@@ -157,19 +165,22 @@ export function ListPage({ mode }: { mode: ListMode }) {
         };
       });
     } catch {
-      // keep the current page; the sentinel retries when scrolled into view again
+      if (request === generation.current) setMoreFailed(true);
     } finally {
-      loadingMoreRef.current = false;
-      setLoadingMore(false);
+      if (request === generation.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
     }
   }, [mode, searchParams, sort]);
 
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !data?.has_next || loadingMore) return;
+    if (!node || !data?.has_next || loading || moreFailed || loadingMore) return;
+    const request = generation.current;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        if (request === generation.current && entries.some((entry) => entry.isIntersecting)) {
           loadMore().catch(() => undefined);
         }
       },
@@ -177,7 +188,7 @@ export function ListPage({ mode }: { mode: ListMode }) {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [data?.has_next, data?.next_cursor, loadingMore, loadMore]);
+  }, [data?.has_next, data?.next_cursor, loading, moreFailed, loadingMore, loadMore]);
 
   const undo = useCallback(
     async (listingId: number) => {
@@ -200,19 +211,13 @@ export function ListPage({ mode }: { mode: ListMode }) {
   );
 
   const decide = async (card: Card, decision: Exclude<Decision, 'seen'>) => {
-    setBusyIds((prev) => new Set(prev).add(card.id));
-    try {
-      const response = await api<TriageResponse>(`/api/listings/${card.id}/triage`, {
-        method: 'POST',
-        json: { decision },
-      });
-      const stays = mode !== 'novos' && mode === decision;
+    const applyDecision = (updated: Card) => {
       setData((prev) => {
-        if (!prev) return prev;
-        if (stays) {
+        if (!prev?.cards.some((item) => item.id === card.id)) return prev;
+        if (belongsToMode(updated, mode)) {
           return {
             ...prev,
-            cards: prev.cards.map((item) => (item.id === card.id ? response.card : item)),
+            cards: prev.cards.map((item) => (item.id === card.id ? updated : item)),
           };
         }
         return {
@@ -221,19 +226,20 @@ export function ListPage({ mode }: { mode: ListMode }) {
           total: Math.max(0, prev.total - 1),
         };
       });
+    };
+    setBusyIds((prev) => new Set(prev).add(card.id));
+    try {
+      const response = await api<TriageResponse>(`/api/listings/${card.id}/triage`, {
+        method: 'POST',
+        json: { decision },
+      });
+      applyDecision(response.card);
       const label = response.label ?? decision;
       showToast(`${label} salvo`, { undo: () => undo(card.id) });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
         enqueue(card.id, decision);
-        setData((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            cards: prev.cards.filter((item) => item.id !== card.id),
-            total: Math.max(0, prev.total - 1),
-          };
-        });
+        applyDecision({ ...card, seen: true, interested: decision });
         showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
       } else {
         const message = err instanceof ApiError ? err.message : 'Não deu para salvar.';
@@ -462,6 +468,7 @@ export function ListPage({ mode }: { mode: ListMode }) {
         </details>
       )}
 
+      {bulkError && !bulkPreview && <p className="warn" role="alert">{bulkError}</p>}
       {bulkPreview && (
         <section className="block bulk-confirm" aria-live="polite">
           <h2>
@@ -513,7 +520,11 @@ export function ListPage({ mode }: { mode: ListMode }) {
           />
         ))}
         {!loading && data && data.has_next && (
-          <div className="sentinel" ref={sentinelRef}>
+          moreFailed ? (
+            <button type="button" className="btn ghost" onClick={loadMore}>
+              Falha ao carregar mais. Tentar novamente
+            </button>
+          ) : <div className="sentinel" ref={sentinelRef}>
             <span className="spinner">{loadingMore ? 'carregando…' : '…'}</span>
           </div>
         )}

@@ -41,9 +41,9 @@ export function StatusPage() {
   const clearMisses = async () => {
     setClearing(true);
     try {
-      await api('/api/images/clear-misses', { method: 'POST', json: {} });
-      await load();
-      showToast('Falhas de imagem limpas');
+      const { ok } = await api<{ ok: boolean }>('/api/images/clear-misses', { method: 'POST', json: {} });
+      showToast(ok ? 'Falhas de imagem limpas' : 'Não foi possível limpar todas as falhas de imagem.');
+      await load().catch(() => undefined);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Não foi possível limpar.');
     } finally {

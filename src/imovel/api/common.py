@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import HTTPException, Request
@@ -26,6 +27,7 @@ def require_csrf(request: Request) -> None:
 
 
 def settings_of(request: Request) -> Settings:
+    """Return the application settings for this request."""
     return request.app.state.settings
 
 
@@ -42,6 +44,14 @@ def session_payload(request: Request) -> dict:
         "tz": settings_of(request).tz,
         "min_password": MIN_PASSWORD_LENGTH,
     }
+
+
+def _timestamp(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.utcoffset() is None:
+        value = value.replace(tzinfo=UTC)
+    return value.isoformat()
 
 
 def _money(value: Decimal | None) -> str | None:
@@ -89,21 +99,23 @@ def listing_payload(listing: Listing) -> dict:
         "group_key_override_reason": listing.group_key_override_reason,
         "is_active": listing.is_active,
         "deactivated_reason": listing.deactivated_reason,
-        "first_seen_at": listing.first_seen_at.isoformat() if listing.first_seen_at else None,
-        "last_seen_at": listing.last_seen_at.isoformat() if listing.last_seen_at else None,
+        "first_seen_at": _timestamp(listing.first_seen_at),
+        "last_seen_at": _timestamp(listing.last_seen_at),
     }
 
 
 def triage_payload(triage: Triage | None) -> dict:
+    """Serialize the listing decision and notes."""
     return {
         "seen": bool(triage.seen) if triage else False,
         "interested": triage.interested if triage else None,
         "notes": triage.notes if triage else None,
-        "classified_at": triage.classified_at.isoformat() if triage and triage.classified_at else None,
+        "classified_at": _timestamp(triage.classified_at) if triage else None,
     }
 
 
 def detail_payload(detail: ListingDetail | None) -> dict | None:
+    """Serialize the cached listing detail when available."""
     if detail is None:
         return None
     return {
@@ -114,5 +126,5 @@ def detail_payload(detail: ListingDetail | None) -> dict | None:
         "iptu": _money(detail.iptu),
         "area_land": _money(detail.area_land),
         "error": detail.error,
-        "fetched_at": detail.fetched_at.isoformat() if detail.fetched_at else None,
+        "fetched_at": _timestamp(detail.fetched_at),
     }

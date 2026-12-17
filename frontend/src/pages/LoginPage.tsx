@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
 import { useSession } from '../state';
 
 export function LoginPage() {
   const { session, login, loading } = useSession();
-  const navigate = useNavigate();
   const location = useLocation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -16,7 +15,11 @@ export function LoginPage() {
     return <Navigate to="/setup" replace />;
   }
   if (!loading && session?.authenticated) {
-    return <Navigate to="/novos" replace />;
+    const from = location.state?.from;
+    const target = from?.pathname && from.pathname !== '/login'
+      ? { pathname: from.pathname, search: from.search, hash: from.hash }
+      : '/novos';
+    return <Navigate to={target} replace />;
   }
 
   const submit = async (event: FormEvent) => {
@@ -25,9 +28,6 @@ export function LoginPage() {
     setError(null);
     try {
       await login(username, password);
-      const state = location.state as { from?: { pathname?: string } } | null;
-      const target = state?.from?.pathname;
-      navigate(target && target !== '/login' ? target : '/novos', { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível entrar.');
     } finally {

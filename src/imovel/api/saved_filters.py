@@ -25,6 +25,8 @@ def default_query(session) -> str | None:
 
 
 class SavedFilterBody(BaseModel):
+    """Named listing filters to save."""
+
     name: str = ""
     query: str = ""
     is_default: bool = False

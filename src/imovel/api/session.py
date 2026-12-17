@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from ..admin_account import create_admin, verify_admin
@@ -26,12 +26,27 @@ router = APIRouter()
 SETUP_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 
 
-class LoginBody(BaseModel):
+class _Credentials(BaseModel):
+    @field_validator("*")
+    @classmethod
+    def _utf8(cls, value: str) -> str:
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise HTTPException(status_code=400, detail="Credenciais inválidas.") from exc
+        return value
+
+
+class LoginBody(_Credentials):
+    """Administrator login credentials."""
+
     username: str = ""
     password: str = ""
 
 
-class SetupBody(BaseModel):
+class SetupBody(_Credentials):
+    """Initial administrator credentials and setup token."""
+
     username: str = ""
     password: str = ""
     confirmation: str = ""
