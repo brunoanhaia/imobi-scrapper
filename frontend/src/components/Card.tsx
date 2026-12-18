@@ -4,6 +4,7 @@ import type { DomImage } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card, Decision, Interested } from '../types';
 import { Icon } from './Icon';
+import type { Callback } from '../callbacks';
 
 const DECISIONS = ['no', 'maybe', 'yes'] as const;
 type TriageDecision = Exclude<Decision, 'seen'>;
@@ -89,8 +90,7 @@ function CardBody({ card }: Readonly<{ card: Card }>) {
 interface CardActionsProps {
   card: Card;
   busy: boolean;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (decision: TriageDecision) => void;
+  onDecide: Callback<[TriageDecision]>;
 }
 
 function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
@@ -121,8 +121,7 @@ function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
 interface ListingCardProps {
   card: Card;
   busy: boolean;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (decision: TriageDecision) => void;
+  onDecide: Callback<[TriageDecision]>;
 }
 
 export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>) {

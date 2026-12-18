@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { Filters } from '../components/Filters';
 import { useLayoutContext } from '../components/Layout';
 import type { DomDiv } from '../dom';
+import { useSafeNavigate } from '../navigation';
 import { useToast } from '../state';
 import type { ListMode } from '../types';
 import {
@@ -16,7 +17,7 @@ import { BulkArea, ListCards, ListHeader } from './ListParts';
 export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  const navigate = useNavigate();
+  const navigate = useSafeNavigate();
   const { setHealthBanner } = useLayoutContext();
   const { showToast } = useToast();
   const path = location.pathname;
@@ -72,15 +73,12 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
     bulk.clearNotice();
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate(query ? `${path}?${query}` : path);
   };
 
   const clearFilters = () => {
     bulk.clearNotice();
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     if (mode === 'novos') navigate(`${path}?limpar=1`);
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     else navigate(path);
   };
 
@@ -99,6 +97,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
       />
       {listings.data && (
         <Filters
+          key={listings.data.query || 'empty'}
           filters={listings.data.filters}
           options={listings.data.options}
           savedFilters={listings.data.saved_filters}

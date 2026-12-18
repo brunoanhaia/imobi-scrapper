@@ -11,14 +11,14 @@ import {
 import { api, ApiError, setCsrfToken } from './api';
 import { runListingMutation } from './mutations';
 import type { Decision, SessionInfo } from './types';
+import type { Callback } from './callbacks';
 
 interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
   refresh: () => Promise<SessionInfo>;
   markConfigured: () => void;
-  // eslint-disable-next-line no-unused-vars
-  login: (username: string, password: string) => Promise<void>;
+  login: Callback<[string, string], Promise<void>>;
   logout: () => Promise<void>;
 }
 
@@ -113,8 +113,7 @@ interface ToastOptions {
 }
 
 interface ToastContextValue {
-  // eslint-disable-next-line no-unused-vars
-  showToast: (message: string, options?: ToastOptions) => void;
+  showToast: Callback<[string, ToastOptions?]>;
   hideToast: () => void;
 }
 
@@ -283,8 +282,7 @@ function announceFlushResult(
 
 interface OfflineContextValue {
   online: boolean;
-  // eslint-disable-next-line no-unused-vars
-  enqueue: (id: number, decision: Exclude<Decision, 'seen'>) => boolean;
+  enqueue: Callback<[number, Exclude<Decision, 'seen'>], boolean>;
 }
 
 const OfflineContext = createContext<OfflineContextValue | null>(null);

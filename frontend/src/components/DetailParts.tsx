@@ -20,6 +20,7 @@ import type {
   TriageDecision,
   TriageInfo,
 } from '../types';
+import type { Callback } from '../callbacks';
 
 const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
 
@@ -52,8 +53,7 @@ interface TriageButtonsProps {
   listingId: number;
   interested: TriageInfo['interested'];
   busy: boolean;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (decision: TriageDecision) => void;
+  onDecide: Callback<[TriageDecision]>;
 }
 
 export function TriageButtons({ listingId, interested, busy, onDecide }: Readonly<TriageButtonsProps>) {
@@ -217,16 +217,12 @@ interface GroupCorrectionProps {
   mergeTargets: MergeTarget[];
   mergeInput: string;
   mergeTargetId: string;
-  // eslint-disable-next-line no-unused-vars
-  onMergeInput: (value: string) => void;
-  // eslint-disable-next-line no-unused-vars
-  onSearch: (event: FormEvent) => void;
-  // eslint-disable-next-line no-unused-vars
-  onMerge: (event: FormEvent) => void;
+  onMergeInput: Callback<[string]>;
+  onSearch: Callback<[FormEvent]>;
+  onMerge: Callback<[FormEvent]>;
   onSplit: () => void;
   onReset: () => void;
-  // eslint-disable-next-line no-unused-vars
-  onSelectTarget: (value: string) => void;
+  onSelectTarget: Callback<[string]>;
 }
 
 export function GroupCorrection({

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { FiltersPayload, Options, SavedFilter } from '../types';
 import { Icon } from './Icon';
+import type { Callback } from '../callbacks';
 
 interface FilterFormState {
   q: string;
@@ -78,12 +79,14 @@ function buildFilterParams(form: FilterFormState, sort: string): URLSearchParams
   return params;
 }
 
-type UpdateForm = <K extends keyof FilterFormState>(
-  // eslint-disable-next-line no-unused-vars
+export function filterFormUpdater<K extends keyof FilterFormState>(
   field: K,
-  // eslint-disable-next-line no-unused-vars
   value: FilterFormState[K],
-) => void;
+): void {
+  throw new Error(`${String(field)}: ${String(value)}`);
+}
+
+type UpdateForm = typeof filterFormUpdater;
 
 function FilterFields({
   form,
@@ -422,8 +425,7 @@ interface FiltersProps {
   savedFilters: SavedFilter[];
   query: string;
   sort: string;
-  // eslint-disable-next-line no-unused-vars
-  onApply: (params: URLSearchParams) => void;
+  onApply: Callback<[URLSearchParams]>;
   onClear: () => void;
   onSavedChange: () => void;
 }
@@ -440,11 +442,6 @@ export function Filters({
 }: Readonly<FiltersProps>) {
   const [open, setOpen] = useState(!filters.is_empty);
   const [form, setForm] = useState<FilterFormState>(() => formFromFilters(filters));
-
-  useEffect(() => {
-    setForm(formFromFilters(filters));
-    setOpen(!filters.is_empty);
-  }, [filters]);
 
   const update: UpdateForm = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));

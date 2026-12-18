@@ -6,6 +6,7 @@ import { brl, intOrDash, typeLabel } from '../format';
 import type { Card } from '../types';
 import { handleImageFallback } from './Card';
 import { Icon } from './Icon';
+import type { Callback } from '../callbacks';
 
 const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
 
@@ -32,8 +33,7 @@ function DeckCardBody({ card }: Readonly<{ card: Card }>) {
 
 interface DeckCardActionsProps {
   busy: boolean;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (decision: TriageDecision) => void;
+  onDecide: Callback<[TriageDecision]>;
 }
 
 function decisionText(decision: TriageDecision): { label: string; title: string } {
@@ -77,8 +77,7 @@ interface DeckCardProps {
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (card: Card, decision: TriageDecision, el: DomForm | null) => void;
+  onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
 }
 
 export function DeckCard({

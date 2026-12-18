@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { useSafeNavigate } from '../navigation';
 import { useSession } from '../state';
 
 function setupErrorMessage(err: unknown): string {
@@ -10,7 +11,7 @@ function setupErrorMessage(err: unknown): string {
 
 export function SetupPage() {
   const { session, loading, markConfigured } = useSession();
-  const navigate = useNavigate();
+  const navigate = useSafeNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -38,7 +39,6 @@ export function SetupPage() {
       }
     }
     markConfigured();
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate('/login', { replace: true });
   };
 

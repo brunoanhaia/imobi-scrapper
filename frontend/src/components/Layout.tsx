@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
 import { useOfflineQueue, useSession, useToast } from '../state';
 import { Icon } from './Icon';
+import type { Callback } from '../callbacks';
 
 const TABS = [
   { to: '/novos', label: 'Novos', icon: 'list', modes: ['novos', 'deck'] },
@@ -19,8 +20,7 @@ function modeForPath(path: string): string | undefined {
 }
 
 export interface LayoutContext {
-  // eslint-disable-next-line no-unused-vars
-  setHealthBanner: (value: string) => void;
+  setHealthBanner: Callback<[string]>;
 }
 
 export function useLayoutContext(): LayoutContext {
@@ -36,8 +36,7 @@ export function carryQuery(search: string): string {
 
 interface LayoutProps {
   healthBanner: string;
-  // eslint-disable-next-line no-unused-vars
-  setHealthBanner: (value: string) => void;
+  setHealthBanner: Callback<[string]>;
 }
 
 export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>) {

@@ -10,7 +10,6 @@ const withFiles = (config) => ({ ...config, files: tsFiles });
 export default [
   {
     ignores: ['dist/**', 'node_modules/**', '../src/imovel/web/dist/**'],
-    linterOptions: { reportUnusedDisableDirectives: 'off' },
   },
   {
     ...js.configs.recommended,
@@ -38,17 +37,6 @@ export default [
         },
         tsconfigRootDir: import.meta.dirname,
       },
-    },
-    rules: {
-      '@typescript-eslint/no-unused-vars': [
-        'error',
-        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
-      ],
-      // React Compiler rules are intentionally off for this imperative SPA;
-      // hooks core rules (rules-of-hooks/exhaustive-deps) stay enabled.
-      'react-hooks/set-state-in-effect': 'off',
-      'react-hooks/refs': 'off',
-      'react-hooks/immutability': 'off',
     },
   },
 ];

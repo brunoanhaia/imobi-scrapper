@@ -59,7 +59,6 @@ function useTelegramSettings() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     api<TelegramSettings>('/api/settings/telegram')
       .then((response) => {
         if (!cancelled) apply(response);

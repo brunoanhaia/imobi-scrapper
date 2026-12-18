@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Filters } from '../components/Filters';
 import { Icon } from '../components/Icon';
@@ -20,9 +20,11 @@ import {
 } from '../deck';
 import type { DomDiv, DomForm } from '../dom';
 import { safeHttpUrl } from '../format';
+import { useSafeNavigate } from '../navigation';
 import { runListingMutation } from '../mutations';
 import { discardQueuedDecisions, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
+import type { Callback } from '../callbacks';
 
 function savedLabel(tone: TriageDecision): string {
   if (tone === 'yes') return 'Interessa';
@@ -38,42 +40,39 @@ interface FlashState {
 function useDeckRequest(
   searchString: string,
   reloadTick: number,
-  // eslint-disable-next-line no-unused-vars
-  setHealthBanner: (value: string) => void,
-  // eslint-disable-next-line no-unused-vars
-  showToast: (message: string) => void,
+  setHealthBanner: Callback<[string]>,
+  showToast: Callback<[string]>,
 ) {
+  const requestKey = `${searchString}#${reloadTick}`;
   const [data, setData] = useState<DeckResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const dataRef = useRef<DeckResponse | null>(null);
-  const generation = useRef(0);
-  dataRef.current = data;
+  const generationRef = useRef(0);
+  const loading = loadedKey !== requestKey;
 
   useEffect(() => {
-    const request = ++generation.current;
-    setLoading(true);
+    let cancelled = false;
+    const request = ++generationRef.current;
     const query = searchString ? `?${searchString}` : '';
     api<DeckResponse>(`/api/deck${query}`)
       .then((response) => {
-        if (request !== generation.current) return;
+        if (cancelled || request !== generationRef.current) return;
         dataRef.current = response;
         setData(response);
+        setLoadedKey(requestKey);
         setHealthBanner(response.health_banner);
       })
       .catch((err: unknown) => {
-        if (request !== generation.current) return;
+        if (cancelled || request !== generationRef.current) return;
         showToast(err instanceof ApiError ? err.message : 'Não foi possível carregar o deck.');
-      })
-      .finally(() => {
-        if (request === generation.current) setLoading(false);
+        setLoadedKey(requestKey);
       });
     return () => {
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
-      generation.current++;
+      cancelled = true;
     };
-  }, [searchString, reloadTick, setHealthBanner, showToast]);
+  }, [searchString, requestKey, setHealthBanner, showToast]);
 
-  return { data, setData, dataRef, generation, loading };
+  return { data, setData, dataRef, generationRef, loading };
 }
 
 function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>) {
@@ -130,8 +129,7 @@ interface DeckStageProps {
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
   onUndo: () => void;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (card: Card, decision: TriageDecision, el: DomForm | null) => void;
+  onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
 }
 
 function DeckStage({
@@ -176,7 +174,7 @@ function DeckStage({
 
 export function DeckPage() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+  const navigate = useSafeNavigate();
   const { setHealthBanner } = useLayoutContext();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -188,7 +186,7 @@ export function DeckPage() {
   const suppressClickRef = useRef(0);
   const busyRef = useRef(false);
   const searchString = searchParams.toString();
-  const { data, setData, dataRef, generation, loading } = useDeckRequest(
+  const { data, setData, dataRef, generationRef, loading } = useDeckRequest(
     searchString,
     reloadTick,
     setHealthBanner,
@@ -237,7 +235,7 @@ export function DeckPage() {
           });
         });
         discardQueuedDecisions(card.id, startedAt);
-        generation.current++;
+        generationRef.current++;
         const current = dataRef.current;
         if (current.cards.at(0)?.id === card.id) {
           const next = {
@@ -258,7 +256,7 @@ export function DeckPage() {
         setBusy(false);
       }
     },
-    [dataRef, generation, setData],
+    [dataRef, generationRef, setData],
   );
 
   const undo = useCallback(async () => {
@@ -400,7 +398,6 @@ export function DeckPage() {
 
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     navigate(query ? `/deck?${query}` : '/deck');
   };
 
@@ -409,6 +406,7 @@ export function DeckPage() {
       <DeckHeader query={data?.query ?? ''} total={data?.total ?? 0} />
       {data && (
         <Filters
+          key={data.query || 'empty'}
           filters={data.filters}
           options={data.options}
           savedFilters={[]}
@@ -416,7 +414,6 @@ export function DeckPage() {
           sort=""
           onApply={applyFilters}
           onClear={() => {
-            // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
             navigate('/deck');
           }}
           onSavedChange={() => {

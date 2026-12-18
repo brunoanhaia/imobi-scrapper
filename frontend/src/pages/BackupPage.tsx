@@ -3,6 +3,7 @@ import { api, ApiError, downloadFile } from '../api';
 import { formatBytes, formatDateTime } from '../format';
 import { useSession } from '../state';
 import type { BackupInfo, SafetyDump } from '../types';
+import type { Callback } from '../callbacks';
 
 function SafetyItem({
   item,
@@ -99,7 +100,6 @@ function useBackupInfo() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     api<BackupInfo>('/api/backup')
       .then((response) => {
         if (!cancelled) setInfo(response);
@@ -127,8 +127,7 @@ function BackupRestoreForm({
 }: Readonly<{
   maxMb: number;
   busy: boolean;
-  // eslint-disable-next-line no-unused-vars
-  onRestore: (file: File, password: string, confirmation: string) => Promise<boolean>;
+  onRestore: Callback<[File, string, string], Promise<boolean>>;
 }>) {
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState('');

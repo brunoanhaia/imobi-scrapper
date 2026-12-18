@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { api, ApiError } from '../api';
 import { runListingMutation } from '../mutations';
 import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
@@ -12,6 +19,7 @@ import type {
   TriageResponse,
 } from '../types';
 import { applyDecisionUpdate, type BulkNotice } from './listHelpers';
+import type { Callback } from '../callbacks';
 
 function nextPageParams(
   current: ListResponse,
@@ -32,69 +40,59 @@ export function useListings(
   searchParams: URLSearchParams,
   sort: SortKey,
   reloadTick: number,
-  // eslint-disable-next-line no-unused-vars
-  setHealthBanner: (value: string) => void,
+  setHealthBanner: Callback<[string]>,
 ) {
   const searchString = searchParams.toString();
   const queryKey = `${mode}|${searchString}|${sort}`;
+  const requestKey = `${queryKey}#${reloadTick}`;
   const [data, setData] = useState<ListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [moreFailed, setMoreFailed] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null);
+  const [moreFailedKey, setMoreFailedKey] = useState<string | null>(null);
+  const [loadingMoreRequest, setLoadingMoreRequest] = useState<number | null>(null);
   const generation = useRef(0);
-  const dataRef = useRef<ListResponse | null>(null);
-  const loadedQuery = useRef<string | null>(null);
-  const loadingMoreRef = useRef(false);
-  dataRef.current = loadedQuery.current === queryKey ? data : null;
-  const currentQuery = useRef(queryKey);
+  const activeRequestKey = useRef(requestKey);
+  const loading = loadedKey !== requestKey;
+  const error = errorState?.key === requestKey ? errorState.message : null;
+  const moreFailed = moreFailedKey === requestKey;
+  const loadingMore = loadingMoreRequest !== null;
+
   useEffect(() => {
-    if (currentQuery.current !== queryKey) {
-      currentQuery.current = queryKey;
-      loadedQuery.current = null;
-      dataRef.current = null;
-    }
+    let cancelled = false;
     const request = ++generation.current;
-    loadingMoreRef.current = false;
-    setLoadingMore(false);
-    setMoreFailed(false);
+    activeRequestKey.current = requestKey;
     const params = new URLSearchParams(searchString);
     params.set('mode', mode);
     if (mode !== 'novos' || searchString) params.set('sort', sort);
-    setLoading(true);
-    setError(null);
     api<ListResponse>(`/api/listings?${params.toString()}`)
       .then((response) => {
-        if (request !== generation.current) return;
-        loadedQuery.current = queryKey;
-        dataRef.current = response;
+        if (cancelled || request !== generation.current) return;
+        setLoadedKey(requestKey);
         setData(response);
         setHealthBanner(response.health_banner);
       })
       .catch((err: unknown) => {
-        if (request !== generation.current) return;
-        setError(err instanceof ApiError ? err.message : 'Não foi possível carregar os imóveis.');
-      })
-      .finally(() => {
-        if (request === generation.current) setLoading(false);
+        if (cancelled || request !== generation.current) return;
+        setLoadedKey(requestKey);
+        setErrorState({
+          key: requestKey,
+          message: err instanceof ApiError ? err.message : 'Não foi possível carregar os imóveis.',
+        });
       });
     return () => {
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
-      generation.current++;
+      cancelled = true;
     };
-  }, [mode, searchString, sort, queryKey, reloadTick, setHealthBanner]);
+  }, [mode, searchString, sort, requestKey, setHealthBanner]);
 
   const loadMore = useCallback(async () => {
-    const current = dataRef.current;
-    if (!current) return;
-    if (currentQuery.current !== queryKey) return;
-    if (!current.next_cursor || !current.has_next || loadingMoreRef.current) return;
+    if (!data) return;
+    if (activeRequestKey.current !== requestKey) return;
+    if (!data.next_cursor || !data.has_next || loadingMore) return;
     const request = generation.current;
-    setMoreFailed(false);
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
+    setLoadingMoreRequest(request);
+    setMoreFailedKey(null);
     try {
-      const params = nextPageParams(current, searchParams, mode, sort);
+      const params = nextPageParams(data, searchParams, mode, sort);
       const response = await api<ListResponse>(`/api/listings?${params.toString()}`);
       if (request !== generation.current) return;
       setData((prev) => {
@@ -110,19 +108,15 @@ export function useListings(
         };
       });
     } catch {
-      if (request === generation.current) setMoreFailed(true);
+      if (request === generation.current) setMoreFailedKey(requestKey);
     } finally {
-      if (request === generation.current) {
-        loadingMoreRef.current = false;
-        setLoadingMore(false);
-      }
+      setLoadingMoreRequest((current) => (current === request ? null : current));
     }
-  }, [mode, searchParams, sort, queryKey]);
+  }, [data, loadingMore, mode, requestKey, searchParams, sort]);
 
   return {
     data,
     setData,
-    dataRef,
     loading,
     loadingMore,
     error,
@@ -162,10 +156,8 @@ function parseBulkConflict(err: unknown, current: BulkPreview): BulkConflict | n
 
 export function useBulkActions(
   data: ListResponse | null,
-  // eslint-disable-next-line no-unused-vars
-  setReloadTick: (updater: (tick: number) => number) => void,
-  // eslint-disable-next-line no-unused-vars
-  showToast: (message: string) => void,
+  setReloadTick: Dispatch<SetStateAction<number>>,
+  showToast: Callback<[string]>,
 ) {
   const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
@@ -253,8 +245,7 @@ export function useBulkActions(
 
 export function useListActions(
   mode: ListMode,
-  // eslint-disable-next-line no-unused-vars
-  setData: (updater: (prev: ListResponse | null) => ListResponse | null) => void,
+  setData: Dispatch<SetStateAction<ListResponse | null>>,
   reload: () => void,
 ) {
   const { enqueue } = useOfflineQueue();

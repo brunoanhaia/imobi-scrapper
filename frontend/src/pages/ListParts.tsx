@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import { buildSortLinks, type BulkNotice } from './listHelpers';
 import type { useBulkActions } from './listHooks';
+import type { Callback } from '../callbacks';
 
 export function ListHeader({
   title,
@@ -70,8 +71,7 @@ export function ListHeader({
 }
 
 interface BulkPanelProps {
-  // eslint-disable-next-line no-unused-vars
-  onPreview: (decision: BulkPreview['decision']) => void;
+  onPreview: Callback<[BulkPreview['decision']]>;
 }
 
 export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
@@ -140,8 +140,7 @@ export function ListNotice({
   onUndoBulk,
 }: Readonly<{
   notice: BulkNotice;
-  // eslint-disable-next-line no-unused-vars
-  onUndoBulk: (batchId: string) => void;
+  onUndoBulk: Callback<[string]>;
 }>) {
   const batchId = notice.kind === 'applied' ? notice.batchId : undefined;
   return (
@@ -165,8 +164,7 @@ export function ListNotice({
 interface CardsGridProps {
   cards: Card[];
   busyIds: Set<number>;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (card: Card, decision: TriageDecision) => void;
+  onDecide: Callback<[Card, TriageDecision]>;
 }
 
 export function CardsGrid({ cards, busyIds, onDecide }: Readonly<CardsGridProps>) {
@@ -229,8 +227,7 @@ interface ListCardsProps {
   busyIds: Set<number>;
   sentinelRef: RefObject<DomDiv | null>;
   onRetryMore: () => void;
-  // eslint-disable-next-line no-unused-vars
-  onDecide: (card: Card, decision: TriageDecision) => void;
+  onDecide: Callback<[Card, TriageDecision]>;
 }
 
 export function ListCards({

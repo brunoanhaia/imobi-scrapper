@@ -1,4 +1,5 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { useSafeNavigate } from '../navigation';
 import { useSession } from '../state';
 import { BackLink } from '../components/DetailParts';
 import { DetailBase, DetailEnriched, DetailHeader, DetailSiteLink, NoteForm } from './DetailSections';
@@ -15,7 +16,7 @@ export function DetailPage() {
 }
 
 function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
-  const navigate = useNavigate();
+  const navigate = useSafeNavigate();
   const { session } = useSession();
   const detail = useDetailData(listingId);
   const actions = useTriageActions(
@@ -36,9 +37,7 @@ function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
   const tz = session?.tz ?? 'America/Sao_Paulo';
 
   const goBack = () => {
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     if (window.history.length > 1) navigate(-1);
-    // eslint-disable-next-line @typescript-eslint/no-floating-promises -- SPA navigation result can be ignored
     else navigate('/novos');
   };
 

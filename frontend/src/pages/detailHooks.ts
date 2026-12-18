@@ -4,12 +4,15 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type Dispatch,
   type FormEvent,
+  type SetStateAction,
 } from 'react';
 import { api, ApiError } from '../api';
 import { runListingMutation } from '../mutations';
 import { discardQueuedDecisions, useToast } from '../state';
 import type { DetailResponse, TriageDecision, TriageInfo, TriageResponse } from '../types';
+import type { Callback } from '../callbacks';
 
 export function useDetailData(listingId: number) {
   const active = useRef<boolean | null>(null);
@@ -28,8 +31,6 @@ export function useDetailData(listingId: number) {
     active.current = true;
     return () => {
       active.current = false;
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup invalidates in-flight requests
-      extraRequest.current++;
     };
   }, []);
 
@@ -56,9 +57,6 @@ export function useDetailData(listingId: number) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setEnriched(false);
     api<DetailResponse>(`/api/listings/${listingId}`)
       .then((base) => {
         if (cancelled) return;
@@ -105,10 +103,8 @@ export function useDetailData(listingId: number) {
 
 export function useTriageActions(
   listingId: number,
-  // eslint-disable-next-line no-unused-vars
-  setData: (updater: (prev: DetailResponse | null) => DetailResponse | null) => void,
-  // eslint-disable-next-line no-unused-vars
-  updateTriage: (patch: Partial<TriageInfo>) => void,
+  setData: Dispatch<SetStateAction<DetailResponse | null>>,
+  updateTriage: Callback<[Partial<TriageInfo>]>,
   isActive: () => boolean,
 ) {
   const { showToast } = useToast();
@@ -175,8 +171,7 @@ export function useTriageActions(
 export function useNoteForm(
   listingId: number,
   notes: string,
-  // eslint-disable-next-line no-unused-vars
-  updateTriage: (patch: Partial<TriageInfo>) => void,
+  updateTriage: Callback<[Partial<TriageInfo>]>,
   isActive: () => boolean,
 ) {
   const { showToast } = useToast();
@@ -208,12 +203,10 @@ export function useNoteForm(
 export function useGroupActions(
   listingId: number,
   isActive: () => boolean,
-  // eslint-disable-next-line no-unused-vars
-  refreshExtra: (search: string) => Promise<void>,
+  refreshExtra: Callback<[string], Promise<void>>,
   mergeInput: string,
   mergeTargetId: string,
-  // eslint-disable-next-line no-unused-vars
-  setMergeTargetId: (value: string) => void,
+  setMergeTargetId: Callback<[string]>,
 ) {
   const { showToast } = useToast();
 

@@ -127,7 +127,6 @@ export function StatusPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     api<StatusResponse>('/api/status')
       .then((response) => {
         if (!cancelled) setData(response);
