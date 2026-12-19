@@ -71,10 +71,20 @@ declared once per type, not per site.
 ```
 / (FastAPI)
 ├── /admin          sqladmin back office (audit, criteria, sources, runs)
-└── /novos ...      triage UI: Jinja2 templates + HTMX + one CSS file (no npm)
+├── /api/...        JSON API (session, listings, deck, triage, detail, backup, status, settings)
+└── /novos ...      React SPA (TypeScript + Vite, built into web/dist and committed)
 ```
 
-- Routes in `src/imovel/web/__init__.py`; SQL and card view models in `web/queries.py`.
+- `src/imovel/api/` holds the JSON routers; SQL and card view models stay in `web/queries.py`.
+- The React app lives in `frontend/` and is built with `npm ci && npm run build` into
+  `src/imovel/web/dist` (the committed bundle is verified by CI). FastAPI serves the SPA shell for
+  the app routes, the hashed assets under `/assets`, and the shared `web/static` files under
+  `/static`.
+- Mutations are JSON requests guarded by the session CSRF token in the `X-CSRF-Token` header;
+  unauthenticated API calls return `401` and the SPA redirects to `/login`. Login, setup, logout
+  and the session bootstrap payload live under `/api/session`, `/api/login`, `/api/setup` and
+  `/api/logout`.
+- The only remaining server-rendered pages are `sqladmin` (and local OpenAPI docs).
 - Authentication uses the single `admin_account` row (salted scrypt hash), created by the
   first-run `/setup` screen with a one-time token. The session cookie (`__Host-session` on
   HTTPS, plain `session` on http://localhost; SessionMiddleware with the same secret and flags
@@ -84,6 +94,8 @@ declared once per type, not per site.
   unlike the triage UI).
 - Triage writes to `triage` (the only table the user owns) and appends to `triage_event`
   (undo + statistics). The scraper still never touches either.
+- The offline queue keeps failed triage decisions in `localStorage` and replays them when the
+  browser reconnects; deletes/notes are not queued.
 - `/img` proxies listing photos: host allowlist (SSRF guard), per-CDN size rewriting, disk cache
   with negative caching and an LRU cap (`imaging.py`). This solves hotlink blocking, avoids
   handing the portals your IP, and means photos are downloaded only when viewed. Photos on a CDN

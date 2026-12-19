@@ -1,0 +1,278 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
+import { api, ApiError } from '../api';
+import {
+  LISTING_MUTATED_EVENT,
+  mutatedListingId,
+  notifyListingMutated,
+  runListingMutation,
+} from '../mutations';
+import { discardQueuedDecisions, useToast } from '../state';
+import type { DetailResponse, TriageDecision, TriageInfo, TriageResponse } from '../types';
+import type { Callback } from '../callbacks';
+
+export function useDetailData(listingId: number) {
+  const active = useRef<boolean | null>(null);
+  const baseRequest = useRef(0);
+  const extraRequest = useRef(0);
+  const [data, setData] = useState<DetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [enriched, setEnriched] = useState(false);
+  const [extraFailed, setExtraFailed] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [mergeInput, setMergeInput] = useState('');
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const isActive = useCallback(() => active.current === true, []);
+
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
+  const refreshExtra = useCallback(
+    async (search: string) => {
+      if (!isActive()) return;
+      const request = ++extraRequest.current;
+      setExtraFailed(false);
+      try {
+        const params = search.trim() ? `?buscar=${encodeURIComponent(search.trim())}` : '';
+        const extra = await api<DetailResponse>(`/api/listings/${listingId}/extra${params}`);
+        if (!isActive() || request !== extraRequest.current || extra.listing.id !== listingId) {
+          return;
+        }
+        setData((prev) => (prev ? { ...extra, triage: prev.triage } : prev));
+        setEnriched(true);
+        setMergeTargetId('');
+      } catch {
+        if (isActive() && request === extraRequest.current) setExtraFailed(true);
+      }
+    },
+    [isActive, listingId],
+  );
+
+  const reloadBase = useCallback(async () => {
+    const request = ++baseRequest.current;
+    try {
+      const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
+      if (!isActive() || request !== baseRequest.current) return;
+      setData(fresh);
+      setError(null);
+      setLoading(false);
+    } catch {
+      // Keep the current data visible when a background refresh fails.
+    }
+  }, [isActive, listingId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const request = ++baseRequest.current;
+    api<DetailResponse>(`/api/listings/${listingId}`)
+      .then((base) => {
+        if (cancelled || request !== baseRequest.current) return;
+        setData(base);
+        setNotes(base.triage.notes ?? '');
+        setLoading(false);
+        void refreshExtra('');
+      })
+      .catch((err: unknown) => {
+        if (cancelled || request !== baseRequest.current) return;
+        setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o imóvel.');
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [listingId, refreshExtra]);
+
+  useEffect(() => {
+    const onMutated = (event: Event) => {
+      const mutated = mutatedListingId(event);
+      if (mutated !== null && mutated !== listingId) return;
+      void reloadBase();
+    };
+    window.addEventListener(LISTING_MUTATED_EVENT, onMutated);
+    return () => {
+      window.removeEventListener(LISTING_MUTATED_EVENT, onMutated);
+    };
+  }, [listingId, reloadBase]);
+
+  const updateTriage = useCallback(
+    (patch: Partial<TriageInfo>) => {
+      setData((prev) => (prev ? { ...prev, triage: { ...prev.triage, ...patch } } : prev));
+    },
+    [setData],
+  );
+
+  return {
+    isActive,
+    data,
+    setData,
+    loading,
+    error,
+    enriched,
+    extraFailed,
+    notes,
+    setNotes,
+    mergeInput,
+    setMergeInput,
+    mergeTargetId,
+    setMergeTargetId,
+    refreshExtra,
+    updateTriage,
+  };
+}
+
+export function useTriageActions(
+  listingId: number,
+  setData: Dispatch<SetStateAction<DetailResponse | null>>,
+  updateTriage: Callback<[Partial<TriageInfo>]>,
+  isActive: () => boolean,
+) {
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(0);
+
+  const adjustBusy = useCallback(
+    (delta: number) => {
+      pending.current = Math.max(0, pending.current + delta);
+      if (isActive()) setBusy(pending.current > 0);
+    },
+    [isActive],
+  );
+
+  const undoDecision = useCallback(async () => {
+    adjustBusy(1);
+    try {
+      await runListingMutation(listingId, async () => {
+        const startedAt = Date.now();
+        await api<TriageResponse>(`/api/listings/${listingId}/undo`, {
+          method: 'POST',
+          json: {},
+        });
+        discardQueuedDecisions(listingId, startedAt);
+        notifyListingMutated(listingId);
+        if (!isActive()) return;
+        const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
+        if (!isActive()) return;
+        setData((prev) => (prev ? { ...prev, triage: fresh.triage } : fresh));
+      });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
+    } finally {
+      adjustBusy(-1);
+    }
+  }, [adjustBusy, isActive, listingId, setData, showToast]);
+
+  const decide = async (decision: TriageDecision) => {
+    adjustBusy(1);
+    try {
+      let startedAt = Date.now();
+      const response = await runListingMutation(listingId, () => {
+        startedAt = Date.now();
+        return api<TriageResponse & { triage: TriageInfo }>(
+          `/api/listings/${listingId}/triage`,
+          { method: 'POST', json: { decision } },
+        );
+      });
+      discardQueuedDecisions(listingId, startedAt);
+      notifyListingMutated(listingId);
+      if (!isActive()) return;
+      updateTriage(response.triage);
+      showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
+    } finally {
+      adjustBusy(-1);
+    }
+  };
+
+  return { busy, decide, undoDecision };
+}
+
+export function useNoteForm(
+  listingId: number,
+  notes: string,
+  updateTriage: Callback<[Partial<TriageInfo>]>,
+  isActive: () => boolean,
+) {
+  const { showToast } = useToast();
+  const [savingNotes, setSavingNotes] = useState(false);
+
+  const saveNotes = async () => {
+    setSavingNotes(true);
+    try {
+      await runListingMutation(listingId, async () => {
+        const response = await api<{ notes: string | null }>(
+          `/api/listings/${listingId}/notes`,
+          { method: 'PUT', json: { notes } },
+        );
+        notifyListingMutated(listingId);
+        if (!isActive()) return;
+        updateTriage({ notes: response.notes });
+        showToast('Nota salva');
+      });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Não foi possível salvar a nota.');
+    } finally {
+      if (isActive()) setSavingNotes(false);
+    }
+  };
+
+  return { savingNotes, saveNotes };
+}
+
+export function useGroupActions(
+  listingId: number,
+  refreshExtra: Callback<[string], Promise<void>>,
+  mergeInput: string,
+  mergeTargetId: string,
+  setMergeTargetId: Callback<[string]>,
+) {
+  const { showToast } = useToast();
+
+  const runGroupAction = async (path: string, body: Record<string, unknown> = {}) => {
+    try {
+      await api(`/api/listings/${listingId}/${path}`, { method: 'POST', json: body });
+      notifyListingMutated(listingId);
+      await refreshExtra('');
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Não foi possível atualizar o grupo.');
+    }
+  };
+
+  const submitMergeSearch = (event: FormEvent) => {
+    event.preventDefault();
+    void refreshExtra(mergeInput);
+  };
+
+  const submitMerge = (event: FormEvent) => {
+    event.preventDefault();
+    if (!mergeTargetId) return;
+    void runGroupAction('merge', { target_id: Number(mergeTargetId) });
+  };
+
+  return {
+    split: () => {
+      void runGroupAction('split');
+    },
+    reset: () => {
+      void runGroupAction('group/reset');
+    },
+    submitMergeSearch,
+    submitMerge,
+    selectTarget: (value: string) => {
+      setMergeTargetId(value);
+    },
+  };
+}
