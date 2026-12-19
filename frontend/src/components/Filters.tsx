@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { FiltersPayload, Options, SavedFilter } from '../types';
@@ -298,6 +298,8 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
   const [savedName, setSavedName] = useState('');
   const [savedDefault, setSavedDefault] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const runAction = useCallback(
@@ -314,18 +316,25 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
   );
 
   const saveSearch = async () => {
+    if (savingRef.current) return;
+    const name = savedName.trim();
+    if (!name) return;
+    savingRef.current = true;
+    setSaving(true);
     setSavedError(null);
-    if (!savedName.trim()) return;
     try {
       await api('/api/saved-filters', {
         method: 'POST',
-        json: { name: savedName.trim(), query, is_default: savedDefault },
+        json: { name, query, is_default: savedDefault },
       });
       setSavedName('');
       setSavedDefault(false);
       onSavedChange();
     } catch (err) {
       setSavedError(err instanceof ApiError ? err.message : 'Não foi possível salvar.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -405,7 +414,7 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
             />{' '}
             padrão
           </label>
-          <button className="btn ghost" type="submit">
+          <button className="btn ghost" type="submit" disabled={saving}>
             Salvar
           </button>
           {savedError && (

@@ -18,7 +18,6 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ..admin_account import SetupState, initialize_setup
-from ..api import include_api
 from ..auth import LoginLimiter
 from ..backup import BackupManager
 from ..config import Settings
@@ -256,6 +255,8 @@ def build_web(
         transport=PinnedTransport(),
         event_hooks=guarded_event_hooks(),
     )
+    from ..api import include_api  # pylint: disable=import-outside-toplevel
+
     include_api(app)
     app.include_router(export_router)
     app.include_router(image_router)

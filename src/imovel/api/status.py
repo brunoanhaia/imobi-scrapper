@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ..db import session_scope
 from ..health import banner_message, source_health
 from ..models import DigestRun
-from .common import ensure_auth, require_csrf, settings_of
+from .common import _timestamp, ensure_auth, require_csrf, settings_of
 
 router = APIRouter()
 
@@ -17,7 +17,7 @@ def _digest_payload(row: DigestRun | None) -> dict | None:
     if row is None:
         return None
     return {
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": _timestamp(row.created_at),
         "channel": row.channel,
         "status": row.status,
         "error": row.error,
@@ -38,7 +38,7 @@ def status(request: Request) -> dict:
     public_sources = [
         {
             **row,
-            "last_run_at": row["last_run_at"].isoformat() if row["last_run_at"] else None,
+            "last_run_at": _timestamp(row["last_run_at"]),
         }
         for row in sources
     ]

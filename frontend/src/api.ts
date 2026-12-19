@@ -50,10 +50,19 @@ function isJsonResponse(response: Response): boolean {
 
 async function readPayload(response: Response, method: string): Promise<unknown> {
   if (isJsonResponse(response)) {
-    return response.json().catch(() => null);
+    if (!response.ok) {
+      try {
+        const payload: unknown = await response.json();
+        return payload;
+      } catch {
+        return null;
+      }
+    }
+    const payload: unknown = await response.json();
+    return payload;
   }
   if (response.ok && method !== 'GET' && method !== 'HEAD') {
-    return response.text().catch(() => null);
+    return response.text();
   }
   return null;
 }

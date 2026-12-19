@@ -9,7 +9,7 @@ from sqlalchemy import select
 from ..db import session_scope
 from ..models import DigestRun
 from ..notifications import telegram
-from .common import ensure_auth, require_csrf, settings_of
+from .common import _timestamp, ensure_auth, require_csrf, settings_of
 
 router = APIRouter()
 
@@ -27,7 +27,7 @@ def _digest_payload(digest: DigestRun | None) -> dict | None:
     if digest is None:
         return None
     return {
-        "created_at": digest.created_at.isoformat() if digest.created_at else None,
+        "created_at": _timestamp(digest.created_at),
         "channel": digest.channel,
         "status": digest.status,
         "error": digest.error,

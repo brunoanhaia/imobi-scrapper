@@ -18,6 +18,7 @@ from ..detail import DetailFetchError, fetch_detail
 from ..models import Listing, ListingDetail, PriceHistory, Triage, utcnow
 from ..querying import effective_group_key
 from .common import (
+    _timestamp,
     detail_payload,
     ensure_auth,
     listing_payload,
@@ -216,7 +217,7 @@ def _detail_response(
         ],
         "history": [
             {
-                "seen_at": point.seen_at.isoformat() if point.seen_at else None,
+                "seen_at": _timestamp(point.seen_at),
                 "price": str(point.price) if point.price is not None else None,
             }
             for point in local["history"]

@@ -211,11 +211,32 @@ interface QueuedDecision {
   at: number;
 }
 
+function isQueueDecision(value: unknown): value is Exclude<Decision, 'seen'> {
+  return value === 'yes' || value === 'maybe' || value === 'no';
+}
+
+function parseQueuedDecision(value: unknown): QueuedDecision | null {
+  if (!value || typeof value !== 'object') return null;
+  const entry = value as Record<string, unknown>;
+  const { id, decision, at } = entry;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return null;
+  if (!isQueueDecision(decision)) return null;
+  if (typeof at !== 'number' || !Number.isFinite(at) || at < 0) return null;
+  return { id, decision, at };
+}
+
 function readQueue(): QueuedDecision[] {
   try {
     const raw = window.localStorage.getItem(QUEUE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as QueuedDecision[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const entries: unknown[] = parsed as unknown[];
+    const items: QueuedDecision[] = [];
+    for (const value of entries) {
+      const item = parseQueuedDecision(value);
+      if (item) items.push(item);
+    }
+    return items;
   } catch {
     return [];
   }
@@ -230,15 +251,26 @@ function writeQueue(items: QueuedDecision[]): boolean {
   }
 }
 
-async function sendQueuedDecision(item: QueuedDecision): Promise<'sent' | 'rejected' | 'retry'> {
+function isSameQueuedDecision(entry: QueuedDecision, item: QueuedDecision): boolean {
+  return entry.id === item.id && entry.at === item.at && entry.decision === item.decision;
+}
+
+function queueContainsDecision(item: QueuedDecision): boolean {
+  return readQueue().some((entry) => isSameQueuedDecision(entry, item));
+}
+
+async function sendQueuedDecision(
+  item: QueuedDecision,
+): Promise<'sent' | 'rejected' | 'retry' | 'skipped'> {
   try {
-    await runListingMutation(item.id, () =>
-      api(`/api/listings/${item.id}/triage`, {
+    return await runListingMutation(item.id, async (): Promise<'sent' | 'skipped'> => {
+      if (!queueContainsDecision(item)) return 'skipped';
+      await api(`/api/listings/${item.id}/triage`, {
         method: 'POST',
         json: { decision: item.decision },
-      }),
-    );
-    return 'sent';
+      });
+      return 'sent';
+    });
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.status === 422) return 'rejected';
@@ -252,10 +284,7 @@ async function sendQueuedDecision(item: QueuedDecision): Promise<'sent' | 'rejec
 
 function removeQueuedDecision(item: QueuedDecision): boolean {
   const queue = readQueue();
-  const index = queue.findIndex(
-    (entry) =>
-      entry.id === item.id && entry.at === item.at && entry.decision === item.decision,
-  );
+  const index = queue.findIndex((entry) => isSameQueuedDecision(entry, item));
   if (index === -1) return true;
   queue.splice(index, 1);
   return writeQueue(queue);
@@ -312,7 +341,7 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
         const result = await sendQueuedDecision(item);
         if (result === 'retry') break;
         if (result === 'sent') sent += 1;
-        else rejected += 1;
+        else if (result === 'rejected') rejected += 1;
         if (!removeQueuedDecision(item)) break;
         queue = readQueue();
       }

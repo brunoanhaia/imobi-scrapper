@@ -9,13 +9,19 @@ import {
   type SetStateAction,
 } from 'react';
 import { api, ApiError } from '../api';
-import { runListingMutation } from '../mutations';
+import {
+  LISTING_MUTATED_EVENT,
+  mutatedListingId,
+  notifyListingMutated,
+  runListingMutation,
+} from '../mutations';
 import { discardQueuedDecisions, useToast } from '../state';
 import type { DetailResponse, TriageDecision, TriageInfo, TriageResponse } from '../types';
 import type { Callback } from '../callbacks';
 
 export function useDetailData(listingId: number) {
   const active = useRef<boolean | null>(null);
+  const baseRequest = useRef(0);
   const extraRequest = useRef(0);
   const [data, setData] = useState<DetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,18 +61,32 @@ export function useDetailData(listingId: number) {
     [isActive, listingId],
   );
 
+  const reloadBase = useCallback(async () => {
+    const request = ++baseRequest.current;
+    try {
+      const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
+      if (!isActive() || request !== baseRequest.current) return;
+      setData(fresh);
+      setError(null);
+      setLoading(false);
+    } catch {
+      // Keep the current data visible when a background refresh fails.
+    }
+  }, [isActive, listingId]);
+
   useEffect(() => {
     let cancelled = false;
+    const request = ++baseRequest.current;
     api<DetailResponse>(`/api/listings/${listingId}`)
       .then((base) => {
-        if (cancelled) return;
+        if (cancelled || request !== baseRequest.current) return;
         setData(base);
         setNotes(base.triage.notes ?? '');
         setLoading(false);
         void refreshExtra('');
       })
       .catch((err: unknown) => {
-        if (cancelled) return;
+        if (cancelled || request !== baseRequest.current) return;
         setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o imóvel.');
         setLoading(false);
       });
@@ -74,6 +94,18 @@ export function useDetailData(listingId: number) {
       cancelled = true;
     };
   }, [listingId, refreshExtra]);
+
+  useEffect(() => {
+    const onMutated = (event: Event) => {
+      const mutated = mutatedListingId(event);
+      if (mutated !== null && mutated !== listingId) return;
+      void reloadBase();
+    };
+    window.addEventListener(LISTING_MUTATED_EVENT, onMutated);
+    return () => {
+      window.removeEventListener(LISTING_MUTATED_EVENT, onMutated);
+    };
+  }, [listingId, reloadBase]);
 
   const updateTriage = useCallback(
     (patch: Partial<TriageInfo>) => {
@@ -129,13 +161,13 @@ export function useTriageActions(
           json: {},
         });
         discardQueuedDecisions(listingId, startedAt);
+        notifyListingMutated(listingId);
         if (!isActive()) return;
         const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
         if (!isActive()) return;
         setData((prev) => (prev ? { ...prev, triage: fresh.triage } : fresh));
       });
     } catch (err) {
-      if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
     } finally {
       adjustBusy(-1);
@@ -154,11 +186,11 @@ export function useTriageActions(
         );
       });
       discardQueuedDecisions(listingId, startedAt);
+      notifyListingMutated(listingId);
       if (!isActive()) return;
       updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
     } catch (err) {
-      if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
     } finally {
       adjustBusy(-1);
@@ -185,12 +217,12 @@ export function useNoteForm(
           `/api/listings/${listingId}/notes`,
           { method: 'PUT', json: { notes } },
         );
+        notifyListingMutated(listingId);
         if (!isActive()) return;
         updateTriage({ notes: response.notes });
         showToast('Nota salva');
       });
     } catch (err) {
-      if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível salvar a nota.');
     } finally {
       if (isActive()) setSavingNotes(false);
@@ -202,7 +234,6 @@ export function useNoteForm(
 
 export function useGroupActions(
   listingId: number,
-  isActive: () => boolean,
   refreshExtra: Callback<[string], Promise<void>>,
   mergeInput: string,
   mergeTargetId: string,
@@ -213,9 +244,9 @@ export function useGroupActions(
   const runGroupAction = async (path: string, body: Record<string, unknown> = {}) => {
     try {
       await api(`/api/listings/${listingId}/${path}`, { method: 'POST', json: body });
+      notifyListingMutated(listingId);
       await refreshExtra('');
     } catch (err) {
-      if (!isActive()) return;
       showToast(err instanceof ApiError ? err.message : 'Não foi possível atualizar o grupo.');
     }
   };

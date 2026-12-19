@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { api, ApiError } from '../api';
-import { runListingMutation } from '../mutations';
+import { notifyListingMutated, runListingMutation } from '../mutations';
 import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type {
   BulkPreview,
@@ -35,6 +35,33 @@ function nextPageParams(
   return params;
 }
 
+function mergeCardsPage(previous: ListResponse, response: ListResponse): ListResponse {
+  const known = new Set(previous.cards.map((card) => card.id));
+  const extra = response.cards.filter((card) => !known.has(card.id));
+  return {
+    ...previous,
+    cards: [...previous.cards, ...extra],
+    has_next: response.has_next,
+    next_cursor: response.next_cursor,
+    total: previous.total,
+  };
+}
+
+function nextPagePath(
+  data: ListResponse | null,
+  canPaginate: boolean,
+  activeKeyMatches: boolean,
+  loadingMore: boolean,
+  searchParams: URLSearchParams,
+  mode: ListMode,
+  sort: SortKey,
+): string | null {
+  if (!data || !canPaginate || !activeKeyMatches || loadingMore) return null;
+  if (!data.next_cursor || !data.has_next) return null;
+  const params = nextPageParams(data, searchParams, mode, sort);
+  return `/api/listings?${params.toString()}`;
+}
+
 export function useListings(
   mode: ListMode,
   searchParams: URLSearchParams,
@@ -47,6 +74,7 @@ export function useListings(
   const requestKey = `${queryKey}#${reloadTick}`;
   const [data, setData] = useState<ListResponse | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [dataKey, setDataKey] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null);
   const [moreFailedKey, setMoreFailedKey] = useState<string | null>(null);
   const [loadingMoreRequest, setLoadingMoreRequest] = useState<number | null>(null);
@@ -56,6 +84,7 @@ export function useListings(
   const error = errorState?.key === requestKey ? errorState.message : null;
   const moreFailed = moreFailedKey === requestKey;
   const loadingMore = loadingMoreRequest !== null;
+  const canPaginate = dataKey === requestKey && !loading && !error;
 
   useEffect(() => {
     let cancelled = false;
@@ -68,6 +97,8 @@ export function useListings(
       .then((response) => {
         if (cancelled || request !== generation.current) return;
         setLoadedKey(requestKey);
+        setDataKey(requestKey);
+        setErrorState(null);
         setData(response);
         setHealthBanner(response.health_banner);
       })
@@ -85,34 +116,29 @@ export function useListings(
   }, [mode, searchString, sort, requestKey, setHealthBanner]);
 
   const loadMore = useCallback(async () => {
-    if (!data) return;
-    if (activeRequestKey.current !== requestKey) return;
-    if (!data.next_cursor || !data.has_next || loadingMore) return;
+    const path = nextPagePath(
+      data,
+      canPaginate,
+      activeRequestKey.current === requestKey,
+      loadingMore,
+      searchParams,
+      mode,
+      sort,
+    );
+    if (!path) return;
     const request = generation.current;
     setLoadingMoreRequest(request);
     setMoreFailedKey(null);
     try {
-      const params = nextPageParams(data, searchParams, mode, sort);
-      const response = await api<ListResponse>(`/api/listings?${params.toString()}`);
+      const response = await api<ListResponse>(path);
       if (request !== generation.current) return;
-      setData((prev) => {
-        if (!prev) return prev;
-        const known = new Set(prev.cards.map((card) => card.id));
-        const extra = response.cards.filter((card) => !known.has(card.id));
-        return {
-          ...prev,
-          cards: [...prev.cards, ...extra],
-          has_next: response.has_next,
-          next_cursor: response.next_cursor,
-          total: prev.total,
-        };
-      });
+      setData((prev) => (prev ? mergeCardsPage(prev, response) : prev));
     } catch {
       if (request === generation.current) setMoreFailedKey(requestKey);
     } finally {
       setLoadingMoreRequest((current) => (current === request ? null : current));
     }
-  }, [data, loadingMore, mode, requestKey, searchParams, sort]);
+  }, [canPaginate, data, loadingMore, mode, requestKey, searchParams, sort]);
 
   return {
     data,
@@ -121,6 +147,7 @@ export function useListings(
     loadingMore,
     error,
     moreFailed,
+    canPaginate,
     loadMore,
   };
 }
@@ -246,7 +273,6 @@ export function useBulkActions(
 export function useListActions(
   mode: ListMode,
   setData: Dispatch<SetStateAction<ListResponse | null>>,
-  reload: () => void,
 ) {
   const { enqueue } = useOfflineQueue();
   const { showToast } = useToast();
@@ -264,12 +290,12 @@ export function useListActions(
           });
         });
         discardQueuedDecisions(listingId, startedAt);
-        reload();
+        notifyListingMutated(listingId);
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
       }
     },
-    [reload, showToast],
+    [showToast],
   );
 
   const decide = async (card: Card, decision: TriageDecision) => {
@@ -287,6 +313,7 @@ export function useListActions(
         });
       });
       discardQueuedDecisions(card.id, startedAt);
+      notifyListingMutated(card.id);
       update(response.card);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undo(card.id) });
     } catch (err) {

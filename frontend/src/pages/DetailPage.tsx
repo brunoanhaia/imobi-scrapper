@@ -28,7 +28,6 @@ function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
   const noteForm = useNoteForm(listingId, detail.notes, detail.updateTriage, detail.isActive);
   const groupActions = useGroupActions(
     listingId,
-    detail.isActive,
     detail.refreshExtra,
     detail.mergeInput,
     detail.mergeTargetId,

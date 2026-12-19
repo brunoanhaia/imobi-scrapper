@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Filters } from '../components/Filters';
 import { useLayoutContext } from '../components/Layout';
 import type { DomDiv } from '../dom';
+import { LISTING_MUTATED_EVENT } from '../mutations';
 import { useSafeNavigate } from '../navigation';
 import { useToast } from '../state';
 import type { ListMode } from '../types';
@@ -26,12 +27,9 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const sort = isSortKey(requestedSort) ? requestedSort : defaultSortForMode(mode);
   const [reloadTick, setReloadTick] = useState(0);
   const sentinelRef = useRef<DomDiv | null>(null);
-  const reloadList = useCallback(() => {
-    setReloadTick((tick) => tick + 1);
-  }, []);
   const listings = useListings(mode, searchParams, sort, reloadTick, setHealthBanner);
   const bulk = useBulkActions(listings.data, setReloadTick, showToast);
-  const actions = useListActions(mode, listings.setData, reloadList);
+  const actions = useListActions(mode, listings.setData);
 
   useEffect(() => {
     return () => {
@@ -40,20 +38,27 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   }, [setHealthBanner]);
 
   useEffect(() => {
-    const onFlushed = () => {
+    const bump = () => {
       setReloadTick((tick) => tick + 1);
     };
-    window.addEventListener('imovel:queue-flushed', onFlushed);
+    window.addEventListener('imovel:queue-flushed', bump);
+    window.addEventListener(LISTING_MUTATED_EVENT, bump);
     return () => {
-      window.removeEventListener('imovel:queue-flushed', onFlushed);
+      window.removeEventListener('imovel:queue-flushed', bump);
+      window.removeEventListener(LISTING_MUTATED_EVENT, bump);
     };
   }, []);
 
-  const { data: listData, loading: listLoading, moreFailed: listMoreFailed } = listings;
+  const {
+    data: listData,
+    loading: listLoading,
+    moreFailed: listMoreFailed,
+    canPaginate: listCanPaginate,
+  } = listings;
   const listLoadMore = listings.loadMore;
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !listData?.has_next || listLoading || listMoreFailed) {
+    if (!node || !listData?.has_next || listLoading || listMoreFailed || !listCanPaginate) {
       return;
     }
     const observer = new IntersectionObserver(
@@ -68,7 +73,14 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
     return () => {
       observer.disconnect();
     };
-  }, [listData?.has_next, listData?.next_cursor, listLoading, listMoreFailed, listLoadMore]);
+  }, [
+    listData?.has_next,
+    listData?.next_cursor,
+    listLoading,
+    listMoreFailed,
+    listCanPaginate,
+    listLoadMore,
+  ]);
 
   const applyFilters = (params: URLSearchParams) => {
     const query = params.toString();
@@ -121,6 +133,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
         loading={listings.loading}
         loadingMore={listings.loadingMore}
         moreFailed={listings.moreFailed}
+        canPaginate={listings.canPaginate}
         busyIds={actions.busyIds}
         sentinelRef={sentinelRef}
         onRetryMore={retryMore}

@@ -21,7 +21,11 @@ import {
 import type { DomDiv, DomForm } from '../dom';
 import { safeHttpUrl } from '../format';
 import { useSafeNavigate } from '../navigation';
-import { runListingMutation } from '../mutations';
+import {
+  LISTING_MUTATED_EVENT,
+  notifyListingMutated,
+  runListingMutation,
+} from '../mutations';
 import { discardQueuedDecisions, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
 import type { Callback } from '../callbacks';
@@ -41,14 +45,15 @@ function useDeckRequest(
   searchString: string,
   reloadTick: number,
   setHealthBanner: Callback<[string]>,
-  showToast: Callback<[string]>,
 ) {
   const requestKey = `${searchString}#${reloadTick}`;
   const [data, setData] = useState<DeckResponse | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ key: string; message: string } | null>(null);
   const dataRef = useRef<DeckResponse | null>(null);
   const generationRef = useRef(0);
   const loading = loadedKey !== requestKey;
+  const error = errorState?.key === requestKey ? errorState.message : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -60,19 +65,23 @@ function useDeckRequest(
         dataRef.current = response;
         setData(response);
         setLoadedKey(requestKey);
+        setErrorState(null);
         setHealthBanner(response.health_banner);
       })
       .catch((err: unknown) => {
         if (cancelled || request !== generationRef.current) return;
-        showToast(err instanceof ApiError ? err.message : 'Não foi possível carregar o deck.');
         setLoadedKey(requestKey);
+        setErrorState({
+          key: requestKey,
+          message: err instanceof ApiError ? err.message : 'Não foi possível carregar o deck.',
+        });
       });
     return () => {
       cancelled = true;
     };
-  }, [searchString, requestKey, setHealthBanner, showToast]);
+  }, [searchString, requestKey, setHealthBanner]);
 
-  return { data, setData, dataRef, generationRef, loading };
+  return { data, setData, dataRef, generationRef, loading, error };
 }
 
 function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>) {
@@ -124,10 +133,12 @@ interface DeckStageProps {
   deckRef: RefObject<DomDiv | null>;
   data: DeckResponse | null;
   loading: boolean;
+  error: string | null;
   flash: FlashState | null;
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
+  onRetry: () => void;
   onUndo: () => void;
   onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
 }
@@ -136,16 +147,26 @@ function DeckStage({
   deckRef,
   data,
   loading,
+  error,
   flash,
   busy,
   activeCardRef,
   suppressClickRef,
+  onRetry,
   onUndo,
   onDecide,
 }: Readonly<DeckStageProps>) {
   return (
     <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
       {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
+      {error && (
+        <p className="warn" role="alert">
+          {error}{' '}
+          <button type="button" className="link-button" onClick={onRetry}>
+            Tentar novamente
+          </button>
+        </p>
+      )}
       {data?.cards.map((card, index) => {
         const active = index === 0;
         const failed = flash?.tone === 'error' && active;
@@ -186,11 +207,10 @@ export function DeckPage() {
   const suppressClickRef = useRef(0);
   const busyRef = useRef(false);
   const searchString = searchParams.toString();
-  const { data, setData, dataRef, generationRef, loading } = useDeckRequest(
+  const { data, setData, dataRef, generationRef, loading, error } = useDeckRequest(
     searchString,
     reloadTick,
     setHealthBanner,
-    showToast,
   );
 
   useEffect(() => {
@@ -200,12 +220,14 @@ export function DeckPage() {
   }, [setHealthBanner]);
 
   useEffect(() => {
-    const onFlushed = () => {
+    const bump = () => {
       setReloadTick((tick) => tick + 1);
     };
-    window.addEventListener('imovel:queue-flushed', onFlushed);
+    window.addEventListener('imovel:queue-flushed', bump);
+    window.addEventListener(LISTING_MUTATED_EVENT, bump);
     return () => {
-      window.removeEventListener('imovel:queue-flushed', onFlushed);
+      window.removeEventListener('imovel:queue-flushed', bump);
+      window.removeEventListener(LISTING_MUTATED_EVENT, bump);
     };
   }, []);
 
@@ -247,7 +269,7 @@ export function DeckPage() {
           setData(next);
         }
         setFlash({ tone: decision, decidedId: card.id });
-        setReloadTick((tick) => tick + 1);
+        notifyListingMutated(card.id);
       } catch {
         if (el) clearDragState(el);
         setFlash({ tone: 'error' });
@@ -269,8 +291,8 @@ export function DeckPage() {
         return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
       });
       discardQueuedDecisions(decided, startedAt);
-      setFlash(null);
-      setReloadTick((tick) => tick + 1);
+      notifyListingMutated(decided);
+      setFlash((current) => (current?.decidedId === decided ? null : current));
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
     }
@@ -295,8 +317,6 @@ export function DeckPage() {
         pointerId: event.pointerId,
         moved: false,
       };
-      el.classList.add('dragging');
-      el.setPointerCapture(event.pointerId);
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -305,7 +325,13 @@ export function DeckPage() {
       if (drag.pointerId !== event.pointerId) return;
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
-      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) drag.moved = true;
+      if (!drag.moved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        drag.moved = true;
+        drag.el.classList.add('dragging');
+        if (!drag.el.hasPointerCapture(event.pointerId)) {
+          drag.el.setPointerCapture(event.pointerId);
+        }
+      }
       drag.el.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${dx / 20}deg)`;
       const feedback = dragFeedback(
         dx,
@@ -425,10 +451,14 @@ export function DeckPage() {
         deckRef={deckRef}
         data={data}
         loading={loading}
+        error={error}
         flash={flash}
         busy={busy}
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}
+        onRetry={() => {
+          setReloadTick((tick) => tick + 1);
+        }}
         onUndo={() => {
           void undo();
         }}

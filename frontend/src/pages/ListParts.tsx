@@ -189,6 +189,7 @@ interface PaginationFooterProps {
   loading: boolean;
   loadingMore: boolean;
   moreFailed: boolean;
+  canPaginate: boolean;
   sentinelRef: RefObject<DomDiv | null>;
   onRetryMore: () => void;
 }
@@ -198,10 +199,11 @@ export function PaginationFooter({
   loading,
   loadingMore,
   moreFailed,
+  canPaginate,
   sentinelRef,
   onRetryMore,
 }: Readonly<PaginationFooterProps>) {
-  if (loading || !data) return null;
+  if (loading || !data || !canPaginate) return null;
   if (data.has_next && !moreFailed) {
     return (
       <div className="sentinel" ref={sentinelRef}>
@@ -224,6 +226,7 @@ interface ListCardsProps {
   loading: boolean;
   loadingMore: boolean;
   moreFailed: boolean;
+  canPaginate: boolean;
   busyIds: Set<number>;
   sentinelRef: RefObject<DomDiv | null>;
   onRetryMore: () => void;
@@ -235,13 +238,14 @@ export function ListCards({
   loading,
   loadingMore,
   moreFailed,
+  canPaginate,
   busyIds,
   sentinelRef,
   onRetryMore,
   onDecide,
 }: Readonly<ListCardsProps>) {
   const cards = data?.cards ?? [];
-  const empty = !loading && data !== null && cards.length === 0 && !data.has_next;
+  const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
   return (
     <div id="cards" className="cards">
       <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
@@ -250,6 +254,7 @@ export function ListCards({
         loading={loading}
         loadingMore={loadingMore}
         moreFailed={moreFailed}
+        canPaginate={canPaginate}
         sentinelRef={sentinelRef}
         onRetryMore={onRetryMore}
       />
