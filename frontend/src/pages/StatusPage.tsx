@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { formatDateTime } from '../format';
 import { useSession, useToast } from '../state';
-import type { DigestInfo, SourceHealth, StatusResponse } from '../types';
+import type { DigestInfo, ImageStats, SourceHealth, StatusResponse } from '../types';
 
 function SourceBadge({ row }: Readonly<{ row: SourceHealth }>) {
   if (!row.enabled) return <span className="badge">desligada</span>;
@@ -60,7 +60,7 @@ function SourcesSection({ sources, tz }: Readonly<{ sources: SourceHealth[]; tz:
 }
 
 interface ImagesSectionProps {
-  stats: Record<string, number | undefined>;
+  stats: ImageStats;
   clearing: boolean;
   onClear: () => void;
 }
@@ -77,6 +77,7 @@ function ImagesSection({ stats, clearing, onClear }: Readonly<ImagesSectionProps
             sucessos {String(stats.success ?? 0)} · falhas {String(stats.failure ?? 0)} · rejeitadas{' '}
             {String(stats.rejected ?? 0)}
           </p>
+          {stats.last_error && <p className="status-note">Último erro: {stats.last_error}</p>}
           <button type="button" className="btn ghost" disabled={clearing} onClick={onClear}>
             Limpar falhas de imagem
           </button>
