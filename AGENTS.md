@@ -18,6 +18,31 @@ Use the workspace tools and repository commands below depending on the task:
 - **`docker compose` / `podman-compose`:** Build container images and manage local compose stacks.
 - **`scripts/backup.sh`:** Perform Postgres custom-format dumps and guarded restores inside the database container.
 
+## Agent Skills
+
+Predefined skills live in `.agents/skills/` (one directory per skill with a `SKILL.md`). Load the
+matching skill before changing an area it covers:
+
+- **Repository-specific:** `imovel-add-source` (sources/probe/scrapers/fixtures),
+  `imovel-schema-backup` (models/Alembic/seed/backup/restore), `imovel-frontend`
+  (React/Vite UI, API/CSRF/offline, frontend build).
+- **Official dependency skills:** `fastapi`, `typer` (copied from the pinned package versions).
+- **Curated third-party:** `github-actions-hardening`, `multi-stage-dockerfile`,
+  `postgresql-code-review`, `postgres-database-migration`, `playwright-best-practices`,
+  `vercel-react-best-practices` (ignore Next.js/SSR-only rules in this Vite SPA), `security-review`.
+
+Harness discovery:
+
+- **OpenCode** auto-discovers `.agents/skills/` and loads this file via `opencode.json`.
+- **Gemini CLI** uses `.agents/skills/` as its interoperable alias; `GEMINI.md` imports this file.
+- **OMP** follows `.omp/rules/agent-skills.md`.
+- **Claude Code** follows `CLAUDE.md` and discovers `.claude/skills` (symlink to `.agents/skills`).
+- **Codex** and other `AGENTS.md`-compatible agents read this file and `.agents/skills/`.
+
+Keep third-party skills intact when updating: refresh the upstream commit, security audit, license
+files, `.agents/skills/README.md`, and `.agents/skills/NOTICE.md` together. Never put secrets or
+machine-specific paths in skills.
+
 ## Boundaries & Constraints
 
 - Do not commit or push directly to `main`, unless explicitly approved by the user.

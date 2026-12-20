@@ -27,3 +27,6 @@ __pycache__
 opencode.json
 AGENTS.md
 GEMINI.md
+CLAUDE.md
+.agents
+.claude
