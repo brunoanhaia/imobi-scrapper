@@ -249,13 +249,14 @@ function FilterFields({
       <Autocomplete
         multiple
         disableCloseOnSelect
+        size="small"
         options={options.neighborhoods}
         value={form.neighborhoods}
         onChange={(_event, value) => {
           update('neighborhoods', value);
         }}
         renderInput={(params) => (
-          <TextField {...params} label="Bairros" placeholder="Selecione os bairros" />
+          <TextField {...params} label="Bairros" placeholder="Selecione os bairros" size="small" />
         )}
         sx={{ gridColumn: '1 / -1' }}
       />
