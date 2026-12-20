@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.8.0...v0.9.0) (2026-12-20)
+
+
+### Features
+
+* migrate authenticated UI to React SPA and JSON API ([#73](https://github.com/brunoanhaia/imobi-scrapper/issues/73)) ([caf1959](https://github.com/brunoanhaia/imobi-scrapper/commit/caf19598b450bb12a6a077dc6c9db586f1e93349))
+
 ## [0.8.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.7.0...v0.8.0) (2026-12-14)
 
 
