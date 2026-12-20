@@ -12,7 +12,7 @@ function SafetyItem({
 }: Readonly<{
   item: SafetyDump;
   tz: string;
-  onRestored: () => void;
+  onRestored: () => Promise<void>;
 }>) {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -29,7 +29,7 @@ function SafetyItem({
       });
       setPassword('');
       setConfirmation('');
-      onRestored();
+      await onRestored();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível restaurar.');
     } finally {
@@ -194,7 +194,7 @@ function BackupRestoreForm({
 }
 
 export function BackupPage() {
-  const { session } = useSession();
+  const { session, refresh } = useSession();
   const tz = session?.tz ?? 'America/Sao_Paulo';
   const backup = useBackupInfo();
   const [busy, setBusy] = useState(false);
@@ -230,7 +230,8 @@ export function BackupPage() {
         form,
       });
       setOk(response.message);
-      void backup.load().catch(() => undefined);
+      await refresh().catch(() => undefined);
+      await backup.load().catch(() => undefined);
       return true;
     } catch (err) {
       backup.setError(err instanceof ApiError ? err.message : 'Não foi possível restaurar.');
@@ -240,10 +241,11 @@ export function BackupPage() {
     }
   };
 
-  const handleRestored = () => {
+  const handleRestored = async () => {
     setOk('Backup restaurado com sucesso.');
     backup.setError(null);
-    void backup.load().catch(() => undefined);
+    await refresh().catch(() => undefined);
+    await backup.load().catch(() => undefined);
   };
 
   const info = backup.info;

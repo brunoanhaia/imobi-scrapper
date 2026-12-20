@@ -23,8 +23,8 @@ from ..backup import BackupManager
 from ..config import Settings
 from ..imaging import ImageProxy
 from ..netguard import PinnedTransport, guarded_event_hooks
-from ..sessions import EPOCH_FILENAME, SessionEpoch
-from .common import BASE_DIR, settings_of
+from ..sessions import DATABASE_EPOCH_FILENAME, EPOCH_FILENAME, SessionEpoch
+from .common import BASE_DIR, DATABASE_EPOCH_HEADER, RESTORED_DATABASE, settings_of
 from .export_routes import router as export_router
 from .image_routes import router as image_router
 from .security import (
@@ -175,6 +175,22 @@ def _origin_allowed(request: Request, allowed_origins: set[str]) -> bool:
     return True
 
 
+DATABASE_EPOCH_SKIP = {"/api/login", "/api/setup", "/api/logout"}
+
+
+def _database_epoch_guard():
+    """Reject writes from a tab whose session predates the latest database restore."""
+
+    async def middleware(request: Request, call_next):
+        if request.method in UNSAFE_METHODS and request.url.path not in DATABASE_EPOCH_SKIP:
+            provided = request.headers.get(DATABASE_EPOCH_HEADER)
+            if provided and provided != request.app.state.database_epoch.current():
+                return JSONResponse({"detail": RESTORED_DATABASE}, status_code=409)
+        return await call_next(request)
+
+    return middleware
+
+
 def _csrf_origin_guard(settings: Settings):
     """Reject oversized bodies and cross-site writes (sqladmin has no token)."""
     allowed_origins = {host.lower() for host in settings.allowed_host_list}
@@ -217,6 +233,7 @@ def build_web(
     setup_state: SetupState | None = None,
 ) -> None:
     epoch = session_epoch or SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
+    database_epoch = SessionEpoch(Path(settings.state_dir) / DATABASE_EPOCH_FILENAME)
     state = setup_state or initialize_setup(settings)
     app.add_middleware(
         SessionIdleMiddleware,
@@ -244,6 +261,7 @@ def build_web(
     app.state.settings = settings
     app.state.backup = manager
     app.state.session_epoch = epoch
+    app.state.database_epoch = database_epoch
     app.state.login_limiter = login_limiter or LoginLimiter()
     app.state.detail_client = httpx2.Client(
         headers={
@@ -260,6 +278,7 @@ def build_web(
     include_api(app)
     app.include_router(export_router)
     app.include_router(image_router)
+    app.middleware("http")(_database_epoch_guard())
     app.middleware("http")(_csrf_origin_guard(settings))
     app.middleware("http")(_security_headers(settings))
     app.state.image_proxy = ImageProxy(settings, cache_dir=Path(settings.images_cache_dir))

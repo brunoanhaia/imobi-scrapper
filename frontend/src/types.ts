@@ -13,6 +13,7 @@ export interface SessionInfo {
   tz: string;
   min_password: number;
   login_required: boolean;
+  database_epoch: string;
 }
 
 export interface Card {

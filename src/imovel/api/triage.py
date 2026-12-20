@@ -16,6 +16,7 @@ from ..market import for_listing as market_for_listing
 from ..models import Listing, Triage, TriageEvent, utcnow
 from ..querying import Filters, _unseen
 from ..triage_history import replay_stack
+from ..web.common import RESTORED_DATABASE
 from ..web.queries import card_payload, sources_count
 from ..web.state import (
     BULK_ACTIONS,
@@ -40,6 +41,7 @@ class DecisionBody(BaseModel):
     """Decision for a single listing."""
 
     decision: str = ""
+    database_epoch: str = ""
 
 
 class NotesBody(BaseModel):
@@ -78,6 +80,7 @@ def _card_for(session, listing: Listing, settings) -> dict:
     responses={
         400: {"description": INVALID_DECISION},
         404: {"description": LISTING_NOT_FOUND},
+        409: {"description": RESTORED_DATABASE},
     },
 )
 def triage(listing_id: int, request: Request, body: DecisionBody) -> dict:
@@ -86,6 +89,11 @@ def triage(listing_id: int, request: Request, body: DecisionBody) -> dict:
     require_csrf(request)
     if body.decision not in DECISIONS:
         raise HTTPException(status_code=400, detail=INVALID_DECISION)
+    if (
+        body.database_epoch
+        and body.database_epoch != request.app.state.database_epoch.current()
+    ):
+        raise HTTPException(status_code=409, detail=RESTORED_DATABASE)
     settings = settings_of(request)
     with session_scope(settings) as session:
         listing = session.get(Listing, listing_id)

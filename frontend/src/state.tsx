@@ -8,7 +8,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, ApiError, setCsrfToken } from './api';
+import {
+  api,
+  ApiError,
+  DATABASE_RESTORED_EVENT,
+  setCsrfToken,
+  setDatabaseEpoch,
+} from './api';
 import { runListingMutation } from './mutations';
 import type { Decision, SessionInfo } from './types';
 import type { Callback } from './callbacks';
@@ -44,6 +50,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
 
   const applySession = useCallback((info: SessionInfo) => {
     setCsrfToken(info.csrf);
+    setDatabaseEpoch(info.database_epoch);
     setSession(info);
   }, []);
 
@@ -71,10 +78,15 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
       if (window.location.pathname === '/login' || window.location.pathname === '/setup') return;
       void refresh().catch(() => undefined);
     };
+    const onDatabaseRestored = () => {
+      void refresh().catch(() => undefined);
+    };
     window.addEventListener('imovel:unauthorized', onUnauthorized);
+    window.addEventListener(DATABASE_RESTORED_EVENT, onDatabaseRestored);
     return () => {
       active = false;
       window.removeEventListener('imovel:unauthorized', onUnauthorized);
+      window.removeEventListener(DATABASE_RESTORED_EVENT, onDatabaseRestored);
     };
   }, [refresh]);
 
@@ -96,6 +108,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
   const logout = useCallback(async () => {
     await api('/api/logout', { method: 'POST', json: {} });
     setCsrfToken('');
+    setDatabaseEpoch('');
     setSession((prev) => prev && { ...prev, authenticated: false, csrf: '' });
   }, []);
 
@@ -209,20 +222,35 @@ interface QueuedDecision {
   id: number;
   decision: Exclude<Decision, 'seen'>;
   at: number;
+  epoch?: string;
 }
 
 function isQueueDecision(value: unknown): value is Exclude<Decision, 'seen'> {
   return value === 'yes' || value === 'maybe' || value === 'no';
 }
 
+function isQueueTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function parseQueueListingId(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+  return null;
+}
+
 function parseQueuedDecision(value: unknown): QueuedDecision | null {
   if (!value || typeof value !== 'object') return null;
-  const entry = value as Record<string, unknown>;
-  const { id, decision, at } = entry;
-  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return null;
-  if (!isQueueDecision(decision)) return null;
-  if (typeof at !== 'number' || !Number.isFinite(at) || at < 0) return null;
-  return { id, decision, at };
+  const { id: rawId, decision, at, epoch: rawEpoch } = value as Record<string, unknown>;
+  const id = parseQueueListingId(rawId);
+  if (id === null || !isQueueDecision(decision) || !isQueueTimestamp(at)) return null;
+  const epoch = typeof rawEpoch === 'string' && rawEpoch ? rawEpoch : undefined;
+  return epoch ? { id, decision, at, epoch } : { id, decision, at };
 }
 
 function readQueue(): QueuedDecision[] {
@@ -261,21 +289,29 @@ function queueContainsDecision(item: QueuedDecision): boolean {
 
 async function sendQueuedDecision(
   item: QueuedDecision,
-): Promise<'sent' | 'rejected' | 'retry' | 'skipped'> {
+  databaseEpoch: string,
+): Promise<'sent' | 'rejected' | 'retry' | 'skipped' | 'stale'> {
   try {
-    return await runListingMutation(item.id, async (): Promise<'sent' | 'skipped'> => {
-      if (!queueContainsDecision(item)) return 'skipped';
-      await api(`/api/listings/${item.id}/triage`, {
-        method: 'POST',
-        json: { decision: item.decision },
-      });
-      return 'sent';
-    });
+    return await runListingMutation(
+      item.id,
+      async (): Promise<'sent' | 'skipped' | 'stale'> => {
+        if (item.epoch && databaseEpoch && item.epoch !== databaseEpoch) return 'stale';
+        if (!queueContainsDecision(item)) return 'skipped';
+        await api(`/api/listings/${item.id}/triage`, {
+          method: 'POST',
+          json: { decision: item.decision, database_epoch: item.epoch ?? '' },
+        });
+        return 'sent';
+      },
+    );
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.status === 422) return 'rejected';
       if (error.status === 404 && error.message === 'imóvel não encontrado') {
         return 'rejected';
+      }
+      if (error.status === 409 && error.message === 'banco de dados restaurado') {
+        return 'stale';
       }
     }
     return 'retry';
@@ -298,14 +334,38 @@ export function discardQueuedDecisions(listingId: number, before?: number): void
   if (remaining.length !== queue.length) writeQueue(remaining);
 }
 
+interface FlushCounts {
+  sent: number;
+  rejected: number;
+  stale: number;
+}
+
+async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
+  const counts: FlushCounts = { sent: 0, rejected: 0, stale: 0 };
+  let queue = readQueue();
+  while (queue.length > 0) {
+    const item = queue[0];
+    const result = await sendQueuedDecision(item, databaseEpoch);
+    if (result === 'retry') break;
+    if (result === 'sent') counts.sent += 1;
+    else if (result === 'rejected') counts.rejected += 1;
+    else if (result === 'stale') counts.stale += 1;
+    if (!removeQueuedDecision(item)) break;
+    queue = readQueue();
+  }
+  return counts;
+}
+
 function announceFlushResult(
-  sent: number,
-  rejected: number,
+  counts: FlushCounts,
   showToast: ToastContextValue['showToast'],
 ): void {
   const parts: string[] = [];
-  if (sent > 0) parts.push(`${sent} decisão(ões) enviada(s)`);
-  if (rejected > 0) parts.push(`${rejected} decisão(ões) não puderam ser salvas`);
+  if (counts.sent > 0) parts.push(`${counts.sent} decisão(ões) enviada(s)`);
+  if (counts.rejected > 0) parts.push(`${counts.rejected} decisão(ões) não puderam ser salvas`);
+  if (counts.stale > 0) {
+    parts.push(`${counts.stale} decisão(ões) descartada(s) após restauração do banco`);
+  }
   if (parts.length > 0) showToast(parts.join(' · '), { tone: 'offline' });
 }
 
@@ -326,33 +386,24 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
   const [online, setOnline] = useState(() => navigator.onLine);
   const { session } = useSession();
   const csrf = session?.authenticated && session.csrf;
+  const databaseEpoch = session?.database_epoch ?? '';
   const flushing = useRef(false);
   const { showToast } = useToast();
 
   const flush = useCallback(async () => {
     if (flushing.current || !navigator.onLine || !csrf) return;
     flushing.current = true;
-    let sent = 0;
-    let rejected = 0;
+    let counts: FlushCounts;
     try {
-      let queue = readQueue();
-      while (queue.length > 0) {
-        const item = queue[0];
-        const result = await sendQueuedDecision(item);
-        if (result === 'retry') break;
-        if (result === 'sent') sent += 1;
-        else if (result === 'rejected') rejected += 1;
-        if (!removeQueuedDecision(item)) break;
-        queue = readQueue();
-      }
+      counts = await drainQueue(databaseEpoch);
     } finally {
       flushing.current = false;
     }
-    if (sent > 0) {
+    if (counts.sent > 0 || counts.rejected > 0 || counts.stale > 0) {
       window.dispatchEvent(new Event('imovel:queue-flushed'));
     }
-    announceFlushResult(sent, rejected, showToast);
-  }, [csrf, showToast]);
+    announceFlushResult(counts, showToast);
+  }, [csrf, databaseEpoch, showToast]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -371,11 +422,20 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
     };
   }, [flush]);
 
-  const enqueue = useCallback((id: number, decision: Exclude<Decision, 'seen'>): boolean => {
-    const queue = readQueue();
-    queue.push({ id, decision, at: Date.now() });
-    return writeQueue(queue);
-  }, []);
+  const enqueue = useCallback(
+    (id: number, decision: Exclude<Decision, 'seen'>): boolean => {
+      const queue = readQueue();
+      const entry: QueuedDecision = {
+        id,
+        decision,
+        at: Date.now(),
+        ...(databaseEpoch ? { epoch: databaseEpoch } : {}),
+      };
+      queue.push(entry);
+      return writeQueue(queue);
+    },
+    [databaseEpoch],
+  );
 
   const value = useMemo(() => ({ online, enqueue }), [online, enqueue]);
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;

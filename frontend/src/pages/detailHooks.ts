@@ -15,12 +15,24 @@ import {
   notifyListingMutated,
   runListingMutation,
 } from '../mutations';
-import { discardQueuedDecisions, useToast } from '../state';
+import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type { DetailResponse, TriageDecision, TriageInfo, TriageResponse } from '../types';
 import type { Callback } from '../callbacks';
 
+function mergeBaseRefresh(previous: DetailResponse, fresh: DetailResponse): DetailResponse {
+  return {
+    ...fresh,
+    photos: previous.photos,
+    detail: previous.detail,
+    description: previous.description,
+    merge_search: previous.merge_search,
+    merge_targets: previous.merge_targets,
+  };
+}
+
 export function useDetailData(listingId: number) {
   const active = useRef<boolean | null>(null);
+  const loadedRef = useRef(false);
   const baseRequest = useRef(0);
   const extraRequest = useRef(0);
   const [data, setData] = useState<DetailResponse | null>(null);
@@ -66,13 +78,26 @@ export function useDetailData(listingId: number) {
     try {
       const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
       if (!isActive() || request !== baseRequest.current) return;
-      setData(fresh);
+      if (!loadedRef.current) {
+        loadedRef.current = true;
+        setData(fresh);
+        setNotes(fresh.triage.notes ?? '');
+        setError(null);
+        setLoading(false);
+        void refreshExtra('');
+        return;
+      }
+      setData((previous) => (previous ? mergeBaseRefresh(previous, fresh) : fresh));
       setError(null);
       setLoading(false);
-    } catch {
-      // Keep the current data visible when a background refresh fails.
+    } catch (err) {
+      if (!isActive() || request !== baseRequest.current) return;
+      if (!loadedRef.current) {
+        setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o imóvel.');
+        setLoading(false);
+      }
     }
-  }, [isActive, listingId]);
+  }, [isActive, listingId, refreshExtra]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,8 +105,10 @@ export function useDetailData(listingId: number) {
     api<DetailResponse>(`/api/listings/${listingId}`)
       .then((base) => {
         if (cancelled || request !== baseRequest.current) return;
+        loadedRef.current = true;
         setData(base);
         setNotes(base.triage.notes ?? '');
+        setError(null);
         setLoading(false);
         void refreshExtra('');
       })
@@ -101,9 +128,14 @@ export function useDetailData(listingId: number) {
       if (mutated !== null && mutated !== listingId) return;
       void reloadBase();
     };
+    const onFlushed = () => {
+      void reloadBase();
+    };
     window.addEventListener(LISTING_MUTATED_EVENT, onMutated);
+    window.addEventListener('imovel:queue-flushed', onFlushed);
     return () => {
       window.removeEventListener(LISTING_MUTATED_EVENT, onMutated);
+      window.removeEventListener('imovel:queue-flushed', onFlushed);
     };
   }, [listingId, reloadBase]);
 
@@ -140,6 +172,7 @@ export function useTriageActions(
   isActive: () => boolean,
 ) {
   const { showToast } = useToast();
+  const { enqueue } = useOfflineQueue();
   const [busy, setBusy] = useState(false);
   const pending = useRef(0);
 
@@ -191,7 +224,16 @@ export function useTriageActions(
       updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
+      if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
+        if (enqueue(listingId, decision)) {
+          if (isActive()) updateTriage({ seen: true, interested: decision });
+          showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
+        } else {
+          showToast('Sem conexão — não foi possível guardar a decisão.', { tone: 'offline' });
+        }
+      } else {
+        showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
+      }
     } finally {
       adjustBusy(-1);
     }

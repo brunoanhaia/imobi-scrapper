@@ -4,6 +4,14 @@ export function setCsrfToken(token: string): void {
   csrfToken = token;
 }
 
+let databaseEpoch = '';
+
+export const DATABASE_RESTORED_EVENT = 'imovel:database-restored';
+
+export function setDatabaseEpoch(epoch: string): void {
+  databaseEpoch = epoch;
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -29,8 +37,9 @@ function resolveMethod(options: RequestOptions): string {
 
 function buildHeaders(method: string, options: RequestOptions): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (method !== 'GET' && method !== 'HEAD' && csrfToken) {
-    headers['X-CSRF-Token'] = csrfToken;
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    if (databaseEpoch) headers['X-Database-Epoch'] = databaseEpoch;
   }
   if (options.json !== undefined && !options.form) {
     headers['Content-Type'] = 'application/json';
@@ -96,12 +105,19 @@ async function requestResponse(
   }
 }
 
+function notifyRestoredDatabase(response: Response, payload: unknown): void {
+  if (response.status === 409 && errorDetail(payload) === 'banco de dados restaurado') {
+    window.dispatchEvent(new Event(DATABASE_RESTORED_EVENT));
+  }
+}
+
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = resolveMethod(options);
   const response = await requestResponse(path, method, options);
   const payload = await readPayload(response, method);
   if (!response.ok) {
     notifyUnauthorized(response, path);
+    notifyRestoredDatabase(response, payload);
     throw new ApiError(
       response.status,
       errorDetail(payload) ?? `Erro ${response.status}`,

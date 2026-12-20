@@ -100,6 +100,11 @@ def _safety_payload(manager: BackupManager) -> list[dict]:
     ]
 
 
+def _rotate_restored_session(request: Request) -> None:
+    """Invalidate other sessions after a restore while keeping this tab signed in."""
+    request.session["epoch"] = request.app.state.session_epoch.rotate()
+
+
 @router.get("/backup", responses={404: {"description": BACKUP_DISABLED}})
 def backup_page(request: Request) -> dict:
     """Return backup settings and available safety dumps."""
@@ -181,6 +186,7 @@ async def backup_restore(
         raise HTTPException(status_code=400, detail=str(error)) from error
     finally:
         path.unlink(missing_ok=True)
+    _rotate_restored_session(request)
     return {"ok": True, "message": "Backup restaurado com sucesso."}
 
 
@@ -209,6 +215,7 @@ async def backup_safety_restore(name: str, request: Request, body: SafetyRestore
         raise HTTPException(status_code=409, detail=str(error)) from error
     except BackupError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+    _rotate_restored_session(request)
     return {"ok": True, "message": "Backup restaurado com sucesso."}
 
 

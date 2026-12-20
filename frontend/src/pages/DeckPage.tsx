@@ -26,7 +26,7 @@ import {
   notifyListingMutated,
   runListingMutation,
 } from '../mutations';
-import { discardQueuedDecisions, useToast } from '../state';
+import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
 import type { Callback } from '../callbacks';
 
@@ -39,6 +39,19 @@ function savedLabel(tone: TriageDecision): string {
 interface FlashState {
   tone: TriageDecision | 'error';
   decidedId?: number;
+}
+
+function isConnectionFailure(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
+}
+
+function withoutTopCard(current: DeckResponse, cardId: number): DeckResponse | null {
+  if (current.cards.at(0)?.id !== cardId) return null;
+  return {
+    ...current,
+    cards: current.cards.slice(1),
+    total: Math.max(0, current.total - 1),
+  };
 }
 
 function useDeckRequest(
@@ -133,12 +146,10 @@ interface DeckStageProps {
   deckRef: RefObject<DomDiv | null>;
   data: DeckResponse | null;
   loading: boolean;
-  error: string | null;
   flash: FlashState | null;
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
-  onRetry: () => void;
   onUndo: () => void;
   onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
 }
@@ -147,26 +158,16 @@ function DeckStage({
   deckRef,
   data,
   loading,
-  error,
   flash,
   busy,
   activeCardRef,
   suppressClickRef,
-  onRetry,
   onUndo,
   onDecide,
 }: Readonly<DeckStageProps>) {
   return (
     <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
       {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
-      {error && (
-        <p className="warn" role="alert">
-          {error}{' '}
-          <button type="button" className="link-button" onClick={onRetry}>
-            Tentar novamente
-          </button>
-        </p>
-      )}
       {data?.cards.map((card, index) => {
         const active = index === 0;
         const failed = flash?.tone === 'error' && active;
@@ -198,6 +199,7 @@ export function DeckPage() {
   const navigate = useSafeNavigate();
   const { setHealthBanner } = useLayoutContext();
   const { showToast } = useToast();
+  const { enqueue } = useOfflineQueue();
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<FlashState | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -241,6 +243,18 @@ export function DeckPage() {
     };
   }, [flash]);
 
+  const removeTopCard = useCallback(
+    (cardId: number) => {
+      generationRef.current++;
+      const current = dataRef.current;
+      const next = current && withoutTopCard(current, cardId);
+      if (!next) return;
+      dataRef.current = next;
+      setData(next);
+    },
+    [dataRef, generationRef, setData],
+  );
+
   const decide = useCallback(
     async (card: Card, decision: TriageDecision, el: DomForm | null) => {
       if (busyRef.current || dataRef.current?.cards.at(0)?.id !== card.id) return;
@@ -257,28 +271,26 @@ export function DeckPage() {
           });
         });
         discardQueuedDecisions(card.id, startedAt);
-        generationRef.current++;
-        const current = dataRef.current;
-        if (current.cards.at(0)?.id === card.id) {
-          const next = {
-            ...current,
-            cards: current.cards.slice(1),
-            total: Math.max(0, current.total - 1),
-          };
-          dataRef.current = next;
-          setData(next);
-        }
+        removeTopCard(card.id);
         setFlash({ tone: decision, decidedId: card.id });
         notifyListingMutated(card.id);
-      } catch {
+      } catch (err) {
         if (el) clearDragState(el);
-        setFlash({ tone: 'error' });
+        if (!isConnectionFailure(err)) {
+          setFlash({ tone: 'error' });
+        } else if (enqueue(card.id, decision)) {
+          removeTopCard(card.id);
+          setFlash(null);
+          showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
+        } else {
+          showToast('Sem conexão — não foi possível guardar a decisão.', { tone: 'offline' });
+        }
       } finally {
         busyRef.current = false;
         setBusy(false);
       }
     },
-    [dataRef, generationRef, setData],
+    [dataRef, enqueue, removeTopCard, showToast],
   );
 
   const undo = useCallback(async () => {
@@ -381,8 +393,8 @@ export function DeckPage() {
 
     deck.addEventListener('pointerdown', onPointerDown);
     deck.addEventListener('pointermove', onPointerMove);
-    deck.addEventListener('pointerup', finishDrag);
-    deck.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', onPointerCancel);
     const preventDrag = (event: Event) => {
       event.preventDefault();
     };
@@ -390,8 +402,8 @@ export function DeckPage() {
     return () => {
       deck.removeEventListener('pointerdown', onPointerDown);
       deck.removeEventListener('pointermove', onPointerMove);
-      deck.removeEventListener('pointerup', finishDrag);
-      deck.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', onPointerCancel);
       deck.removeEventListener('dragstart', preventDrag);
     };
   }, [dataRef, decide]);
@@ -447,18 +459,28 @@ export function DeckPage() {
           }}
         />
       )}
+      {error && (
+        <p className="warn" role="alert">
+          {error}{' '}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setReloadTick((tick) => tick + 1);
+            }}
+          >
+            Tentar novamente
+          </button>
+        </p>
+      )}
       <DeckStage
         deckRef={deckRef}
         data={data}
         loading={loading}
-        error={error}
         flash={flash}
         busy={busy}
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}
-        onRetry={() => {
-          setReloadTick((tick) => tick + 1);
-        }}
         onUndo={() => {
           void undo();
         }}

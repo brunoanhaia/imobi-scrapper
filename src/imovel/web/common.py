@@ -14,6 +14,8 @@ BASE_DIR = Path(__file__).parent
 CSRF_SESSION_KEY = "csrf"
 CSRF_HEADER = "X-CSRF-Token"
 CSRF_INVALID = "sessão expirada; recarregue a página"
+DATABASE_EPOCH_HEADER = "X-Database-Epoch"
+RESTORED_DATABASE = "banco de dados restaurado"
 
 
 def csrf_token(request: Request) -> str:

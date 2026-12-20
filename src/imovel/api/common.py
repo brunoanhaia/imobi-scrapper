@@ -43,6 +43,7 @@ def session_payload(request: Request) -> dict:
         "backup_enabled": settings_of(request).backup_enabled,
         "tz": settings_of(request).tz,
         "min_password": MIN_PASSWORD_LENGTH,
+        "database_epoch": request.app.state.database_epoch.current(),
     }
 
 

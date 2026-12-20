@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Filters } from '../components/Filters';
 import { useLayoutContext } from '../components/Layout';
 import type { DomDiv } from '../dom';
-import { LISTING_MUTATED_EVENT } from '../mutations';
+import { LISTING_MUTATED_EVENT, mutatedOrigin } from '../mutations';
 import { useSafeNavigate } from '../navigation';
 import { useToast } from '../state';
 import type { ListMode } from '../types';
@@ -21,6 +21,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const navigate = useSafeNavigate();
   const { setHealthBanner } = useLayoutContext();
   const { showToast } = useToast();
+  const mutationOrigin = useId();
   const path = location.pathname;
   const title = titleForMode(mode);
   const requestedSort = searchParams.get('sort');
@@ -29,7 +30,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const sentinelRef = useRef<DomDiv | null>(null);
   const listings = useListings(mode, searchParams, sort, reloadTick, setHealthBanner);
   const bulk = useBulkActions(listings.data, setReloadTick, showToast);
-  const actions = useListActions(mode, listings.setData);
+  const actions = useListActions(mode, listings.setData, mutationOrigin);
 
   useEffect(() => {
     return () => {
@@ -41,13 +42,17 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
     const bump = () => {
       setReloadTick((tick) => tick + 1);
     };
+    const onMutated = (event: Event) => {
+      if (mutatedOrigin(event) === mutationOrigin) return;
+      bump();
+    };
     window.addEventListener('imovel:queue-flushed', bump);
-    window.addEventListener(LISTING_MUTATED_EVENT, bump);
+    window.addEventListener(LISTING_MUTATED_EVENT, onMutated);
     return () => {
       window.removeEventListener('imovel:queue-flushed', bump);
-      window.removeEventListener(LISTING_MUTATED_EVENT, bump);
+      window.removeEventListener(LISTING_MUTATED_EVENT, onMutated);
     };
-  }, []);
+  }, [mutationOrigin]);
 
   const {
     data: listData,

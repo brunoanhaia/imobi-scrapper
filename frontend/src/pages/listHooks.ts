@@ -273,6 +273,7 @@ export function useBulkActions(
 export function useListActions(
   mode: ListMode,
   setData: Dispatch<SetStateAction<ListResponse | null>>,
+  localOrigin?: string,
 ) {
   const { enqueue } = useOfflineQueue();
   const { showToast } = useToast();
@@ -313,7 +314,7 @@ export function useListActions(
         });
       });
       discardQueuedDecisions(card.id, startedAt);
-      notifyListingMutated(card.id);
+      notifyListingMutated(card.id, localOrigin);
       update(response.card);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undo(card.id) });
     } catch (err) {

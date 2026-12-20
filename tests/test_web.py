@@ -992,6 +992,42 @@ def test_restore_roundtrip_restores_the_previous_state(client, settings):
     assert download.content.startswith(b"SQLite format 3\x00")
 
 
+def test_restore_rejects_writes_from_the_previous_database_epoch(client):
+    """A restore rotates the database epoch while keeping the restoring tab signed in."""
+    _login(client)
+    before = client.get("/api/session").json()["database_epoch"]
+    dump = client.post("/api/backup/download").content
+    restored = client.post(
+        "/api/backup/restore",
+        data={"password": ADMIN_PASSWORD, "confirmation": "RESTAURAR"},
+        files={"file": ("backup.dump", dump, "application/octet-stream")},
+    )
+    assert restored.status_code == 200
+    session = client.get("/api/session").json()
+    assert session["authenticated"] is True
+    assert session["database_epoch"] != before
+
+    stale_header = client.post(
+        "/api/listings/1/triage",
+        json={"decision": "yes"},
+        headers={"X-Database-Epoch": before},
+    )
+    assert stale_header.status_code == 409
+    stale_body = client.post(
+        "/api/listings/1/triage",
+        json={"decision": "yes", "database_epoch": before},
+    )
+    assert stale_body.status_code == 409
+    assert client.get("/api/listings/1").json()["triage"]["interested"] is None
+
+    accepted = client.post(
+        "/api/listings/1/triage",
+        json={"decision": "yes"},
+        headers={"X-Database-Epoch": session["database_epoch"]},
+    )
+    assert accepted.status_code == 200
+
+
 def test_restore_rejects_a_wrong_password(client):
     """Restore rejects a wrong password."""
     _login(client)
