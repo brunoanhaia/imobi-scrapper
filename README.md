@@ -96,20 +96,19 @@ npm run build
 
 ## Agent skills
 
-The repository ships predefined [Agent Skills](https://agentskills.io/) in `.agents/skills/`, so
-coding agents have project-specific and curated guidance available on demand without extra setup.
+The repository ships its own predefined [Agent Skills](https://agentskills.io/) in
+`.agents/skills/`, so coding agents have project-specific guidance available on demand without
+extra setup:
 
-- **Repository-specific:** `imovel-add-source`, `imovel-schema-backup`, `imovel-frontend`.
-- **Official dependency skills:** `fastapi` and `typer`, copied from the pinned package versions.
-- **Curated third-party:** `github-actions-hardening`, `multi-stage-dockerfile`,
-  `postgresql-code-review`, `postgres-database-migration`, `playwright-best-practices`,
-  `vercel-react-best-practices`, `security-review`.
+- `imovel-add-source` — sources, probe, scrapers, fixtures and parsing tests.
+- `imovel-schema-backup` — models, Alembic migrations, seed and backup/restore.
+- `imovel-frontend` — React/Vite UI, API/CSRF/offline behavior and frontend build.
 
+Generic official/third-party skills are not versioned here; see
+[`.agents/skills/README.md`](.agents/skills/README.md) for recommended sources and install notes.
 Discovery is cross-harness: OpenCode, Gemini CLI, Codex and other compatible agents read
 `.agents/skills/`; OMP follows `.omp/rules/agent-skills.md`; Claude Code uses the `CLAUDE.md`
-entrypoint and `.claude/skills` alias. The catalog, upstream commits, licenses, audit dates and
-update procedure are documented in [`.agents/skills/README.md`](.agents/skills/README.md) and
-[`.agents/skills/NOTICE.md`](.agents/skills/NOTICE.md).
+entrypoint and `.claude/skills` alias.
 
 ## Dead listings
 

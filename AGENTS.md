@@ -26,10 +26,8 @@ matching skill before changing an area it covers:
 - **Repository-specific:** `imovel-add-source` (sources/probe/scrapers/fixtures),
   `imovel-schema-backup` (models/Alembic/seed/backup/restore), `imovel-frontend`
   (React/Vite UI, API/CSRF/offline, frontend build).
-- **Official dependency skills:** `fastapi`, `typer` (copied from the pinned package versions).
-- **Curated third-party:** `github-actions-hardening`, `multi-stage-dockerfile`,
-  `postgresql-code-review`, `postgres-database-migration`, `playwright-best-practices`,
-  `vercel-react-best-practices` (ignore Next.js/SSR-only rules in this Vite SPA), `security-review`.
+- **Optional external skills:** official/third-party skills are not versioned here; see
+  `.agents/skills/README.md` for recommended sources and install notes.
 
 Harness discovery:
 
@@ -39,9 +37,8 @@ Harness discovery:
 - **Claude Code** follows `CLAUDE.md` and discovers `.claude/skills` (symlink to `.agents/skills`).
 - **Codex** and other `AGENTS.md`-compatible agents read this file and `.agents/skills/`.
 
-Keep third-party skills intact when updating: refresh the upstream commit, security audit, license
-files, `.agents/skills/README.md`, and `.agents/skills/NOTICE.md` together. Never put secrets or
-machine-specific paths in skills.
+Keep local skills aligned with this file and repository docs. Do not commit third-party skill
+directories, secrets, or machine-specific paths.
 
 ## Boundaries & Constraints
 
