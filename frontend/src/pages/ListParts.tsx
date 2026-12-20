@@ -4,6 +4,7 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
+  Badge,
   Box,
   Button,
   CircularProgress,
@@ -17,6 +18,7 @@ import {
 } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded';
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
 import SwapVertRoundedIcon from '@mui/icons-material/SwapVertRounded';
 import { Link as RouterLink } from 'react-router-dom';
@@ -40,12 +42,16 @@ export function ListHeader({
   path,
   searchParams,
   sort,
+  filterCount,
+  onOpenFilters,
 }: Readonly<{
   title: string;
   data: ListResponse | null;
   path: string;
   searchParams: URLSearchParams;
   sort: SortKey;
+  filterCount: number;
+  onOpenFilters: () => void;
 }>) {
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const sortLinks = buildSortLinks(path, searchParams, data);
@@ -68,6 +74,16 @@ export function ListHeader({
           </Typography>{' '}
           {noun}
         </Typography>
+        <Badge badgeContent={filterCount} color="primary">
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<SearchRoundedIcon />}
+            onClick={onOpenFilters}
+          >
+            Buscar e filtrar
+          </Button>
+        </Badge>
         <IconButton
           component={RouterLink}
           to={deckHref}

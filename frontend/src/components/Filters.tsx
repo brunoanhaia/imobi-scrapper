@@ -4,20 +4,21 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
-  Badge,
   Box,
   Button,
   Checkbox,
   Chip,
+  Drawer,
   FormControlLabel,
+  IconButton,
   Link as MuiLink,
   MenuItem,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import FilterListRoundedIcon from '@mui/icons-material/FilterListRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { FiltersPayload, Options, SavedFilter } from '../types';
@@ -358,9 +359,15 @@ interface SavedFiltersProps {
   savedFilters: SavedFilter[];
   query: string;
   onSavedChange: () => void;
+  onNavigate?: () => void;
 }
 
-function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFiltersProps>) {
+function SavedFilters({
+  savedFilters,
+  query,
+  onSavedChange,
+  onNavigate,
+}: Readonly<SavedFiltersProps>) {
   const [savedName, setSavedName] = useState('');
   const [savedDefault, setSavedDefault] = useState(false);
   const [savedError, setSavedError] = useState<string | null>(null);
@@ -426,7 +433,13 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
                   spacing={1}
                   sx={{ flexWrap: 'wrap', alignItems: 'center' }}
                 >
-                  <MuiLink component={RouterLink} to={saved.query ? `?${saved.query}` : '?'}>
+                  <MuiLink
+                    component={RouterLink}
+                    to={saved.query ? `?${saved.query}` : '?'}
+                    onClick={() => {
+                      onNavigate?.();
+                    }}
+                  >
                     {saved.name}
                   </MuiLink>
                   {saved.is_default && <Chip label="padrão" size="small" />}
@@ -517,53 +530,68 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
   );
 }
 
-interface FiltersProps {
+interface FilterDrawerProps {
+  open: boolean;
+  onClose: () => void;
   filters: FiltersPayload;
   options: Options;
-  savedFilters: SavedFilter[];
+  savedFilters?: SavedFilter[];
   query: string;
   sort: string;
   onApply: Callback<[URLSearchParams]>;
   onClear: () => void;
-  onSavedChange: () => void;
+  onSavedChange?: () => void;
+  showSavedSearches?: boolean;
 }
 
-export function Filters({
+export function FilterDrawer({
+  open,
+  onClose,
   filters,
   options,
-  savedFilters,
+  savedFilters = [],
   query,
   sort,
   onApply,
   onClear,
   onSavedChange,
-}: Readonly<FiltersProps>) {
-  const [open, setOpen] = useState(!filters.is_empty);
-
+  showSavedSearches = false,
+}: Readonly<FilterDrawerProps>) {
   return (
-    <Stack spacing={2}>
-      <Accordion
-        variant="outlined"
-        disableGutters
-        expanded={open}
-        onChange={(_, expanded) => {
-          setOpen(expanded);
-        }}
-      >
-        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Badge variant="dot" invisible={filters.is_empty}>
-              <FilterListRoundedIcon fontSize="small" />
-            </Badge>
-            <Typography>Filtros</Typography>
-          </Stack>
-        </AccordionSummary>
-        <AccordionDetails>
-          <FilterForm filters={filters} options={options} sort={sort} onApply={onApply} onClear={onClear} />
-        </AccordionDetails>
-      </Accordion>
-
-      <SavedFilters savedFilters={savedFilters} query={query} onSavedChange={onSavedChange} />
-    </Stack>
+    <Drawer anchor="right" open={open} onClose={onClose}>
+      <Box role="presentation" sx={{ width: { xs: '100vw', sm: 400 }, p: 2, boxSizing: 'border-box' }}>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
+        >
+          <Typography variant="h6" component="h2">
+            Buscar e filtrar
+          </Typography>
+          <IconButton aria-label="Fechar filtros" onClick={onClose}>
+            <CloseRoundedIcon />
+          </IconButton>
+        </Stack>
+        <FilterForm
+          key={query || 'empty'}
+          filters={filters}
+          options={options}
+          sort={sort}
+          onApply={onApply}
+          onClear={onClear}
+          singleColumn
+        />
+        {showSavedSearches && (
+          <Box sx={{ mt: 2 }}>
+            <SavedFilters
+              savedFilters={savedFilters}
+              query={query}
+              onSavedChange={onSavedChange ?? (() => undefined)}
+              onNavigate={onClose}
+            />
+          </Box>
+        )}
+      </Box>
+    </Drawer>
   );
 }

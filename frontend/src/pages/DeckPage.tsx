@@ -5,8 +5,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Drawer,
-  IconButton,
   Paper,
   Stack,
   ToggleButton,
@@ -14,13 +12,12 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { activeFilterCount, FilterForm } from '../components/Filters';
+import { activeFilterCount, FilterDrawer } from '../components/Filters';
 import { DeckCard } from '../components/DeckCard';
 import { useLayoutContext } from '../components/Layout';
 import {
@@ -614,51 +611,27 @@ export function DeckPage() {
           void decide(chosen, decision, el);
         }}
       />
-      <Drawer
-        anchor="right"
-        open={filtersOpen}
-        onClose={() => {
-          setFiltersOpen(false);
-        }}
-      >
-        <Box role="presentation" sx={{ width: { xs: '100vw', sm: 360 }, p: 2, boxSizing: 'border-box' }}>
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
-          >
-            <Typography variant="h6" component="h2">
-              Buscar e filtrar
-            </Typography>
-            <IconButton
-              aria-label="Fechar filtros"
-              onClick={() => {
-                setFiltersOpen(false);
-              }}
-            >
-              <CloseRoundedIcon />
-            </IconButton>
-          </Stack>
-          {data && (
-            <FilterForm
-              key={data.query || 'empty'}
-              filters={data.filters}
-              options={data.options}
-              sort=""
-              singleColumn
-              onApply={(params) => {
-                const query = params.toString();
-                setFiltersOpen(false);
-                navigate(query ? `/deck?${query}` : '/deck');
-              }}
-              onClear={() => {
-                setFiltersOpen(false);
-                navigate('/deck');
-              }}
-            />
-          )}
-        </Box>
-      </Drawer>
+      {data && (
+        <FilterDrawer
+          open={filtersOpen}
+          onClose={() => {
+            setFiltersOpen(false);
+          }}
+          filters={data.filters}
+          options={data.options}
+          query={data.query}
+          sort=""
+          onApply={(params) => {
+            const query = params.toString();
+            setFiltersOpen(false);
+            navigate(query ? `/deck?${query}` : '/deck');
+          }}
+          onClear={() => {
+            setFiltersOpen(false);
+            navigate('/deck');
+          }}
+        />
+      )}
     </Box>
   );
 }

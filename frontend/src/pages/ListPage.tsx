@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Stack } from '@mui/material';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { Filters } from '../components/Filters';
+import { activeFilterCount, FilterDrawer } from '../components/Filters';
 import { useLayoutContext } from '../components/Layout';
 import type { DomDiv } from '../dom';
 import { LISTING_MUTATED_EVENT, mutatedOrigin } from '../mutations';
@@ -28,6 +28,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   const requestedSort = searchParams.get('sort');
   const sort = isSortKey(requestedSort) ? requestedSort : defaultSortForMode(mode);
   const [reloadTick, setReloadTick] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const sentinelRef = useRef<DomDiv | null>(null);
   const listings = useListings(mode, searchParams, sort, reloadTick, setHealthBanner);
   const bulk = useBulkActions(listings.data, setReloadTick, showToast);
@@ -105,44 +106,60 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   };
 
   return (
-    <Stack spacing={2}>
-      <ListHeader
-        title={title}
-        data={listings.data}
-        path={path}
-        searchParams={searchParams}
-        sort={sort}
-      />
+    <>
+      <Stack spacing={2}>
+        <ListHeader
+          title={title}
+          data={listings.data}
+          path={path}
+          searchParams={searchParams}
+          sort={sort}
+          filterCount={listings.data ? activeFilterCount(listings.data.filters) : 0}
+          onOpenFilters={() => {
+            setFiltersOpen(true);
+          }}
+        />
+        <BulkArea mode={mode} data={listings.data} bulk={bulk} />
+        {listings.error && <Alert severity="warning">{listings.error}</Alert>}
+        <ListCards
+          data={listings.data}
+          loading={listings.loading}
+          loadingMore={listings.loadingMore}
+          moreFailed={listings.moreFailed}
+          canPaginate={listings.canPaginate}
+          busyIds={actions.busyIds}
+          sentinelRef={sentinelRef}
+          onRetryMore={retryMore}
+          onDecide={(card, decision) => {
+            void actions.decide(card, decision);
+          }}
+        />
+      </Stack>
       {listings.data && (
-        <Filters
-          key={listings.data.query || 'empty'}
+        <FilterDrawer
+          open={filtersOpen}
+          onClose={() => {
+            setFiltersOpen(false);
+          }}
           filters={listings.data.filters}
           options={listings.data.options}
           savedFilters={listings.data.saved_filters}
           query={listings.data.query}
           sort={sort}
-          onApply={applyFilters}
-          onClear={clearFilters}
+          onApply={(params) => {
+            applyFilters(params);
+            setFiltersOpen(false);
+          }}
+          onClear={() => {
+            clearFilters();
+            setFiltersOpen(false);
+          }}
           onSavedChange={() => {
             setReloadTick((tick) => tick + 1);
           }}
+          showSavedSearches
         />
       )}
-      <BulkArea mode={mode} data={listings.data} bulk={bulk} />
-      {listings.error && <Alert severity="warning">{listings.error}</Alert>}
-      <ListCards
-        data={listings.data}
-        loading={listings.loading}
-        loadingMore={listings.loadingMore}
-        moreFailed={listings.moreFailed}
-        canPaginate={listings.canPaginate}
-        busyIds={actions.busyIds}
-        sentinelRef={sentinelRef}
-        onRetryMore={retryMore}
-        onDecide={(card, decision) => {
-          void actions.decide(card, decision);
-        }}
-      />
-    </Stack>
+    </>
   );
 }
