@@ -1479,6 +1479,16 @@ def test_admin_page_injects_the_csrf_token(client):
     assert any("admin_csrf=" in cookie for cookie in response.headers.get_list("set-cookie"))
 
 
+def test_admin_login_uses_the_app_login_layout(client):
+    """Admin login matches the SPA login card and labels."""
+    response = client.get("/admin/login")
+    assert response.status_code == 200
+    assert "Acesso administrativo" in response.text
+    assert "Usuário" in response.text
+    assert "Entrar" in response.text
+    assert "tabler.min.css" not in response.text
+
+
 def test_oversized_chunked_form_is_rejected(client):
     """Oversized chunked form is rejected."""
 
