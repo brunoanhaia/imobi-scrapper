@@ -23,6 +23,7 @@ IMAGE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
 }
+PLACEHOLDER_HEADERS = {**IMAGE_HEADERS, "Cache-Control": "no-store"}
 
 
 @router.get("/img", responses={403: {"description": "not authenticated"}})
@@ -42,14 +43,14 @@ def image(
         return Response(
             PLACEHOLDER_BYTES,
             media_type="image/svg+xml",
-            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
+            headers=PLACEHOLDER_HEADERS,
         )
     except ImageError as exc:
         logger.debug("image proxy unavailable: %s", type(exc).__name__)
         return Response(
             PLACEHOLDER_BYTES,
             media_type="image/svg+xml",
-            headers={**IMAGE_HEADERS, "Cache-Control": "private, max-age=3600"},
+            headers=PLACEHOLDER_HEADERS,
         )
     return Response(
         content,

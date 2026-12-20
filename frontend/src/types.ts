@@ -231,11 +231,20 @@ export interface DigestInfo {
   error: string | null;
 }
 
+export interface ImageStats {
+  cache_mb?: number;
+  misses?: number;
+  success?: number;
+  failure?: number;
+  rejected?: number;
+  last_error?: string | null;
+}
+
 export interface StatusResponse {
   sources: SourceHealth[];
   degraded: SourceHealth[];
   banner: string;
-  image_stats: Record<string, number | undefined>;
+  image_stats: ImageStats;
   digest: DigestInfo | null;
   tz: string;
 }

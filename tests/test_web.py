@@ -550,11 +550,12 @@ def test_detail_extra_enriches_the_page(client):
 
 
 def test_image_proxy_falls_back_to_placeholder(client):
-    """Image proxy falls back to placeholder."""
+    """Image proxy falls back to placeholder without caching it in the browser."""
     _login(client)
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_image_proxy_requires_authentication(client):
@@ -1190,7 +1191,7 @@ def test_image_proxy_sets_nosniff_and_bounds_the_width(client):
     response = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["content-security-policy"] == "default-src 'none'; sandbox"
-    assert response.headers["cache-control"].startswith("private")
+    assert response.headers["cache-control"] == "no-store"
 
     assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 0}).status_code == 422
     assert client.get("/img", params={"u": "https://x.example/a.jpg", "w": 99999}).status_code == 422

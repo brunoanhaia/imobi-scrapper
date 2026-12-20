@@ -180,7 +180,10 @@ class ImageProxy:
                 logger.debug("image negative cache hit for %s", key)
                 self._record("failure", "negative cache")
                 raise ImageUnavailable(f"recent upstream failure for {effective_url}")
-            self._remove_miss(self._miss_path(key))
+            try:
+                self._remove_miss(self._miss_path(key))
+            except OSError:
+                logger.debug("could not remove expired image miss for %s", key, exc_info=True)
 
         referer = f"https://{urlparse(url).netloc}/"
         try:
@@ -191,11 +194,19 @@ class ImageProxy:
             raise
         except ImageUnavailable as exc:
             self._record("failure", type(exc).__name__)
-            self._write_miss(key)
+            try:
+                self._write_miss(key)
+            except OSError:
+                logger.debug("could not persist image miss for %s", key, exc_info=True)
             raise
 
-        self._write_cache(key, effective_url, content, media_type)
-        self._note_write(len(content))
+        try:
+            self._write_cache(key, effective_url, content, media_type)
+            self._note_write(len(content))
+        except OSError:
+            # A read-only or full cache disk must not turn a usable upstream image into an
+            # error; serve it and try the cache again on the next request.
+            logger.warning("could not cache image %s", key, exc_info=True)
         self._record("success")
         logger.debug("cached image %s (%s bytes)", key, len(content))
         return content, media_type

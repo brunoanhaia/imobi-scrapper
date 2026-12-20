@@ -88,5 +88,5 @@ export function safeHttpUrl(value: string | null | undefined): string {
 }
 
 export function imageProxyUrl(url: string, width: number): string {
-  return `/img?u=${encodeURIComponent(url)}&w=${width}`;
+  return `/img?u=${encodeURIComponent(url)}&w=${width}&v=2`;
 }

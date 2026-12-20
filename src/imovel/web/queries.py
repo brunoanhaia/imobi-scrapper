@@ -260,8 +260,8 @@ def _image_urls(listing: Listing) -> tuple[str, str]:
     photos = [fixed for photo in (listing.photos or []) if (fixed := absolute_image_url(host, photo))]
     large = absolute_image_url(host, listing.photo_large) or (photos[0] if photos else None)
     photo = photos[0] if photos else None
-    thumb_url = f"/img?u={quote(photo, safe='')}&w=640" if photo else PLACEHOLDER
-    large_url = f"/img?u={quote(large, safe='')}&w=1200" if large else PLACEHOLDER
+    thumb_url = f"/img?u={quote(photo, safe='')}&w=640&v=2" if photo else PLACEHOLDER
+    large_url = f"/img?u={quote(large, safe='')}&w=1200&v=2" if large else PLACEHOLDER
     return thumb_url, large_url
 
 

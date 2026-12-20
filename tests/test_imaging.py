@@ -245,6 +245,19 @@ def test_rejects_payload_over_size_limit(tmp_path: Path) -> None:
     assert len(list(cache_dir.glob("*.miss"))) == 1
 
 
+def test_cache_write_failure_still_returns_the_image(tmp_path: Path, monkeypatch):
+    """A read-only or full cache disk must not hide a usable upstream image."""
+    proxy = ImageProxy(
+        make_settings(), cache_dir=tmp_path / "cache", transport=make_image_transport()
+    )
+
+    def failing_write(*_args, **_kwargs) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(proxy, "_atomic_write", failing_write)
+    assert proxy.fetch("https://cdn.example.com/photo.png") == (PAYLOAD, "image/png")
+
+
 def test_negative_cache_skips_second_request(tmp_path: Path) -> None:
     calls: list[httpx2.Request] = []
 
