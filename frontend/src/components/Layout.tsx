@@ -4,6 +4,7 @@ import {
   BottomNavigation,
   BottomNavigationAction,
   Box,
+  Button,
   Container,
   Divider,
   Drawer,
@@ -13,6 +14,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Stack,
   Toolbar,
   Tooltip,
   Typography,
@@ -31,6 +33,7 @@ import { useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
 import { useOfflineQueue, useSession, useToast } from '../state';
 import type { Callback } from '../callbacks';
+import { ThemeModeToggle } from './ThemeModeToggle';
 
 const TABS = [
   {
@@ -112,62 +115,108 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
   return (
     <>
       <AppBar position="sticky">
-        <Toolbar>
+        <Toolbar sx={{ gap: 1 }}>
           <MuiLink
             component={RouterLink}
             to="/novos"
             underline="none"
-            color="inherit"
-            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0, mr: 'auto' }}
+            color="primary"
+            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0 }}
           >
-            <Typography variant="subtitle1" noWrap component="span">
+            <Typography variant="subtitle1" noWrap component="span" sx={{ fontWeight: 700 }}>
               Imóveis Rio Claro
             </Typography>
-            <Typography variant="caption" component="span">
+            <Typography
+              variant="caption"
+              component="span"
+              sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'inline' } }}
+            >
               v{session?.version}
             </Typography>
           </MuiLink>
-          <Tooltip title="Abrir menu">
-            <IconButton
-              color="inherit"
-              edge="end"
-              aria-label="Abrir menu"
-              onClick={() => {
-                setMenuOpen(true);
-              }}
-            >
-              <MenuRoundedIcon />
-            </IconButton>
-          </Tooltip>
+          <Stack
+            component="nav"
+            direction="row"
+            spacing={0.5}
+            aria-label="Navegação principal"
+            sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', mr: 'auto', ml: 2 }}
+          >
+            {TABS.map((tab) => (
+              <Button
+                key={tab.to}
+                component={RouterLink}
+                to={`${tab.to}${carried}`}
+                size="small"
+                color={activeTab === tab.to ? 'primary' : 'inherit'}
+                sx={{
+                  px: 1.5,
+                  bgcolor: activeTab === tab.to ? 'action.selected' : 'transparent',
+                }}
+              >
+                {tab.label}
+              </Button>
+            ))}
+          </Stack>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', ml: { xs: 'auto', md: 0 } }}>
+            <ThemeModeToggle />
+            <Tooltip title="Abrir menu">
+              <IconButton
+                color="inherit"
+                edge="end"
+                aria-label="Abrir menu"
+                onClick={() => {
+                  setMenuOpen(true);
+                }}
+                sx={{ border: 1, borderColor: 'divider' }}
+              >
+                <MenuRoundedIcon />
+              </IconButton>
+            </Tooltip>
+          </Stack>
         </Toolbar>
       </AppBar>
 
       <Drawer anchor="right" open={menuOpen} onClose={closeMenu}>
-        <Box role="presentation" sx={{ width: 260 }}>
-          <List>
+        <Box role="presentation" sx={{ width: 280 }}>
+          <List sx={{ p: 1 }}>
             {session?.authenticated ? (
               <>
-                <ListItemButton component={RouterLink} to="/status" onClick={closeMenu}>
+                <ListItemButton
+                  component={RouterLink}
+                  to="/status"
+                  selected={location.pathname === '/status'}
+                  onClick={closeMenu}
+                >
                   <ListItemIcon>
                     <InfoRoundedIcon />
                   </ListItemIcon>
                   <ListItemText primary="Status" />
                 </ListItemButton>
-                <ListItemButton component={RouterLink} to="/configuracoes/telegram" onClick={closeMenu}>
+                <ListItemButton
+                  component={RouterLink}
+                  to="/configuracoes/telegram"
+                  selected={location.pathname === '/configuracoes/telegram'}
+                  onClick={closeMenu}
+                >
                   <ListItemIcon>
                     <SendRoundedIcon />
                   </ListItemIcon>
                   <ListItemText primary="Telegram" />
                 </ListItemButton>
                 {session.backup_enabled && (
-                  <ListItemButton component={RouterLink} to="/backup" onClick={closeMenu}>
+                  <ListItemButton
+                    component={RouterLink}
+                    to="/backup"
+                    selected={location.pathname === '/backup'}
+                    onClick={closeMenu}
+                  >
                     <ListItemIcon>
                       <StorageRoundedIcon />
                     </ListItemIcon>
                     <ListItemText primary="Backup" />
                   </ListItemButton>
                 )}
-                <Divider />
+                <Divider sx={{ my: 1 }} />
                 <ListItemButton onClick={handleLogout}>
                   <ListItemIcon>
                     <LogoutRoundedIcon />
@@ -187,27 +236,32 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         </Box>
       </Drawer>
 
-      {!online && (
-        <Alert id="offline-banner" severity="warning">
-          Sem conexão — as decisões ficam guardadas e são enviadas quando a rede voltar.
-        </Alert>
+      {(!online || healthBanner) && (
+        <Container maxWidth="lg" sx={{ pt: 2 }}>
+          <Stack spacing={1}>
+            {!online && (
+              <Alert id="offline-banner" severity="warning">
+                Sem conexão — as decisões ficam guardadas e são enviadas quando a rede voltar.
+              </Alert>
+            )}
+            {healthBanner && (
+              <Alert
+                severity="warning"
+                role="alert"
+                action={
+                  <MuiLink component={RouterLink} to="/status" color="inherit" underline="always">
+                    ver status
+                  </MuiLink>
+                }
+              >
+                {healthBanner}
+              </Alert>
+            )}
+          </Stack>
+        </Container>
       )}
 
-      {healthBanner && (
-        <Alert
-          severity="warning"
-          role="alert"
-          action={
-            <MuiLink component={RouterLink} to="/status" color="inherit" underline="always">
-              ver status
-            </MuiLink>
-          }
-        >
-          {healthBanner}
-        </Alert>
-      )}
-
-      <Container component="main" maxWidth="md" sx={{ pt: 1.5, pb: 10 }}>
+      <Container component="main" maxWidth="lg" sx={{ pt: 3, pb: { xs: 12, md: 6 } }}>
         <Outlet context={{ setHealthBanner } satisfies LayoutContext} />
       </Container>
 
@@ -216,6 +270,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         className="tabbar"
         aria-label="Navegação principal"
         sx={{
+          display: { xs: 'block', md: 'none' },
           position: 'fixed',
           bottom: 0,
           left: 0,
@@ -226,7 +281,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
           bgcolor: 'background.paper',
         }}
       >
-        <BottomNavigation value={activeTab} showLabels sx={{ maxWidth: { md: 640 }, mx: 'auto' }}>
+        <BottomNavigation value={activeTab} showLabels>
           {TABS.map((tab) => (
             <BottomNavigationAction
               key={tab.to}

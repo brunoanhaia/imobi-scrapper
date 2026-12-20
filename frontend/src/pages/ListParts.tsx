@@ -9,12 +9,13 @@ import {
   Chip,
   CircularProgress,
   IconButton,
-  Link as MuiLink,
   Menu,
   MenuItem,
   Paper,
   Skeleton,
   Stack,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -22,7 +23,6 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
-import SwapVertRoundedIcon from '@mui/icons-material/SwapVertRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import { ListingCard } from '../components/Card';
 import type { DomDiv } from '../dom';
@@ -71,12 +71,19 @@ export function ListHeader({
         useFlexGap
         sx={{ flexWrap: 'wrap', alignItems: 'center', rowGap: 0.75 }}
       >
-        <Typography variant="h5" component="h1" sx={{ mr: 'auto' }}>
+        <Typography variant="h4" component="h1" sx={{ mr: 'auto' }}>
           {title}{' '}
-          <Typography component="span" variant="body2" id="listing-count">
+          <Typography
+            component="span"
+            variant="body2"
+            id="listing-count"
+            sx={{ color: 'text.secondary', fontWeight: 500 }}
+          >
             {total}
           </Typography>{' '}
-          {noun}
+          <Typography component="span" variant="body2" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+            {noun}
+          </Typography>
         </Typography>
         <Button
           variant="outlined"
@@ -99,6 +106,7 @@ export function ListHeader({
             component={RouterLink}
             to={deckHref}
             aria-label="Modo deck"
+            sx={{ border: 1, borderColor: 'divider' }}
           >
             <StyleRoundedIcon />
           </IconButton>
@@ -109,6 +117,7 @@ export function ListHeader({
             onClick={(event) => {
               setExportAnchor(event.currentTarget);
             }}
+            sx={{ border: 1, borderColor: 'divider' }}
           >
             <FileDownloadRoundedIcon />
           </IconButton>
@@ -139,18 +148,26 @@ export function ListHeader({
             JSON (todos os campos)
           </MenuItem>
         </Menu>
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexBasis: { xs: '100%', sm: 'auto' } }}>
-          <SwapVertRoundedIcon fontSize="small" />
-          {sortLinks.map((item) => (
-            <MuiLink
-              key={item.key}
-              component={RouterLink}
-              to={item.href}
-              underline={sort === item.key ? 'always' : 'hover'}
-            >
-              {item.label}
-            </MuiLink>
-          ))}
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ alignItems: 'center', flexBasis: { xs: '100%', sm: 'auto' } }}
+        >
+          <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            Ordenar
+          </Typography>
+          <ToggleButtonGroup size="small" exclusive value={sort}>
+            {sortLinks.map((item) => (
+              <ToggleButton
+                key={item.key}
+                component={RouterLink}
+                to={item.href}
+                value={item.key}
+              >
+                {item.label}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
         </Stack>
       </Stack>
     </Box>
@@ -358,7 +375,7 @@ function CardSkeleton() {
 
 const cardsGridSx = {
   display: 'grid',
-  gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
+  gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' },
   gap: 2,
   alignItems: 'start',
 } as const;

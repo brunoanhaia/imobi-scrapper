@@ -59,13 +59,16 @@ function AdminOnly({ children }: Readonly<{ children: ReactNode }>) {
   }
   if (!session?.authenticated) {
     return (
-      <Box sx={{ maxWidth: 400, mx: 'auto', mt: { xs: 4, sm: 8 } }}>
-        <Paper variant="outlined" sx={{ p: 3 }}>
+      <Box sx={{ maxWidth: 440, mx: 'auto', mt: { xs: 4, sm: 8 } }}>
+        <Paper
+          variant="outlined"
+          sx={{ p: { xs: 3, sm: 4 }, boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)' }}
+        >
           <Stack spacing={2}>
-            <Typography variant="h5" component="h1">
+            <Typography variant="h4" component="h1">
               Acesso administrativo
             </Typography>
-            <Typography variant="body2">
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               Entre na página administrativa para acessar esta área.
             </Typography>
             <Button component="a" href="/admin/login" variant="contained">

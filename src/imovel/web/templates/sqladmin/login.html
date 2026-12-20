@@ -5,14 +5,41 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>{{ admin.title }} — Acesso administrativo</title>
   <style>
-    :root { color-scheme: light; }
+    :root {
+      color-scheme: light dark;
+      --mui-primary: hsl(210, 100%, 45%);
+      --mui-primary-hover: hsl(210, 100%, 38%);
+      --mui-bg: hsl(215, 15%, 97%);
+      --mui-paper: #fff;
+      --mui-text: hsl(215, 15%, 12%);
+      --mui-text-secondary: hsl(215, 15%, 40%);
+      --mui-divider: hsl(215, 15%, 92%);
+      --mui-alert-bg: hsl(48, 100%, 96%);
+      --mui-alert-text: hsl(48, 100%, 25%);
+      --mui-error: hsl(355, 98%, 46%);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --mui-primary: hsl(210, 100%, 60%);
+        --mui-primary-hover: hsl(210, 100%, 70%);
+        --mui-bg: hsl(210, 14%, 7%);
+        --mui-paper: hsl(210, 14%, 9%);
+        --mui-text: #fff;
+        --mui-text-secondary: hsl(215, 15%, 75%);
+        --mui-divider: hsla(210, 14%, 35%, 0.45);
+        --mui-alert-bg: hsl(48, 100%, 8%);
+        --mui-alert-text: hsl(48, 100%, 85%);
+        --mui-error: hsl(355, 98%, 66%);
+      }
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
-      background: #fff;
-      color: rgba(0, 0, 0, 0.87);
-      font-family: Roboto, Helvetica, Arial, sans-serif;
+      background: var(--mui-bg);
+      color: var(--mui-text);
+      font-family: "IBM Plex Sans Variable", "IBM Plex Sans", -apple-system,
+        BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
     .appbar {
@@ -21,43 +48,49 @@
       display: flex;
       align-items: center;
       min-height: 64px;
-      padding: 0 16px;
-      background: #1976d2;
-      color: #fff;
-      box-shadow: 0px 2px 4px -1px rgba(0, 0, 0, 0.2),
-        0px 4px 5px 0px rgba(0, 0, 0, 0.14), 0px 1px 10px 0px rgba(0, 0, 0, 0.12);
+      padding: 0 24px;
+      background: var(--mui-paper);
+      color: var(--mui-text);
+      border-bottom: 1px solid var(--mui-divider);
     }
     .brand {
-      color: inherit;
+      color: var(--mui-primary);
       text-decoration: none;
-      font-size: 0.875rem;
-      font-weight: 500;
-      letter-spacing: 0.00714em;
+      font-size: 1rem;
+      font-weight: 700;
     }
     .brand small {
-      margin-left: 4px;
+      margin-left: 6px;
+      color: var(--mui-text-secondary);
       font-size: 0.75rem;
       font-weight: 400;
-      opacity: 0.8;
     }
     .page {
       display: flex;
       justify-content: center;
-      padding: 32px 16px;
+      padding: 48px 16px;
     }
     .card {
       width: 100%;
-      max-width: 400px;
-      padding: 24px;
-      border: 1px solid rgba(0, 0, 0, 0.12);
-      border-radius: 4px;
-      background: #fff;
+      max-width: 420px;
+      padding: 32px;
+      border: 1px solid var(--mui-divider);
+      border-radius: 12px;
+      background: var(--mui-paper);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
     }
     h1 {
-      margin: 0 0 16px;
+      margin: 0 0 8px;
       font-size: 1.5rem;
-      font-weight: 400;
-      line-height: 1.334;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      margin: 0 0 24px;
+      color: var(--mui-text-secondary);
+      font-size: 0.875rem;
+      line-height: 1.5;
     }
     .field {
       position: relative;
@@ -67,61 +100,60 @@
       width: 100%;
       height: 56px;
       padding: 16.5px 14px;
-      border: 1px solid rgba(0, 0, 0, 0.23);
-      border-radius: 4px;
+      border: 1px solid var(--mui-divider);
+      border-radius: 12px;
       background: transparent;
       color: inherit;
       font: inherit;
-      font-size: 1rem;
+      font-size: 0.9375rem;
       outline: none;
     }
     .field input:focus {
-      border-color: #1976d2;
-      box-shadow: inset 0 0 0 1px #1976d2;
+      border-color: var(--mui-primary);
+      box-shadow: inset 0 0 0 1px var(--mui-primary);
     }
-    .field input.is-invalid { border-color: #d32f2f; }
+    .field input.is-invalid { border-color: var(--mui-error); }
     .field label {
       position: absolute;
       left: 14px;
       top: 0;
       transform: translateY(-50%);
       padding: 0 4px;
-      background: #fff;
-      color: rgba(0, 0, 0, 0.6);
+      background: var(--mui-paper);
+      color: var(--mui-text-secondary);
       font-size: 0.75rem;
       line-height: 1;
     }
-    .field input:focus + label { color: #1976d2; }
-    .field input.is-invalid + label { color: #d32f2f; }
+    .field input:focus + label { color: var(--mui-primary); }
+    .field input.is-invalid + label { color: var(--mui-error); }
     .alert {
       margin-bottom: 16px;
-      padding: 6px 16px;
-      border-radius: 4px;
-      background: rgb(255, 244, 229);
-      color: rgb(102, 60, 0);
+      padding: 8px 16px;
+      border-radius: 12px;
+      background: var(--mui-alert-bg);
+      color: var(--mui-alert-text);
       font-size: 0.875rem;
-      line-height: 1.43;
+      line-height: 1.5;
     }
     button {
       width: 100%;
-      min-height: 36.5px;
+      min-height: 42px;
       padding: 8px 22px;
       border: 0;
-      border-radius: 4px;
-      background: #1976d2;
+      border-radius: 12px;
+      background: var(--mui-primary);
       color: #fff;
       font: inherit;
-      font-size: 0.875rem;
-      font-weight: 500;
-      letter-spacing: 0.02857em;
-      text-transform: uppercase;
+      font-size: 0.9375rem;
+      font-weight: 600;
       cursor: pointer;
-      box-shadow: 0px 3px 1px -2px rgba(0, 0, 0, 0.2),
-        0px 2px 2px 0px rgba(0, 0, 0, 0.14), 0px 1px 5px 0px rgba(0, 0, 0, 0.12);
     }
-    button:hover { background: #1565c0; }
+    @media (prefers-color-scheme: dark) {
+      button { color: rgba(0, 0, 0, 0.87); }
+    }
+    button:hover { background: var(--mui-primary-hover); }
     button:focus-visible {
-      outline: 2px solid #1976d2;
+      outline: 2px solid var(--mui-primary);
       outline-offset: 2px;
     }
   </style>
@@ -133,6 +165,7 @@
   <main class="page">
     <section class="card">
       <h1>Acesso administrativo</h1>
+      <p class="subtitle">Entre para acessar o back office administrativo.</p>
       <form action="{{ url_for('admin:login') }}" method="POST" autocomplete="off">
         <div class="field">
           <input

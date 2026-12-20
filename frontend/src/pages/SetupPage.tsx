@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { Navigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { ThemeModeToggle } from '../components/ThemeModeToggle';
 import { useSafeNavigate } from '../navigation';
 import { useSession } from '../state';
 
@@ -63,22 +64,26 @@ export function SetupPage() {
     <>
       <AppBar position="sticky">
         <Toolbar>
-          <Typography variant="subtitle2" component="span">
+          <Typography variant="subtitle1" component="span" color="primary" sx={{ fontWeight: 700, mr: 'auto' }}>
             Imóveis Rio Claro
           </Typography>
+          <ThemeModeToggle />
         </Toolbar>
       </AppBar>
-      <Container maxWidth="xs" sx={{ pt: 4 }}>
-        <Paper variant="outlined" sx={{ p: 3 }}>
-          <Typography variant="h5" component="h1" sx={{ mb: 1 }}>
+      <Container maxWidth="xs" sx={{ pt: { xs: 4, sm: 8 } }}>
+        <Paper
+          variant="outlined"
+          sx={{ p: { xs: 3, sm: 4 }, boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)' }}
+        >
+          <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
             Configuração inicial
           </Typography>
-          <Typography variant="body2" sx={{ mb: 2 }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
             Crie a conta de administrador. Este formulário fica disponível apenas até a primeira
             conta ser criada.
           </Typography>
           <Box component="form" onSubmit={handleSubmit} autoComplete="off">
-            <Stack spacing={1.5}>
+            <Stack spacing={2}>
               <TextField
                 name="username"
                 label="Usuário"
@@ -127,7 +132,7 @@ export function SetupPage() {
                 helperText="O token fica em /app/data/setup_token no volume de estado. No container: docker compose exec app cat /app/data/setup_token."
               />
               {error && <Alert severity="warning">{error}</Alert>}
-              <Button variant="contained" type="submit" disabled={busy}>
+              <Button variant="contained" size="large" type="submit" disabled={busy}>
                 Criar administrador
               </Button>
             </Stack>

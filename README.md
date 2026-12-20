@@ -89,9 +89,10 @@ The detail page fetches the listing page **once** on demand (7-day TTL, cached i
 
 Frontend source lives in `frontend/`. The generated bundle under `src/imovel/web/dist` is not
 versioned: the Docker image and CI build it with Node before packaging the Python wheel. The SPA
-uses pure MUI components (`@mui/material` and `@mui/icons-material`) with the default MUI theme;
-avoid custom CSS, style overrides and color changes unless strictly necessary. For local development, build it
-before `imovel serve`, `make dev`, `make e2e` or `pytest`:
+uses pure MUI components (`@mui/material` and `@mui/icons-material`) with a custom MUI theme
+inspired by the MUI docs (IBM Plex Sans, 12px radius, light/dark color schemes via CSS variables);
+keep styling in the theme/`sx` and avoid custom CSS files. For local development, build it before
+`imovel serve`, `make dev`, `make e2e` or `pytest`:
 
 ```bash
 cd frontend

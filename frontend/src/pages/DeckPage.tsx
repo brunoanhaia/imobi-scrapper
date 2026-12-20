@@ -140,7 +140,7 @@ function DeckHeader({
       }}
     >
       <Box>
-        <Typography variant="h5" component="h1">
+        <Typography variant="h4" component="h1">
           Descobrir
         </Typography>
         <Typography variant="body2">

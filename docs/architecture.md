@@ -79,9 +79,10 @@ declared once per type, not per site.
 - The React app lives in `frontend/` and is built with `npm ci --ignore-scripts && npm run build`
   into `src/imovel/web/dist`. The bundle is not committed: the Docker image and CI build it in a
   Node stage before packaging the Python wheel; for local `imovel serve`/`pytest` runs, build it
-  once first. The SPA uses pure MUI components (`@mui/material`, `@mui/icons-material`) with the
-  default MUI theme via `ThemeProvider`/`CssBaseline`; avoid custom styles and color overrides.
-  FastAPI serves the SPA shell
+  once first. The SPA uses pure MUI components (`@mui/material`, `@mui/icons-material`) with a
+  custom MUI theme (`frontend/src/theme.ts`) inspired by the MUI docs: IBM Plex Sans, 12px radius,
+  and light/dark color schemes via `ThemeProvider`/`CssBaseline`; avoid custom CSS files and keep
+  styling in the theme/`sx`. FastAPI serves the SPA shell
   for the app routes, the hashed assets under `/assets`, and the shared `web/static` files under
   `/static`.
 - Mutations are JSON requests guarded by the session CSRF token in the `X-CSRF-Token` header;

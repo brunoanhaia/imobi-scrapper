@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, Navigate, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
+import { ThemeModeToggle } from '../components/ThemeModeToggle';
 import { useSession } from '../state';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,29 +76,36 @@ export function LoginPage() {
             component={RouterLink}
             to="/novos"
             underline="none"
-            color="inherit"
-            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}
+            color="primary"
+            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, mr: 'auto' }}
           >
-            <Typography variant="subtitle2" component="span">
+            <Typography variant="subtitle1" component="span" sx={{ fontWeight: 700 }}>
               Imóveis Rio Claro
             </Typography>
             <Typography
               component="span"
               variant="caption"
-              sx={{ display: { xs: 'none', sm: 'inline' } }}
+              sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'inline' } }}
             >
               v{session?.version ?? ''}
             </Typography>
           </MuiLink>
+          <ThemeModeToggle />
         </Toolbar>
       </AppBar>
-      <Container maxWidth="xs" sx={{ pt: 4 }}>
-        <Paper variant="outlined" sx={{ p: 3 }}>
-          <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
+      <Container maxWidth="xs" sx={{ pt: { xs: 4, sm: 8 } }}>
+        <Paper
+          variant="outlined"
+          sx={{ p: { xs: 3, sm: 4 }, boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)' }}
+        >
+          <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
             Entrar
           </Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
+            Acesse os imóveis e a sua triagem.
+          </Typography>
           <Box component="form" onSubmit={handleSubmit}>
-            <Stack spacing={1.5}>
+            <Stack spacing={2}>
               <TextField
                 name="username"
                 label="Usuário"
@@ -120,7 +128,7 @@ export function LoginPage() {
                 }}
               />
               {error && <Alert severity="warning">{error}</Alert>}
-              <Button variant="contained" type="submit" disabled={busy}>
+              <Button variant="contained" size="large" type="submit" disabled={busy}>
                 Entrar
               </Button>
             </Stack>

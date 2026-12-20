@@ -269,7 +269,7 @@ export function BackupPage() {
 
   return (
     <Box sx={{ maxWidth: 680, mx: 'auto', py: 2 }}>
-      <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
+      <Typography variant="h4" component="h1" sx={{ mb: 2 }}>
         Backup
       </Typography>
       {backup.error && (

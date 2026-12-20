@@ -14,11 +14,11 @@ files under `frontend/src/` before editing.
    generated bundle in `src/imovel/web/dist/` is **not versioned** and is built by Docker/CI and
    local scripts.
 2. Use **pure MUI components** from `@mui/material` and icons from `@mui/icons-material` with the
-   default MUI theme (`ThemeProvider`/`CssBaseline`). Avoid custom CSS, style overrides and color
-   changes on MUI components unless strictly necessary; use MUI variants/severity props and
-   layout-only `sx` (e.g. grid/flex/position). Do not reintroduce legacy CSS files or ESLint
-   disables. Note that MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`,
-   `flexWrap`, `gap`) rather than direct component props.
+   shared theme in `frontend/src/theme.ts` (`ThemeProvider`/`CssBaseline`, IBM Plex Sans, 12px
+   radius, light/dark color schemes via CSS variables). Keep styling in the theme/`sx`, use MUI
+   variants/severity props, and do not reintroduce legacy CSS files or ESLint disables. Note that
+   MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`, `flexWrap`, `gap`) rather
+   than direct component props.
 3. Build and lint locally before running the Python suite or starting the server:
    ```bash
    cd frontend

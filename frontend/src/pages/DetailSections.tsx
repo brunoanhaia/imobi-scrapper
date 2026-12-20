@@ -35,7 +35,7 @@ export function DetailHeader({
   const { listing, triage } = data;
   return (
     <>
-      <Typography variant="h5" component="h1" sx={{ mt: 1 }}>
+      <Typography variant="h4" component="h1" sx={{ mt: 1 }}>
         {typeLabel(listing.property_type)} em {listing.neighborhood ?? 'Rio Claro'}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mb: 2 }}>

@@ -284,7 +284,7 @@ export function StatusPage() {
         spacing={1}
         sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
       >
-        <Typography variant="h5" component="h1">
+        <Typography variant="h4" component="h1">
           Status
         </Typography>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>

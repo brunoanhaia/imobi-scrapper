@@ -194,7 +194,7 @@ export function TelegramPage() {
         spacing={1}
         sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
       >
-        <Typography variant="h5" component="h1">
+        <Typography variant="h4" component="h1">
           Bot do Telegram
         </Typography>
         <MuiLink component={RouterLink} to="/status">

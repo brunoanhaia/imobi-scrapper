@@ -574,7 +574,7 @@ export function FilterDrawer({
             </IconButton>
           </Tooltip>
         </Stack>
-        <Box sx={{ flex: 1, overflowY: 'auto', px: 2, pb: 2 }}>
+        <Box sx={{ flex: 1, overflowY: 'auto', px: 2, pt: 1, pb: 2 }}>
           <FilterForm
             key={query || 'empty'}
             formId="filter-form"

@@ -180,7 +180,15 @@ export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>
       className="card"
       id={`card-${card.id}`}
       data-href={`/imovel/${card.id}`}
-      sx={{ overflow: 'hidden' }}
+      sx={{
+        overflow: 'hidden',
+        transition: 'border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease',
+        '&:hover': {
+          borderColor: 'primary.main',
+          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
+          transform: 'translateY(-2px)',
+        },
+      }}
     >
       <MuiLink
         component={RouterLink}
