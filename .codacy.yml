@@ -10,8 +10,12 @@ exclude_paths:
   - "data/**"
   - "frontend/package-lock.json"
   - "src/imovel/web/dist/**"
-  - ".agents/skills/**"
+  - ".agents/**"
   - ".claude/**"
+  - ".omp/**"
+  - "AGENTS.md"
+  - "GEMINI.md"
+  - "CLAUDE.md"
 engines:
   pydocstyle:
     enabled: true
