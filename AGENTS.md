@@ -25,7 +25,7 @@ matching skill before changing an area it covers:
 
 - **Repository-specific:** `imovel-add-source` (sources/probe/scrapers/fixtures),
   `imovel-schema-backup` (models/Alembic/seed/backup/restore), `imovel-frontend`
-  (React/Vite UI, API/CSRF/offline, frontend build).
+  (React/Vite/MUI UI, API/CSRF/offline, frontend build).
 - **Optional external skills:** official/third-party skills are not versioned here; see
   `.agents/skills/README.md` for recommended sources and install notes.
 
@@ -101,4 +101,5 @@ directories, secrets, or machine-specific paths.
   - Apply restrictive permissions (`0o700`) on temporary executable scripts and generate test credentials dynamically via `secrets.token_hex`.
   - Keep cognitive complexity low by extracting focused helpers.
 - **Line endings:** Keep Line Feed (LF) endings (`\n`) per `.gitattributes` (critical for `scripts/backup.sh` and `.github/workflows/*.yml`).
+- **Frontend:** Prefer pure MUI components (`@mui/material`, `@mui/icons-material`) and the shared theme in `frontend/src/theme.ts`; avoid custom CSS unless strictly necessary, do not disable ESLint rules, and keep exact dependency versions in `frontend/package.json`/`frontend/package-lock.json`.
 - **Tests:** Run `pytest -q` for the offline suite before finalizing code changes (mark network tests with `@pytest.mark.live`); if local tooling is unavailable, report the gap clearly.

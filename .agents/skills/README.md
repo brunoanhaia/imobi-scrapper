@@ -20,7 +20,7 @@ coding agents; no install step is required.
 |---|---|
 | `imovel-add-source` | Adding or debugging a source/platform, probe, source config, fixtures, parsing tests |
 | `imovel-schema-backup` | Changing SQLAlchemy models, Alembic revisions, seed, backup/restore |
-| `imovel-frontend` | Changing React/TypeScript/Vite UI, API/CSRF/offline behavior, frontend build |
+| `imovel-frontend` | Changing React/TypeScript/Vite/MUI UI, API/CSRF/offline behavior, frontend build |
 
 ## Optional third-party skills
 

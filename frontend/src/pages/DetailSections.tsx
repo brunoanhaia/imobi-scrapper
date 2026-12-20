@@ -1,4 +1,13 @@
-import { Icon } from '../components/Icon';
+import {
+  Alert,
+  Box,
+  Button,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import {
   Facts,
   Gallery,
@@ -15,6 +24,7 @@ import type {
   useNoteForm,
   useTriageActions,
 } from './detailHooks';
+import { sectionPaperSx } from '../ui';
 
 export function DetailHeader({
   data,
@@ -26,15 +36,19 @@ export function DetailHeader({
   const { listing, triage } = data;
   return (
     <>
-      <h1 className="detail-title">
+      <Typography variant="h1" component="h1" sx={{ mt: 1, mb: 0.25 }}>
         {typeLabel(listing.property_type)} em {listing.neighborhood ?? 'Rio Claro'}
-      </h1>
-      <div className="detail-price">
-        <strong>R$ {brl(listing.price)}</strong>
+      </Typography>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mb: 1.5 }}>
+        <Typography component="strong" sx={{ fontSize: 24, fontWeight: 700 }}>
+          R$ {brl(listing.price)}
+        </Typography>
         {listing.price_per_sqm && (
-          <span className="ppm2">R$ {brl(listing.price_per_sqm)}/m²</span>
+          <Typography variant="body2" color="text.secondary">
+            R$ {brl(listing.price_per_sqm)}/m²
+          </Typography>
         )}
-      </div>
+      </Stack>
       <TriageButtons
         listingId={listing.id}
         interested={triage.interested}
@@ -55,29 +69,39 @@ export function NoteForm({
   noteForm: ReturnType<typeof useNoteForm>;
 }>) {
   return (
-    <form
-      className="block note-form"
+    <Paper
+      component="form"
+      variant="outlined"
       onSubmit={(event) => {
         event.preventDefault();
         void noteForm.saveNotes();
       }}
+      sx={{ ...sectionPaperSx, mb: 1.5 }}
     >
-      <label htmlFor="notes">Nota</label>
-      <textarea
+      <TextField
         id="notes"
         name="notes"
-        rows={3}
-        maxLength={2000}
+        label="Nota"
+        multiline
+        minRows={3}
+        maxRows={8}
         placeholder="Ex.: pedir desconto, condomínio alto, ligar amanhã…"
         value={detail.notes}
+        slotProps={{ htmlInput: { maxLength: 2000 } }}
         onChange={(event) => {
           detail.setNotes(event.target.value);
         }}
       />
-      <button className="btn ghost" type="submit" disabled={noteForm.savingNotes}>
+      <Button
+        variant="outlined"
+        color="inherit"
+        type="submit"
+        disabled={noteForm.savingNotes}
+        sx={{ mt: 1, width: '100%' }}
+      >
         Salvar nota
-      </button>
-    </form>
+      </Button>
+    </Paper>
   );
 }
 
@@ -96,26 +120,35 @@ export function DetailBase({
   return (
     <>
       {extraFailed && (
-        <p className="warn" role="alert">
-          Não foi possível carregar os detalhes adicionais.{' '}
-          <button type="button" className="link-button" onClick={onRetry}>
-            Tentar novamente
-          </button>
-        </p>
+        <Alert
+          severity="warning"
+          sx={{ mb: 1.5 }}
+          action={
+            <Button size="small" color="inherit" onClick={onRetry}>
+              Tentar novamente
+            </Button>
+          }
+        >
+          Não foi possível carregar os detalhes adicionais.
+        </Alert>
       )}
       {gone && (
-        <p className="gone">
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
           Este anúncio saiu do ar na imobiliária. Ele foi desativado aqui e não aparece mais nas
           listas.
-        </p>
+        </Alert>
       )}
       <Gallery photos={photos} />
       <Facts listing={listing} triage={triage} detail={detail} tz={tz} />
       {description && (
-        <section className="block">
-          <h2>Descrição</h2>
-          <p className="description">{description}</p>
-        </section>
+        <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+          <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+            Descrição
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+            {description}
+          </Typography>
+        </Paper>
       )}
     </>
   );
@@ -153,7 +186,9 @@ export function DetailEnriched({
       />
       <HistorySection history={history} tz={tz} />
       {remoteDetail?.error && !gone && (
-        <p className="warn">Não foi possível carregar os detalhes desta página agora.</p>
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          Não foi possível carregar os detalhes desta página agora.
+        </Alert>
       )}
     </>
   );
@@ -163,8 +198,18 @@ export function DetailSiteLink({ data }: Readonly<{ data: DetailResponse }>) {
   const external = safeHttpUrl(data.listing.url);
   if (data.gone || external === '#') return null;
   return (
-    <a className="btn ghost detail-link" href={external} target="_blank" rel="noopener">
-      <Icon name="external" /> Ver no site
-    </a>
+    <Box sx={{ mb: 1.5 }}>
+      <Button
+        component="a"
+        href={external}
+        target="_blank"
+        rel="noopener"
+        variant="outlined"
+        color="inherit"
+        startIcon={<OpenInNewRoundedIcon />}
+      >
+        Ver no site
+      </Button>
+    </Box>
   );
 }

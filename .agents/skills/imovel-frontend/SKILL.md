@@ -1,6 +1,6 @@
 ---
 name: imovel-frontend
-description: Use when changing the React/TypeScript/Vite triage UI in imobi-scrapper, including routes, session/admin guards, API/CSRF calls, offline queue, styling, frontend build, and browser smoke verification.
+description: Use when changing the React/TypeScript/Vite/MUI triage UI in imobi-scrapper, including routes, session/admin guards, API/CSRF calls, offline queue, MUI components/theme, frontend build, and browser smoke verification.
 ---
 
 # Frontend changes
@@ -10,10 +10,15 @@ files under `frontend/src/` before editing.
 
 ## Workflow
 
-1. Keep the SPA as a Vite + React + TypeScript app. Source lives in `frontend/`; the generated
-   bundle in `src/imovel/web/dist/` is **not versioned** and is built by Docker/CI and local
-   scripts.
-2. Build and lint locally before running the Python suite or starting the server:
+1. Keep the SPA as a Vite + React + TypeScript + MUI app. Source lives in `frontend/`; the
+   generated bundle in `src/imovel/web/dist/` is **not versioned** and is built by Docker/CI and
+   local scripts.
+2. Use **pure MUI components** from `@mui/material` and icons from `@mui/icons-material`, styled
+   through the shared theme in `frontend/src/theme.ts` (`ThemeProvider`/`CssBaseline`). Prefer
+   `sx` and theme tokens over custom CSS; do not reintroduce legacy CSS files or ESLint disables.
+   Note that MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`, `flexWrap`,
+   `fontWeight`, `gap`) rather than direct component props.
+3. Build and lint locally before running the Python suite or starting the server:
    ```bash
    cd frontend
    npm ci --ignore-scripts
@@ -21,23 +26,24 @@ files under `frontend/src/` before editing.
    npm run build
    ```
    The Dockerfile’s `frontend` stage performs the same build before `pip wheel`.
-3. Preserve API/auth contracts:
+4. Preserve API/auth contracts:
    - `/api/session` returns `authenticated`, `require_login`, `login_required`, `csrf`, and app
      settings;
    - mutations send the CSRF token in `X-CSRF-Token` (including when `authenticated=false` in
      open-login mode);
    - keep admin screens guarded and leave the offline triage queue functional;
-   - do not reintroduce server-rendered legacy pages for app routes.
-4. Follow existing React/TypeScript patterns and avoid ESLint rule disables. Prefer focused
-   components/hooks and keep accessibility/mobile behavior intact.
-5. Validate with `npm run lint`, `npm run build`, `ruff check .`, and `pytest -q`. For UI changes,
-   run the browser smoke/e2e flow available in `scripts/e2e.py` or the local Playwright smoke
-   script, checking console errors and the affected route(s).
+   - preserve stable hooks used by browser automation/smoke scripts (`#card-{id}`,
+     `[data-decision]`, `#listing-count`, `#toast`, `.deck-card.is-active`, etc.).
+5. Keep layouts responsive at 320px, 390px and desktop: no horizontal overflow, no fixed tabbar
+   covering action buttons, and no badges overlapping adjacent text. Validate with
+   `npm run lint`, `npm run build`, `ruff check .`, `pytest -q`, and the Playwright smoke/geometry
+   checks.
 6. Do not commit `src/imovel/web/dist/`; verify `git status` only contains source changes.
 
 ## Guardrails
 
 - Never change `frontend/package.json` dependency versions without updating
-  `frontend/package-lock.json` and checking the security/build impact.
+  `frontend/package-lock.json` and checking the security/build impact. MUI dependencies are pinned
+  exactly (`@mui/material`, `@mui/icons-material`, `@emotion/react`, `@emotion/styled`).
 - Do not put secrets, API keys, or production URLs in frontend code or fixtures.
 - Keep Portuguese UI copy consistent with the existing product vocabulary.

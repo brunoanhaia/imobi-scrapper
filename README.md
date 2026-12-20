@@ -54,7 +54,7 @@ in `.env`. The admin account is created at `/setup` and stored as a salted hash 
 
 ## Triage interface
 
-Mobile-first React SPA (TypeScript + Vite), served by the same FastAPI app on the same port and
+Mobile-first React SPA (TypeScript + Vite + MUI), served by the same FastAPI app on the same port and
 backed by the JSON API under `/api`. It shares the admin credentials and the session cookie
 (`__Host-session` under HTTPS), so one login covers both. The admin can uncheck **Exigir login no
 app** in `/admin → Configurações` to leave the triage UI open while keeping `/admin`, backup,
@@ -88,8 +88,10 @@ The detail page fetches the listing page **once** on demand (7-day TTL, cached i
 ### Frontend
 
 Frontend source lives in `frontend/`. The generated bundle under `src/imovel/web/dist` is not
-versioned: the Docker image and CI build it with Node before packaging the Python wheel. For
-local development, build it before `imovel serve`, `make dev`, `make e2e` or `pytest`:
+versioned: the Docker image and CI build it with Node before packaging the Python wheel. The SPA
+uses pure MUI components (`@mui/material` and `@mui/icons-material`) with the shared theme in
+`frontend/src/theme.ts`; avoid custom CSS unless strictly necessary. For local development, build it
+before `imovel serve`, `make dev`, `make e2e` or `pytest`:
 
 ```bash
 cd frontend
@@ -109,7 +111,7 @@ extra setup:
 
 - `imovel-add-source` — sources, probe, scrapers, fixtures and parsing tests.
 - `imovel-schema-backup` — models, Alembic migrations, seed and backup/restore.
-- `imovel-frontend` — React/Vite UI, API/CSRF/offline behavior and frontend build.
+- `imovel-frontend` — React/Vite/MUI UI, API/CSRF/offline behavior and frontend build.
 
 Generic official/third-party skills are not versioned here; see
 [`.agents/skills/README.md`](.agents/skills/README.md) for recommended sources and install notes.

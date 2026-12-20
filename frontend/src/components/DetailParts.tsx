@@ -1,6 +1,20 @@
 import type { FormEvent } from 'react';
+import {
+  Box,
+  Button,
+  Chip,
+  Link as MuiLink,
+  MenuItem,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
+import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
 import { handleImageFallback } from './Card';
-import { Icon } from './Icon';
 import {
   areaOrDash,
   brl,
@@ -20,6 +34,7 @@ import type {
   TriageDecision,
   TriageInfo,
 } from '../types';
+import { decisionButtonSx, sectionPaperSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
@@ -30,22 +45,30 @@ function decisionLabel(decision: TriageDecision): string {
   return 'Interessa';
 }
 
+function DecisionIcon({ decision }: Readonly<{ decision: TriageDecision }>) {
+  if (decision === 'no') return <CloseRoundedIcon />;
+  if (decision === 'maybe') return <StarBorderRoundedIcon />;
+  return <FavoriteBorderRoundedIcon />;
+}
+
 interface BackLinkProps {
   onBack: () => void;
 }
 
 export function BackLink({ onBack }: Readonly<BackLinkProps>) {
   return (
-    <a
+    <MuiLink
       className="back"
       href="/novos"
+      underline="none"
       onClick={(event) => {
         event.preventDefault();
         onBack();
       }}
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mb: 1, fontSize: 14 }}
     >
-      ← voltar
-    </a>
+      <ArrowBackRoundedIcon fontSize="small" /> voltar
+    </MuiLink>
   );
 }
 
@@ -58,12 +81,18 @@ interface TriageButtonsProps {
 
 export function TriageButtons({ listingId, interested, busy, onDecide }: Readonly<TriageButtonsProps>) {
   return (
-    <div className="actions detail-actions" id="triage-buttons">
+    <Stack
+      direction="row"
+      spacing={1}
+      id="triage-buttons"
+      className="detail-actions"
+      sx={{ mb: 1.5 }}
+    >
       {DECISIONS.map((decision) => (
-        <button
+        <Button
           key={decision}
-          type="button"
-          className={`btn ${decision}${interested === decision ? ' active' : ''}`}
+          variant="outlined"
+          className={interested === decision ? 'active' : undefined}
           data-decision={decision}
           data-listing-id={listingId}
           disabled={busy}
@@ -73,26 +102,71 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: Readonl
           onClick={() => {
             onDecide(decision);
           }}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            py: 1,
+            ...decisionButtonSx(decision),
+            ...(interested === decision ? { outline: '2px solid currentColor', outlineOffset: 1 } : {}),
+          }}
         >
-          <Icon name={decision} />
-        </button>
+          <DecisionIcon decision={decision} />
+        </Button>
       ))}
-    </div>
+    </Stack>
   );
 }
 
 export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
   if (photos.length === 0) {
     return (
-      <div className="gallery">
-        <img src="/static/placeholder.svg" alt="" width={900} height={675} />
-      </div>
+      <Box
+        className="gallery"
+        sx={{
+          display: 'flex',
+          gap: 1,
+          overflowX: 'auto',
+          scrollSnapType: 'x mandatory',
+          borderRadius: '14px',
+          bgcolor: 'grey.200',
+          mb: 1.5,
+        }}
+      >
+        <Box
+          component="img"
+          src="/static/placeholder.svg"
+          alt=""
+          width={900}
+          height={675}
+          sx={{
+            flex: '0 0 88%',
+            width: '88%',
+            aspectRatio: '4 / 3',
+            objectFit: 'cover',
+            scrollSnapAlign: 'center',
+            borderRadius: '14px',
+            display: 'block',
+          }}
+        />
+      </Box>
     );
   }
   return (
-    <div className="gallery">
+    <Box
+      className="gallery"
+      sx={{
+        display: 'flex',
+        gap: 1,
+        overflowX: 'auto',
+        scrollSnapType: 'x mandatory',
+        borderRadius: '14px',
+        bgcolor: 'grey.200',
+        mb: 1.5,
+      }}
+    >
       {photos.slice(0, 12).map((photo) => (
-        <img
+        <Box
+          component="img"
           key={photo}
           src={imageProxyUrl(photo, 900)}
           alt=""
@@ -100,9 +174,18 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
           width={900}
           height={675}
           onError={handleImageFallback}
+          sx={{
+            flex: '0 0 88%',
+            width: '88%',
+            aspectRatio: '4 / 3',
+            objectFit: 'cover',
+            scrollSnapAlign: 'center',
+            borderRadius: '14px',
+            display: 'block',
+          }}
         />
       ))}
-    </div>
+    </Box>
   );
 }
 
@@ -118,95 +201,148 @@ export function Facts({ listing, triage, detail, tz }: Readonly<FactsProps>) {
   const iptu = detail?.iptu ?? listing.iptu;
   const land = detail?.area_land ?? listing.area_land;
   const areaLabel = listing.property_type === 'apartment' ? 'Área útil' : 'Área da casa';
+  const items: [string, string][] = [
+    [areaLabel, areaOrDash(listing.area_usable)],
+    ['Terreno', areaOrDash(land)],
+    ['Quartos', intOrDash(listing.bedrooms)],
+    ['Banheiros', intOrDash(listing.bathrooms)],
+    ['Vagas', intOrDash(listing.parking)],
+    ['Condomínio', condo ? brlOrDash(condo) : '—'],
+    ['IPTU', iptu ? brlOrDash(iptu) : '—'],
+    ['Fonte', listing.source_id],
+    ['Inserido', formatDateTime(listing.first_seen_at, tz)],
+  ];
+  if (triage.classified_at) {
+    items.push(['Classificado', formatDateTime(triage.classified_at, tz)]);
+  }
   return (
-    <ul className="facts">
-      <li>
-        <span>{areaLabel}</span>
-        <b>{areaOrDash(listing.area_usable)}</b>
-      </li>
-      <li>
-        <span>Terreno</span>
-        <b>{areaOrDash(land)}</b>
-      </li>
-      <li>
-        <span>Quartos</span>
-        <b>{intOrDash(listing.bedrooms)}</b>
-      </li>
-      <li>
-        <span>Banheiros</span>
-        <b>{intOrDash(listing.bathrooms)}</b>
-      </li>
-      <li>
-        <span>Vagas</span>
-        <b>{intOrDash(listing.parking)}</b>
-      </li>
-      <li>
-        <span>Condomínio</span>
-        <b>{condo ? brlOrDash(condo) : '—'}</b>
-      </li>
-      <li>
-        <span>IPTU</span>
-        <b>{iptu ? brlOrDash(iptu) : '—'}</b>
-      </li>
-      <li>
-        <span>Fonte</span>
-        <b>{listing.source_id}</b>
-      </li>
-      <li>
-        <span>Inserido</span>
-        <b>{formatDateTime(listing.first_seen_at, tz)}</b>
-      </li>
-      {triage.classified_at && (
-        <li>
-          <span>Classificado</span>
-          <b>{formatDateTime(triage.classified_at, tz)}</b>
-        </li>
-      )}
-    </ul>
+    <Box
+      component="ul"
+      className="facts"
+      sx={{
+        listStyle: 'none',
+        m: 0,
+        mb: 1.5,
+        p: 0,
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+        gap: '1px',
+        bgcolor: 'divider',
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: '14px',
+        overflow: 'hidden',
+      }}
+    >
+      {items.map(([label, value]) => (
+        <Box
+          component="li"
+          key={label}
+          sx={{
+            bgcolor: 'background.paper',
+            px: 1.5,
+            py: 1.25,
+            display: 'flex',
+            justifyContent: 'space-between',
+            gap: 1,
+          }}
+        >
+          <Typography variant="body2" color="text.secondary">
+            {label}
+          </Typography>
+          <Typography variant="body2" component="b" sx={{ fontWeight: 600, textAlign: 'right' }}>
+            {value}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
   );
 }
 
 export function GroupSection({ group }: Readonly<{ group: GroupListing[] }>) {
   if (group.length === 0) return null;
   return (
-    <section className="block">
-      <h2>Também anunciado em</h2>
-      <ul className="group">
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        Também anunciado em
+      </Typography>
+      <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {group.map((other) => {
           const url = safeHttpUrl(other.url);
           return (
-            <li key={other.id}>
-              <span className="tag">{other.source_id}</span>
-              <span>R$ {brl(other.price)}</span>
-              {other.price_per_sqm && <span>{brl(other.price_per_sqm)}/m²</span>}
-              {other.area_usable && <span>{intOrDash(other.area_usable)} m²</span>}
-              {url !== '#' && (
-                <a href={url} target="_blank" rel="noopener">
-                  abrir ↗
-                </a>
+            <Stack
+              component="li"
+              key={other.id}
+              direction="row"
+              spacing={1}
+              useFlexGap
+              sx={{
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                py: 1,
+                borderBottom: 1,
+                borderColor: 'divider',
+                '&:last-child': { borderBottom: 0, pb: 0 },
+              }}
+            >
+              <Chip label={other.source_id} size="small" />
+              <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                R$ {brl(other.price)}
+              </Typography>
+              {other.price_per_sqm && (
+                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                  {brl(other.price_per_sqm)}/m²
+                </Typography>
               )}
-            </li>
+              {other.area_usable && (
+                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
+                  {intOrDash(other.area_usable)} m²
+                </Typography>
+              )}
+              {url !== '#' && (
+                <MuiLink href={url} target="_blank" rel="noopener" sx={{ ml: 'auto' }}>
+                  abrir ↗
+                </MuiLink>
+              )}
+            </Stack>
           );
         })}
-      </ul>
-    </section>
+      </Stack>
+    </Paper>
   );
 }
 
 export function HistorySection({ history, tz }: Readonly<{ history: PricePoint[]; tz: string }>) {
   if (history.length <= 1) return null;
   return (
-    <section className="block">
-      <h2>Histórico de preço</h2>
-      <ul className="history">
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        Histórico de preço
+      </Typography>
+      <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {history.map((point, index) => (
-          <li key={`${point.seen_at ?? ''}-${index}`}>
-            <span>{formatDate(point.seen_at, tz)}</span>
-            <b>R$ {brl(point.price)}</b>
-          </li>
+          <Stack
+            component="li"
+            key={`${point.seen_at ?? ''}-${index}`}
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              py: 1,
+              borderBottom: 1,
+              borderColor: 'divider',
+              '&:last-child': { borderBottom: 0, pb: 0 },
+            }}
+          >
+            <Typography variant="body2">{formatDate(point.seen_at, tz)}</Typography>
+            <Typography variant="body2" component="b" sx={{ fontWeight: 600 }}>
+              R$ {brl(point.price)}
+            </Typography>
+          </Stack>
         ))}
-      </ul>
-    </section>
+      </Stack>
+    </Paper>
   );
 }
 
@@ -240,65 +376,64 @@ export function GroupCorrection({
   onSelectTarget,
 }: Readonly<GroupCorrectionProps>) {
   return (
-    <section className="block">
-      <h2>Corrigir agrupamento</h2>
-      <div className="filter-actions">
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        Corrigir agrupamento
+      </Typography>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
         {hasGroup && (
-          <button type="button" className="link-button" onClick={onSplit}>
+          <Button size="small" onClick={onSplit}>
             separar este anúncio
-          </button>
+          </Button>
         )}
         {listing.group_key_override && (
-          <button type="button" className="link-button" onClick={onReset}>
+          <Button size="small" onClick={onReset}>
             desfazer correção
-          </button>
+          </Button>
         )}
-      </div>
-      <form onSubmit={onSearch}>
-        <label>
-          Buscar anúncio para mesclar{' '}
-          <input
-            name="mesclar_busca"
-            value={mergeInput}
-            onChange={(event) => {
-              onMergeInput(event.target.value);
-            }}
-            placeholder="Título ou endereço"
-            maxLength={120}
-            required
-          />
-        </label>
-        <button className="btn ghost" type="submit">
+      </Stack>
+      <Box component="form" onSubmit={onSearch}>
+        <TextField
+          name="mesclar_busca"
+          label="Buscar anúncio para mesclar"
+          placeholder="Título ou endereço"
+          value={mergeInput}
+          required
+          slotProps={{ htmlInput: { maxLength: 120 } }}
+          onChange={(event) => {
+            onMergeInput(event.target.value);
+          }}
+        />
+        <Button variant="outlined" color="inherit" type="submit" sx={{ mt: 1 }}>
           Buscar
-        </button>
-      </form>
+        </Button>
+      </Box>
       {mergeTargets.length > 0 ? (
-        <form onSubmit={onMerge}>
-          <label>
-            Anúncio para mesclar{' '}
-            <select
-              name="target_id"
-              required
-              value={mergeTargetId}
-              onChange={(event) => {
-                onSelectTarget(event.target.value);
-              }}
-            >
-              <option value="">Selecione um anúncio</option>
-              {mergeTargets.map((other) => (
-                <option key={other.id} value={other.id}>
-                  #{other.id} — {other.title} · {other.source_id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="btn ghost" type="submit">
+        <Box component="form" onSubmit={onMerge} sx={{ mt: 1.5 }}>
+          <TextField
+            select
+            name="target_id"
+            label="Anúncio para mesclar"
+            required
+            value={mergeTargetId}
+            onChange={(event) => {
+              onSelectTarget(event.target.value);
+            }}
+          >
+            <MenuItem value="">Selecione um anúncio</MenuItem>
+            {mergeTargets.map((other) => (
+              <MenuItem key={other.id} value={String(other.id)}>
+                #{other.id} — {other.title} · {other.source_id}
+              </MenuItem>
+            ))}
+          </TextField>
+          <Button variant="outlined" color="inherit" type="submit" sx={{ mt: 1 }}>
             Mesclar
-          </button>
-        </form>
+          </Button>
+        </Box>
       ) : (
-        mergeSearch && <p>Nenhum outro anúncio encontrado.</p>
+        mergeSearch && <Typography sx={{ mt: 1 }}>Nenhum outro anúncio encontrado.</Typography>
       )}
-    </section>
+    </Paper>
   );
 }

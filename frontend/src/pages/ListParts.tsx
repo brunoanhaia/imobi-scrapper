@@ -1,7 +1,26 @@
-import type { RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, type RefObject } from 'react';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  IconButton,
+  Link as MuiLink,
+  Menu,
+  MenuItem,
+  Paper,
+  Stack,
+  Typography,
+} from '@mui/material';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded';
+import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
+import SwapVertRoundedIcon from '@mui/icons-material/SwapVertRounded';
+import { Link as RouterLink } from 'react-router-dom';
 import { ListingCard } from '../components/Card';
-import { Icon } from '../components/Icon';
 import type { DomDiv } from '../dom';
 import type {
   BulkPreview,
@@ -13,6 +32,7 @@ import type {
 } from '../types';
 import { buildSortLinks, type BulkNotice } from './listHelpers';
 import type { useBulkActions } from './listHooks';
+import { decisionButtonSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 export function ListHeader({
@@ -28,45 +48,92 @@ export function ListHeader({
   searchParams: URLSearchParams;
   sort: SortKey;
 }>) {
+  const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const sortLinks = buildSortLinks(path, searchParams, data);
   const deckHref = data?.query ? `/deck?${data.query}` : '/deck';
   const exportBase = data?.query ? `${data.query}&` : '';
+  const total = data?.total ?? 0;
+  const noun = total === 1 ? 'imóvel' : 'imóveis';
   return (
-    <div className="page-head">
-      <div className="head-row">
-        <h1>
-          {title} <span className="count" id="listing-count">{data?.total ?? 0}</span> imóveis
-        </h1>
-        <Link className="icon-btn" to={deckHref} title="Modo deck" aria-label="Modo deck">
-          <Icon name="deck" />
-        </Link>
-        <details className="export-menu">
-          <summary className="icon-btn" title="Exportar" aria-label="Exportar">
-            <Icon name="download" />
-          </summary>
-          <div className="export-options">
-            <a href={`/export.csv?${exportBase}scope=${data?.mode ?? 'todos'}`}>
-              CSV (todos os campos)
-            </a>
-            <a href={`/export.json?${exportBase}scope=${data?.mode ?? 'todos'}`}>
-              JSON (todos os campos)
-            </a>
-          </div>
-        </details>
-        <div className="sort">
-          <Icon name="sort" />
+    <Box sx={{ mb: 0.5 }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{ flexWrap: 'wrap', alignItems: 'center', rowGap: 0.75 }}
+      >
+        <Typography variant="h1" component="h1" sx={{ mr: 'auto', display: 'flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap' }}>
+          {title}{' '}
+          <Box component="span" id="listing-count" sx={{ color: 'text.secondary', fontSize: '0.9rem', fontWeight: 400 }}>
+            {total}
+          </Box>{' '}
+          {noun}
+        </Typography>
+        <IconButton
+          component={RouterLink}
+          to={deckHref}
+          title="Modo deck"
+          aria-label="Modo deck"
+          sx={{ border: 1, borderColor: 'divider' }}
+        >
+          <StyleRoundedIcon />
+        </IconButton>
+        <IconButton
+          title="Exportar"
+          aria-label="Exportar"
+          onClick={(event) => {
+            setExportAnchor(event.currentTarget);
+          }}
+          sx={{ border: 1, borderColor: 'divider' }}
+        >
+          <FileDownloadRoundedIcon />
+        </IconButton>
+        <Menu
+          anchorEl={exportAnchor}
+          open={Boolean(exportAnchor)}
+          onClose={() => {
+            setExportAnchor(null);
+          }}
+        >
+          <MenuItem
+            component="a"
+            href={`/export.csv?${exportBase}scope=${data?.mode ?? 'todos'}`}
+            onClick={() => {
+              setExportAnchor(null);
+            }}
+          >
+            CSV (todos os campos)
+          </MenuItem>
+          <MenuItem
+            component="a"
+            href={`/export.json?${exportBase}scope=${data?.mode ?? 'todos'}`}
+            onClick={() => {
+              setExportAnchor(null);
+            }}
+          >
+            JSON (todos os campos)
+          </MenuItem>
+        </Menu>
+        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexBasis: { xs: '100%', sm: 'auto' } }}>
+          <SwapVertRoundedIcon fontSize="small" color="action" />
           {sortLinks.map((item) => (
-            <Link
+            <MuiLink
               key={item.key}
+              component={RouterLink}
               to={item.href}
-              className={`sort-link${sort === item.key ? ' active' : ''}`}
+              underline="none"
+              sx={{
+                fontSize: 13,
+                fontWeight: sort === item.key ? 700 : 400,
+                color: sort === item.key ? 'text.primary' : 'text.secondary',
+              }}
             >
               {item.label}
-            </Link>
+            </MuiLink>
           ))}
-        </div>
-      </div>
-    </div>
+        </Stack>
+      </Stack>
+    </Box>
   );
 }
 
@@ -76,24 +143,49 @@ interface BulkPanelProps {
 
 export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
   return (
-    <details className="bulk">
-      <summary>Ações em lote</summary>
-      <p className="bulk-hint">
-        Aplica aos imóveis não vistos com os filtros atuais. Você confirma a quantidade na próxima
-        tela.
-      </p>
-      <div>
-        <button type="button" className="btn yes" onClick={() => { onPreview('yes'); }}>
-          Aprovar todos
-        </button>
-        <button type="button" className="btn no" onClick={() => { onPreview('no'); }}>
-          Remover todos
-        </button>
-        <button type="button" className="btn maybe" onClick={() => { onPreview('maybe'); }}>
-          Marcar todos como talvez
-        </button>
-      </div>
-    </details>
+    <Accordion variant="outlined" disableGutters sx={{ '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+        <Typography sx={{ fontWeight: 600 }}>Ações em lote</Typography>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          Aplica aos imóveis não vistos com os filtros atuais. Você confirma a quantidade na próxima
+          tela.
+        </Typography>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              onPreview('yes');
+            }}
+            sx={decisionButtonSx('yes')}
+          >
+            Aprovar todos
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              onPreview('no');
+            }}
+            sx={decisionButtonSx('no')}
+          >
+            Remover todos
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              onPreview('maybe');
+            }}
+            sx={decisionButtonSx('maybe')}
+          >
+            Marcar todos como talvez
+          </Button>
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
   );
 }
 
@@ -109,29 +201,29 @@ export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: 
   const noun = preview.count === 1 ? 'imóvel' : 'imóveis';
   const message = error ?? preview.error;
   return (
-    <section className="block bulk-confirm" aria-live="polite">
-      <h2>
+    <Paper variant="outlined" component="section" sx={{ p: 2 }} aria-live="polite">
+      <Typography variant="h2" component="h2">
         {preview.decision_label}: {preview.count} {noun}
-      </h2>
+      </Typography>
       {message && (
-        <p className="warn" role="alert">
+        <Alert severity="warning" sx={{ mt: 1 }}>
           {message}
-        </p>
+        </Alert>
       )}
-      <div className="bulk-confirm-form">
-        <button
-          type="button"
-          className={`btn ${preview.decision}`}
+      <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+        <Button
+          variant="outlined"
           disabled={busy || preview.too_many}
           onClick={onConfirm}
+          sx={decisionButtonSx(preview.decision)}
         >
           Confirmar
-        </button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>
+        </Button>
+        <Button variant="outlined" color="inherit" disabled={busy} onClick={onCancel}>
           Cancelar
-        </button>
-      </div>
-    </section>
+        </Button>
+      </Stack>
+    </Paper>
   );
 }
 
@@ -144,20 +236,24 @@ export function ListNotice({
 }>) {
   const batchId = notice.kind === 'applied' ? notice.batchId : undefined;
   return (
-    <p className="notice">
-      {notice.text}{' '}
-      {batchId && (
-        <button
-          type="button"
-          className="link-button"
-          onClick={() => {
-            onUndoBulk(batchId);
-          }}
-        >
-          Desfazer lote
-        </button>
-      )}
-    </p>
+    <Alert
+      severity="info"
+      action={
+        batchId ? (
+          <Button
+            size="small"
+            color="inherit"
+            onClick={() => {
+              onUndoBulk(batchId);
+            }}
+          >
+            Desfazer lote
+          </Button>
+        ) : undefined
+      }
+    >
+      {notice.text}
+    </Alert>
   );
 }
 
@@ -206,16 +302,16 @@ export function PaginationFooter({
   if (loading || !data || !canPaginate) return null;
   if (data.has_next && !moreFailed) {
     return (
-      <div className="sentinel" ref={sentinelRef}>
-        <span className="spinner">{loadingMore ? 'carregando…' : '…'}</span>
-      </div>
+      <Box ref={sentinelRef} sx={{ py: 1.5, textAlign: 'center', color: 'text.secondary' }}>
+        {loadingMore ? <CircularProgress size={20} /> : <Typography variant="body2">…</Typography>}
+      </Box>
     );
   }
   if (data.has_next) {
     return (
-      <button type="button" className="btn ghost" onClick={onRetryMore}>
+      <Button variant="outlined" color="inherit" onClick={onRetryMore}>
         Falha ao carregar mais. Tentar novamente
-      </button>
+      </Button>
     );
   }
   return null;
@@ -247,7 +343,7 @@ export function ListCards({
   const cards = data?.cards ?? [];
   const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
   return (
-    <div id="cards" className="cards">
+    <Stack id="cards" spacing={1.5}>
       <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
       <PaginationFooter
         data={data}
@@ -258,9 +354,17 @@ export function ListCards({
         sentinelRef={sentinelRef}
         onRetryMore={onRetryMore}
       />
-      {empty && <p className="empty">Nenhum imóvel com esses filtros.</p>}
-      {loading && <p className="empty">Carregando…</p>}
-    </div>
+      {empty && (
+        <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+          Nenhum imóvel com esses filtros.
+        </Typography>
+      )}
+      {loading && (
+        <Stack sx={{ alignItems: 'center', py: 4 }}>
+          <CircularProgress />
+        </Stack>
+      )}
+    </Stack>
   );
 }
 
@@ -273,7 +377,7 @@ interface BulkAreaProps {
 export function BulkArea({ mode, data, bulk }: Readonly<BulkAreaProps>) {
   const showBulk = mode === 'novos' && data !== null && data.total > 0;
   return (
-    <>
+    <Stack spacing={1}>
       {bulk.notice && (
         <ListNotice
           notice={bulk.notice}
@@ -289,11 +393,7 @@ export function BulkArea({ mode, data, bulk }: Readonly<BulkAreaProps>) {
           }}
         />
       )}
-      {bulk.bulkError && !bulk.bulkPreview && (
-        <p className="warn" role="alert">
-          {bulk.bulkError}
-        </p>
-      )}
+      {bulk.bulkError && !bulk.bulkPreview && <Alert severity="warning">{bulk.bulkError}</Alert>}
       {bulk.bulkPreview && (
         <BulkPreviewPanel
           preview={bulk.bulkPreview}
@@ -308,6 +408,6 @@ export function BulkArea({ mode, data, bulk }: Readonly<BulkAreaProps>) {
           }}
         />
       )}
-    </>
+    </Stack>
   );
 }

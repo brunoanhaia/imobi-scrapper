@@ -72,15 +72,17 @@ declared once per type, not per site.
 / (FastAPI)
 ├── /admin          sqladmin back office (audit, criteria, sources, runs)
 ├── /api/...        JSON API (session, listings, deck, triage, detail, backup, status, settings)
-└── /novos ...      React SPA (TypeScript + Vite, built into web/dist at build time)
+└── /novos ...      React SPA (TypeScript + Vite + MUI, built into web/dist at build time)
 ```
 
 - `src/imovel/api/` holds the JSON routers; SQL and card view models stay in `web/queries.py`.
 - The React app lives in `frontend/` and is built with `npm ci --ignore-scripts && npm run build`
   into `src/imovel/web/dist`. The bundle is not committed: the Docker image and CI build it in a
   Node stage before packaging the Python wheel; for local `imovel serve`/`pytest` runs, build it
-  once first. FastAPI serves the SPA shell for the app routes, the hashed assets under `/assets`,
-  and the shared `web/static` files under `/static`.
+  once first. The SPA uses pure MUI components (`@mui/material`, `@mui/icons-material`) with a
+  shared `ThemeProvider`/`CssBaseline` from `frontend/src/theme.ts`. FastAPI serves the SPA shell
+  for the app routes, the hashed assets under `/assets`, and the shared `web/static` files under
+  `/static`.
 - Mutations are JSON requests guarded by the session CSRF token in the `X-CSRF-Token` header;
   unauthenticated API calls return `401` and the SPA redirects to `/login`. Login, setup, logout
   and the session bootstrap payload live under `/api/session`, `/api/login`, `/api/setup` and

@@ -1,35 +1,56 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  CircularProgress,
+  FormControlLabel,
+  Link as MuiLink,
+  MenuItem,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { formatDateTime } from '../format';
 import { useSession } from '../state';
 import type { TelegramSettings } from '../types';
+import { sectionPaperSx } from '../ui';
 
 function TelegramBadge({ data }: Readonly<{ data: TelegramSettings }>) {
-  if (data.ready) return <span className="badge ok">ativo</span>;
-  if (data.enabled) return <span className="badge bad">incompleto</span>;
-  return <span className="badge">inativo</span>;
+  if (data.ready) return <Chip size="small" label="ativo" color="success" />;
+  if (data.enabled) return <Chip size="small" label="incompleto" color="error" />;
+  return <Chip size="small" label="inativo" />;
 }
 
 function TelegramStatus({ data, tz }: Readonly<{ data: TelegramSettings; tz: string }>) {
   return (
-    <section className="block">
-      <p>
-        <TelegramBadge data={data} /> · Token: {data.token_source}
-        {data.hint ? ` (${data.hint})` : ''} · Último teste: {data.last_test}
-      </p>
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+        <TelegramBadge data={data} />
+        <Typography variant="body2">
+          · Token: {data.token_source}
+          {data.hint ? ` (${data.hint})` : ''} · Último teste: {data.last_test}
+        </Typography>
+      </Stack>
       {data.digest && (
-        <p>
+        <Typography variant="body2" sx={{ mt: 1 }}>
           Último digest: {formatDateTime(data.digest.created_at, tz)} · {data.digest.status}
           {data.digest.error && (
             <>
               <br />
-              <small>{data.digest.error}</small>
+              <Typography component="span" variant="caption" color="text.secondary">
+                {data.digest.error}
+              </Typography>
             </>
           )}
-        </p>
+        </Typography>
       )}
-    </section>
+    </Paper>
   );
 }
 
@@ -159,130 +180,132 @@ export function TelegramPage() {
   const settings = useTelegramSettings();
   const { data } = settings;
 
-  if (settings.loading && !data) return <p className="empty">Carregando…</p>;
+  if (settings.loading && !data) {
+    return (
+      <Stack sx={{ alignItems: 'center', py: 4 }}>
+        <CircularProgress />
+      </Stack>
+    );
+  }
 
   return (
-    <>
-      <div className="page-head">
-        <div className="head-row">
-          <h1>Bot do Telegram</h1>
-          <Link className="link" to="/status">
-            status
-          </Link>
-        </div>
-      </div>
-      {settings.message && <output className="notice">{settings.message}</output>}
+    <Box>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+      >
+        <Typography variant="h1" component="h1">
+          Bot do Telegram
+        </Typography>
+        <MuiLink component={RouterLink} to="/status">
+          status
+        </MuiLink>
+      </Stack>
+      {settings.message && (
+        <Alert severity="success" sx={{ mb: 1.5 }}>
+          {settings.message}
+        </Alert>
+      )}
       {settings.error && (
-        <p className="warn" role="alert">
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
           {settings.error}
-        </p>
+        </Alert>
       )}
       {data?.env_disabled && (
-        <p className="warn">
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
           Envio desabilitado pelo ambiente (<code>DIGEST_ENABLED=false</code>).
-        </p>
+        </Alert>
       )}
       {data && <TelegramStatus data={data} tz={tz} />}
 
-      <form className="block form-grid" onSubmit={settings.save}>
-        <label className="field-wide">
-          <input
-            disabled={settings.busy}
-            type="checkbox"
-            checked={settings.enabled}
-            onChange={(event) => {
-              settings.setEnabled(event.target.checked);
-            }}
-          />{' '}
-          Ativar envio pelo Telegram
-        </label>
-
-        <label className="field-wide">
-          Token do bot{' '}
-          <input
-            className="form-control"
+      <Paper
+        component="form"
+        variant="outlined"
+        onSubmit={settings.save}
+        sx={{ ...sectionPaperSx, mb: 1.5 }}
+      >
+        <Stack spacing={1.5}>
+          <FormControlLabel
+            control={
+              <Checkbox
+                disabled={settings.busy}
+                checked={settings.enabled}
+                onChange={(event) => {
+                  settings.setEnabled(event.target.checked);
+                }}
+              />
+            }
+            label="Ativar envio pelo Telegram"
+          />
+          <TextField
+            label="Token do bot"
             disabled={settings.busy}
             type="password"
             autoComplete="off"
-            spellCheck={false}
             value={settings.token}
             onChange={(event) => {
               settings.setToken(event.target.value);
             }}
             placeholder={data?.hint ? `•••••••• ${data.hint}` : '123456789:AA...'}
+            helperText="Crie um bot com @BotFather. O token é cifrado no banco e nunca é exibido."
+            slotProps={{ htmlInput: { spellCheck: false } }}
           />
-          <small>Crie um bot com @BotFather. O token é cifrado no banco e nunca é exibido.</small>
-        </label>
-
-        <label className="field-wide">
-          Chat ID{' '}
-          <input
-            className="form-control"
+          <TextField
+            label="Chat ID"
             disabled={settings.busy}
             value={settings.chatId}
             onChange={(event) => {
               settings.setChatId(event.target.value);
             }}
             placeholder="-1001234567890"
+            helperText="Envie /start para o bot e informe o chat id numérico ou @canal."
           />
-          <small>
-            Envie <code>/start</code> para o bot e informe o chat id numérico ou @canal.
-          </small>
-        </label>
-
-        <label>
-          Horário do digest{' '}
-          <select
+          <TextField
+            select
+            label="Horário do digest"
             disabled={settings.busy}
             value={settings.hour}
             onChange={(event) => {
               settings.setHour(event.target.value);
             }}
+            sx={{ maxWidth: { sm: 220 } }}
           >
             {Array.from({ length: 24 }, (_, index) => index).map((value) => (
-              <option key={value} value={value}>
+              <MenuItem key={value} value={String(value)}>
                 {String(value).padStart(2, '0')}:00
-              </option>
+              </MenuItem>
             ))}
-          </select>
-        </label>
+          </TextField>
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+            <Button variant="contained" type="submit" disabled={settings.busy} sx={{ bgcolor: 'success.light', color: 'success.dark' }}>
+              Salvar
+            </Button>
+            <Button variant="outlined" color="inherit" type="button" disabled={settings.busy} onClick={settings.test}>
+              Enviar teste
+            </Button>
+          </Stack>
+        </Stack>
+      </Paper>
 
-        <div className="filter-actions field-wide">
-          <button className="btn yes" type="submit" disabled={settings.busy}>
-            Salvar
-          </button>
-          <button
-            className="btn ghost"
-            type="button"
+      <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
+          <Button
+            variant="outlined"
             disabled={settings.busy}
-            onClick={settings.test}
+            onClick={settings.disable}
+            sx={{ bgcolor: 'grey.200', color: 'grey.700', borderColor: 'grey.300' }}
           >
-            Enviar teste
-          </button>
-        </div>
-      </form>
-
-      <section className="block">
-        <button
-          className="btn no"
-          type="button"
-          disabled={settings.busy}
-          onClick={settings.disable}
-        >
-          Desativar envio
-        </button>{' '}
-        <button
-          className="btn ghost"
-          type="button"
-          disabled={settings.busy}
-          onClick={settings.removeToken}
-        >
-          Remover token
-        </button>
-        <p className="bulk-hint">
+            Desativar envio
+          </Button>
+          <Button variant="outlined" color="inherit" disabled={settings.busy} onClick={settings.removeToken}>
+            Remover token
+          </Button>
+        </Stack>
+        <Typography variant="body2" color="text.secondary">
           Desativar mantém o token salvo; remover token apaga o segredo do banco.
-        </p>
-      </section>
-    </>
+        </Typography>
+      </Paper>
+    </Box>
   );
 }

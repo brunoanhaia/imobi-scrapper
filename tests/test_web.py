@@ -1928,13 +1928,15 @@ def test_deck_payload_has_the_expected_actions(client):
         assert key in card
 
 
-def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
-    """Deck css uses nth of type and allows vertical swipes."""
-    css = (Path(__file__).resolve().parents[1] / "frontend/src/styles/deck.css").read_text()
-    assert ".deck-card:nth-of-type(2)" in css
-    assert ".deck-card:nth-of-type(3)" in css
-    assert "touch-action: none;" in css
-    assert "touch-action: pan-y;" in css
+def test_deck_cards_use_stacked_styles_and_allow_vertical_swipes():
+    """Deck cards use MUI sx stacking and allow vertical swipes."""
+    source = (
+        Path(__file__).resolve().parents[1] / "frontend/src/components/DeckCard.tsx"
+    ).read_text()
+    assert "'&:nth-of-type(2)'" in source
+    assert "'&:nth-of-type(3)'" in source
+    assert "touchAction: 'none'" in source
+    assert "touchAction: 'pan-y'" in source
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):

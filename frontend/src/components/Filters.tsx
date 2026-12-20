@@ -1,8 +1,26 @@
 import { useCallback, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  Link as MuiLink,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import FilterListRoundedIcon from '@mui/icons-material/FilterListRounded';
+import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { FiltersPayload, Options, SavedFilter } from '../types';
-import { Icon } from './Icon';
+import { decisionButtonSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 interface FilterFormState {
@@ -21,6 +39,8 @@ interface FilterFormState {
   hasDrop: boolean;
   completeOnly: boolean;
 }
+
+type UpdateForm = <K extends keyof FilterFormState>(field: K, value: FilterFormState[K]) => void;
 
 function textOrEmpty(value: string | null): string {
   return value ?? '';
@@ -79,15 +99,6 @@ function buildFilterParams(form: FilterFormState, sort: string): URLSearchParams
   return params;
 }
 
-export function filterFormUpdater<K extends keyof FilterFormState>(
-  field: K,
-  value: FilterFormState[K],
-): void {
-  throw new Error(`${String(field)}: ${String(value)}`);
-}
-
-type UpdateForm = typeof filterFormUpdater;
-
 function FilterFields({
   form,
   update,
@@ -98,193 +109,184 @@ function FilterFields({
   options: Options;
 }>) {
   return (
-    <>
-      <label className="field-wide">
-        Buscar{' '}
-        <input
-          name="q"
-          value={form.q}
-          onChange={(event) => {
-            update('q', event.target.value);
-          }}
-          placeholder="título, endereço, bairro…"
-        />
-      </label>
-      <label>
-        Preço mín.{' '}
-        <input
-          name="preco_min"
-          inputMode="numeric"
-          placeholder="100000"
-          value={form.minPrice}
-          onChange={(event) => {
-            update('minPrice', event.target.value);
-          }}
-        />
-      </label>
-      <label>
-        Preço máx.{' '}
-        <input
-          name="preco_max"
-          inputMode="numeric"
-          placeholder="600000"
-          value={form.maxPrice}
-          onChange={(event) => {
-            update('maxPrice', event.target.value);
-          }}
-        />
-      </label>
-      <label>
-        Quartos (mín.){' '}
-        <select
-          value={form.bedrooms}
-          onChange={(event) => {
-            update('bedrooms', event.target.value);
-          }}
-        >
-          <option value="">qualquer</option>
-          {[1, 2, 3, 4].map((n) => (
-            <option key={n} value={n}>
-              {n}+
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Vagas (mín.){' '}
-        <select
-          value={form.parking}
-          onChange={(event) => {
-            update('parking', event.target.value);
-          }}
-        >
-          <option value="">qualquer</option>
-          {[1, 2, 3, 4].map((n) => (
-            <option key={n} value={n}>
-              {n}+
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Área útil (mín.){' '}
-        <input
-          name="area_min"
-          inputMode="numeric"
-          placeholder="80"
-          value={form.areaMin}
-          onChange={(event) => {
-            update('areaMin', event.target.value);
-          }}
-        />
-      </label>
-      <label>
-        Terreno (mín.){' '}
-        <input
-          name="terreno_min"
-          inputMode="numeric"
-          placeholder="150"
-          value={form.landMin}
-          onChange={(event) => {
-            update('landMin', event.target.value);
-          }}
-        />
-      </label>
-      <label>
-        R$/m² máx.{' '}
-        <input
-          name="ppm2_max"
-          inputMode="numeric"
-          placeholder="6000"
-          value={form.maxPpm2}
-          onChange={(event) => {
-            update('maxPpm2', event.target.value);
-          }}
-        />
-      </label>
-      <label>
-        Tipo{' '}
-        <select
-          value={form.propertyType}
-          onChange={(event) => {
-            update('propertyType', event.target.value);
-          }}
-        >
-          <option value="">qualquer</option>
-          <option value="house">casa</option>
-          <option value="apartment">apartamento</option>
-          <option value="land">terreno</option>
-          <option value="farm">chácara</option>
-          <option value="commercial">comercial</option>
-        </select>
-      </label>
-      <label>
-        Fonte{' '}
-        <select
-          value={form.sourceId}
-          onChange={(event) => {
-            update('sourceId', event.target.value);
-          }}
-        >
-          <option value="">qualquer</option>
-          {options.sources.map((source) => (
-            <option key={source} value={source}>
-              {source}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field-wide">
-        Bairros{' '}
-        <select
-          multiple
-          size={8}
-          value={form.neighborhoods}
-          onChange={(event) => {
-            update(
-              'neighborhoods',
-              Array.from(event.target.selectedOptions).map((option) => option.value),
-            );
-          }}
-        >
-          {options.neighborhoods.map((neighborhood) => (
-            <option key={neighborhood} value={neighborhood}>
-              {neighborhood}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={form.newOnly}
-          onChange={(event) => {
-            update('newOnly', event.target.checked);
-          }}
-        />{' '}
-        Novos (48 h)
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={form.hasDrop}
-          onChange={(event) => {
-            update('hasDrop', event.target.checked);
-          }}
-        />{' '}
-        Com queda de preço
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={form.completeOnly}
-          onChange={(event) => {
-            update('completeOnly', event.target.checked);
-          }}
-        />{' '}
-        Dados completos
-      </label>
-    </>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
+        gap: 1.5,
+      }}
+    >
+      <TextField
+        name="q"
+        label="Buscar"
+        placeholder="título, endereço, bairro…"
+        value={form.q}
+        onChange={(event) => {
+          update('q', event.target.value);
+        }}
+        sx={{ gridColumn: '1 / -1' }}
+      />
+      <TextField
+        name="preco_min"
+        label="Preço mín."
+        placeholder="100000"
+        value={form.minPrice}
+        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        onChange={(event) => {
+          update('minPrice', event.target.value);
+        }}
+      />
+      <TextField
+        name="preco_max"
+        label="Preço máx."
+        placeholder="600000"
+        value={form.maxPrice}
+        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        onChange={(event) => {
+          update('maxPrice', event.target.value);
+        }}
+      />
+      <TextField
+        select
+        label="Quartos (mín.)"
+        value={form.bedrooms}
+        onChange={(event) => {
+          update('bedrooms', event.target.value);
+        }}
+      >
+        <MenuItem value="">qualquer</MenuItem>
+        {[1, 2, 3, 4].map((n) => (
+          <MenuItem key={n} value={String(n)}>
+            {n}+
+          </MenuItem>
+        ))}
+      </TextField>
+      <TextField
+        select
+        label="Vagas (mín.)"
+        value={form.parking}
+        onChange={(event) => {
+          update('parking', event.target.value);
+        }}
+      >
+        <MenuItem value="">qualquer</MenuItem>
+        {[1, 2, 3, 4].map((n) => (
+          <MenuItem key={n} value={String(n)}>
+            {n}+
+          </MenuItem>
+        ))}
+      </TextField>
+      <TextField
+        name="area_min"
+        label="Área útil (mín.)"
+        placeholder="80"
+        value={form.areaMin}
+        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        onChange={(event) => {
+          update('areaMin', event.target.value);
+        }}
+      />
+      <TextField
+        name="terreno_min"
+        label="Terreno (mín.)"
+        placeholder="150"
+        value={form.landMin}
+        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        onChange={(event) => {
+          update('landMin', event.target.value);
+        }}
+      />
+      <TextField
+        name="ppm2_max"
+        label="R$/m² máx."
+        placeholder="6000"
+        value={form.maxPpm2}
+        slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        onChange={(event) => {
+          update('maxPpm2', event.target.value);
+        }}
+      />
+      <TextField
+        select
+        label="Tipo"
+        value={form.propertyType}
+        onChange={(event) => {
+          update('propertyType', event.target.value);
+        }}
+      >
+        <MenuItem value="">qualquer</MenuItem>
+        <MenuItem value="house">casa</MenuItem>
+        <MenuItem value="apartment">apartamento</MenuItem>
+        <MenuItem value="land">terreno</MenuItem>
+        <MenuItem value="farm">chácara</MenuItem>
+        <MenuItem value="commercial">comercial</MenuItem>
+      </TextField>
+      <TextField
+        select
+        label="Fonte"
+        value={form.sourceId}
+        onChange={(event) => {
+          update('sourceId', event.target.value);
+        }}
+      >
+        <MenuItem value="">qualquer</MenuItem>
+        {options.sources.map((source) => (
+          <MenuItem key={source} value={source}>
+            {source}
+          </MenuItem>
+        ))}
+      </TextField>
+      <TextField
+        select
+        label="Bairros"
+        value={form.neighborhoods}
+        slotProps={{ select: { multiple: true } }}
+        onChange={(event) => {
+          const value = event.target.value as string | string[];
+          update('neighborhoods', typeof value === 'string' ? value.split(',') : value);
+        }}
+        sx={{ gridColumn: '1 / -1' }}
+      >
+        {options.neighborhoods.map((neighborhood) => (
+          <MenuItem key={neighborhood} value={neighborhood}>
+            {neighborhood}
+          </MenuItem>
+        ))}
+      </TextField>
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={form.newOnly}
+            onChange={(event) => {
+              update('newOnly', event.target.checked);
+            }}
+          />
+        }
+        label="Novos (48 h)"
+      />
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={form.hasDrop}
+            onChange={(event) => {
+              update('hasDrop', event.target.checked);
+            }}
+          />
+        }
+        label="Com queda de preço"
+      />
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={form.completeOnly}
+            onChange={(event) => {
+              update('completeOnly', event.target.checked);
+            }}
+          />
+        }
+        label="Dados completos"
+      />
+    </Box>
   );
 }
 
@@ -344,87 +346,110 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
   };
 
   return (
-    <>
+    <Stack spacing={1} sx={{ mt: 1 }}>
       {savedFilters.length > 0 && (
-        <details className="saved-filters">
-          <summary>Buscas salvas</summary>
-          <ul>
-            {savedFilters.map((saved) => (
-              <li key={saved.id}>
-                <Link to={saved.query ? `?${saved.query}` : '?'}>{saved.name}</Link>
-                {saved.is_default && <span className="badge">padrão</span>}
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => {
-                    void runAction(() =>
-                      api(`/api/saved-filters/${saved.id}/default`, {
-                        method: 'POST',
-                        json: {},
-                      }),
-                    );
-                  }}
+        <Accordion variant="outlined" disableGutters sx={{ '&:before': { display: 'none' } }}>
+          <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+            <Typography sx={{ fontWeight: 600 }}>Buscas salvas</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {savedFilters.map((saved) => (
+                <Stack
+                  component="li"
+                  key={saved.id}
+                  direction="row"
+                  spacing={1}
+                  sx={{ flexWrap: 'wrap', alignItems: 'center' }}
                 >
-                  padrão
-                </button>
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => {
-                    void runAction(() =>
-                      api(`/api/saved-filters/${saved.id}`, { method: 'DELETE' }),
-                    );
-                  }}
-                >
-                  excluir
-                </button>
-              </li>
-            ))}
-          </ul>
-          {error && (
-            <p className="warn" role="alert">
-              {error}
-            </p>
-          )}
-        </details>
+                  <MuiLink component={RouterLink} to={saved.query ? `?${saved.query}` : '?'}>
+                    {saved.name}
+                  </MuiLink>
+                  {saved.is_default && <Chip label="padrão" size="small" />}
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      void runAction(() =>
+                        api(`/api/saved-filters/${saved.id}/default`, {
+                          method: 'POST',
+                          json: {},
+                        }),
+                      );
+                    }}
+                  >
+                    padrão
+                  </Button>
+                  <Button
+                    size="small"
+                    color="inherit"
+                    onClick={() => {
+                      void runAction(() =>
+                        api(`/api/saved-filters/${saved.id}`, { method: 'DELETE' }),
+                      );
+                    }}
+                  >
+                    excluir
+                  </Button>
+                </Stack>
+              ))}
+            </Stack>
+            {error && (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                {error}
+              </Alert>
+            )}
+          </AccordionDetails>
+        </Accordion>
       )}
 
-      <details className="saved-filters">
-        <summary>Salvar busca atual</summary>
-        <form className="inline-form" onSubmit={handleSave}>
-          <label htmlFor="saved-filter-name">Nome</label>
-          <input
-            id="saved-filter-name"
-            name="name"
-            placeholder="Ex.: casas 3q Centro"
-            maxLength={120}
-            required
-            value={savedName}
-            onChange={(event) => {
-              setSavedName(event.target.value);
-            }}
-          />
-          <label>
-            <input
-              type="checkbox"
-              checked={savedDefault}
-              onChange={(event) => {
-                setSavedDefault(event.target.checked);
-              }}
-            />{' '}
-            padrão
-          </label>
-          <button className="btn ghost" type="submit" disabled={saving}>
-            Salvar
-          </button>
-          {savedError && (
-            <p className="warn" role="alert">
-              {savedError}
-            </p>
-          )}
-        </form>
-      </details>
-    </>
+      <Accordion variant="outlined" disableGutters sx={{ '&:before': { display: 'none' } }}>
+        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+          <Typography sx={{ fontWeight: 600 }}>Salvar busca atual</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Box component="form" onSubmit={handleSave}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1}
+              sx={{ alignItems: { sm: 'center' } }}
+            >
+              <TextField
+                id="saved-filter-name"
+                name="name"
+                label="Nome"
+                placeholder="Ex.: casas 3q Centro"
+                required
+                value={savedName}
+                slotProps={{ htmlInput: { maxLength: 120 } }}
+                onChange={(event) => {
+                  setSavedName(event.target.value);
+                }}
+                sx={{ flex: 1 }}
+              />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={savedDefault}
+                    onChange={(event) => {
+                      setSavedDefault(event.target.checked);
+                    }}
+                  />
+                }
+                label="padrão"
+              />
+              <Button variant="outlined" type="submit" disabled={saving} sx={{ flexShrink: 0 }}>
+                Salvar
+              </Button>
+            </Stack>
+            {savedError && (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                {savedError}
+              </Alert>
+            )}
+          </Box>
+        </AccordionDetails>
+      </Accordion>
+    </Stack>
   );
 }
 
@@ -463,27 +488,45 @@ export function Filters({
 
   return (
     <>
-      <form className="filters" onSubmit={handleSubmit}>
-        <details
-          open={open}
-          onToggle={(event) => {
-            setOpen(event.currentTarget.open);
+      <Box component="form" onSubmit={handleSubmit} sx={{ mb: 1 }}>
+        <Accordion
+          variant="outlined"
+          disableGutters
+          expanded={open}
+          onChange={(_, expanded) => {
+            setOpen(expanded);
           }}
+          sx={{ '&:before': { display: 'none' } }}
         >
-          <summary>
-            <Icon name="filters" /> Filtros {!filters.is_empty && <span className="dot" />}
-          </summary>
-          <FilterFields form={form} update={update} options={options} />
-          <div className="filter-actions">
-            <button type="submit" className="btn yes">
-              Aplicar
-            </button>
-            <button type="button" className="btn ghost" onClick={onClear}>
-              Limpar
-            </button>
-          </div>
-        </details>
-      </form>
+          <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <FilterListRoundedIcon fontSize="small" color="action" />
+              <Typography sx={{ fontWeight: 600 }}>Filtros</Typography>
+              {!filters.is_empty && (
+                <Box
+                  sx={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    bgcolor: 'primary.main',
+                  }}
+                />
+              )}
+            </Stack>
+          </AccordionSummary>
+          <AccordionDetails>
+            <FilterFields form={form} update={update} options={options} />
+            <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+              <Button type="submit" variant="contained" sx={decisionButtonSx('yes')}>
+                Aplicar
+              </Button>
+              <Button type="button" variant="outlined" onClick={onClear}>
+                Limpar
+              </Button>
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
+      </Box>
 
       <SavedFilters savedFilters={savedFilters} query={query} onSavedChange={onSavedChange} />
     </>

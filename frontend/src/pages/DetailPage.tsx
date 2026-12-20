@@ -1,3 +1,4 @@
+import { Alert, Box, CircularProgress, Stack } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import { useSafeNavigate } from '../navigation';
 import { useSession } from '../state';
@@ -41,28 +42,30 @@ function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
   };
 
   if (detail.loading && !detail.data) {
-    return <p className="empty">Carregando…</p>;
+    return (
+      <Stack sx={{ alignItems: 'center', py: 4 }}>
+        <CircularProgress />
+      </Stack>
+    );
   }
 
   if (!detail.data) {
     return (
-      <div className="detail">
+      <Box>
         <BackLink onBack={goBack} />
-        <p className="warn" role="alert">
-          {detail.error ?? 'Imóvel não encontrado.'}
-        </p>
-      </div>
+        <Alert severity="warning">{detail.error ?? 'Imóvel não encontrado.'}</Alert>
+      </Box>
     );
   }
 
   const data = detail.data;
 
   return (
-    <div className="detail">
+    <Box>
       <BackLink onBack={goBack} />
       <DetailHeader data={data} actions={actions} />
       <NoteForm detail={detail} noteForm={noteForm} />
-      <div id="detail-extra">
+      <Box id="detail-extra">
         <DetailBase
           data={data}
           extraFailed={detail.extraFailed}
@@ -75,7 +78,7 @@ function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
           <DetailEnriched data={data} detail={detail} groupActions={groupActions} tz={tz} />
         )}
         <DetailSiteLink data={data} />
-      </div>
-    </div>
+      </Box>
+    </Box>
   );
 }

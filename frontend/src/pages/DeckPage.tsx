@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { keyframes } from '@emotion/react';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  IconButton,
+  Stack,
+  Typography,
+} from '@mui/material';
+import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded';
+import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { Filters } from '../components/Filters';
-import { Icon } from '../components/Icon';
 import { DeckCard } from '../components/DeckCard';
 import { useLayoutContext } from '../components/Layout';
 import {
@@ -29,6 +40,11 @@ import {
 import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
 import type { Callback } from '../callbacks';
+
+const flashFade = keyframes`
+  0%, 82% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; pointer-events: none; }
+`;
 
 function savedLabel(tone: TriageDecision): string {
   if (tone === 'yes') return 'Interessa';
@@ -100,45 +116,91 @@ function useDeckRequest(
 function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>) {
   const suffix = query ? `?${query}` : '';
   return (
-    <div className="page-head deck-head">
-      <div>
-        <h1>Descobrir</h1>
-        <p className="deck-progress">
-          <span id="deck-progress">{total}</span> restantes
-        </p>
-      </div>
-      <div className="deck-head-actions">
-        <Link className="icon-btn" to={`/novos${suffix}`} title="Ver em lista" aria-label="Ver em lista">
-          <Icon name="list" />
-        </Link>
-        <Link className="icon-btn active" to={`/deck${suffix}`} title="Modo deck" aria-label="Modo deck">
-          <Icon name="deck" />
-        </Link>
-      </div>
-    </div>
+    <Stack
+      direction="row"
+      spacing={1}
+      sx={{
+        alignItems: 'flex-start',
+        justifyContent: 'space-between',
+        mb: 1,
+        width: '100%',
+        maxWidth: { sm: 420 },
+        mx: { sm: 'auto' },
+      }}
+    >
+      <Box>
+        <Typography variant="h1" component="h1">
+          Descobrir
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          <Box component="span" id="deck-progress">
+            {total}
+          </Box>{' '}
+          restantes
+        </Typography>
+      </Box>
+      <Stack direction="row" spacing={1}>
+        <IconButton
+          component={RouterLink}
+          to={`/novos${suffix}`}
+          title="Ver em lista"
+          aria-label="Ver em lista"
+          sx={{ border: 1, borderColor: 'divider' }}
+        >
+          <FormatListBulletedRoundedIcon />
+        </IconButton>
+        <IconButton
+          component={RouterLink}
+          to={`/deck${suffix}`}
+          title="Modo deck"
+          aria-label="Modo deck"
+          sx={{ border: 1, borderColor: 'primary.main' }}
+        >
+          <StyleRoundedIcon />
+        </IconButton>
+      </Stack>
+    </Stack>
   );
 }
 
 function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () => void }>) {
+  const severity =
+    flash.tone === 'error'
+      ? 'error'
+      : flash.tone === 'yes'
+        ? 'success'
+        : flash.tone === 'maybe'
+          ? 'warning'
+          : 'info';
   return (
-    <div
+    <Alert
+      severity={severity}
       className={`flash flash-${flash.tone}`}
       aria-live="polite"
       role={flash.tone === 'error' ? 'alert' : undefined}
+      action={
+        flash.tone !== 'error' && flash.decidedId ? (
+          <Button color="inherit" size="small" className="flash-undo" onClick={onUndo}>
+            Desfazer
+          </Button>
+        ) : undefined
+      }
+      sx={{
+        position: 'absolute',
+        top: 10,
+        left: 10,
+        right: 10,
+        zIndex: 30,
+        boxShadow: '0 8px 20px rgba(15, 23, 42, 0.18)',
+        animation: flash.tone === 'error' ? 'none' : `${flashFade} 6s forwards`,
+      }}
     >
       {flash.tone === 'error' ? (
         <span>Não deu para salvar. Tente de novo.</span>
       ) : (
-        <>
-          <span>✓ {savedLabel(flash.tone)} salvo</span>
-          {flash.decidedId && (
-            <button type="button" className="flash-undo" onClick={onUndo}>
-              Desfazer
-            </button>
-          )}
-        </>
+        <span>✓ {savedLabel(flash.tone)} salvo</span>
       )}
-    </div>
+    </Alert>
   );
 }
 
@@ -166,7 +228,21 @@ function DeckStage({
   onDecide,
 }: Readonly<DeckStageProps>) {
   return (
-    <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
+    <Box
+      id="deck"
+      className="deck"
+      ref={deckRef}
+      data-total={data?.total ?? 0}
+      sx={{
+        position: 'relative',
+        flex: 1,
+        minHeight: 0,
+        width: '100%',
+        maxWidth: { sm: 420 },
+        mx: { sm: 'auto' },
+        perspective: '1200px',
+      }}
+    >
       {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
       {data?.cards.map((card, index) => {
         const active = index === 0;
@@ -186,11 +262,17 @@ function DeckStage({
           />
         );
       })}
-      {loading && !data && <p className="deck-empty">Carregando…</p>}
-      {!loading && data?.cards.length === 0 && (
-        <p className="deck-empty">Nenhum imóvel novo com esses filtros.</p>
+      {loading && !data && (
+        <Stack sx={{ alignItems: 'center', justifyContent: 'center', position: 'absolute', inset: 0 }}>
+          <CircularProgress />
+        </Stack>
       )}
-    </div>
+      {!loading && data?.cards.length === 0 && (
+        <Typography color="text.secondary" sx={{ p: 4, textAlign: 'center' }}>
+          Nenhum imóvel novo com esses filtros.
+        </Typography>
+      )}
+    </Box>
   );
 }
 
@@ -440,7 +522,14 @@ export function DeckPage() {
   };
 
   return (
-    <>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: { xs: 'calc(100dvh - 148px)', sm: 'calc(100dvh - 156px)' },
+        minHeight: 360,
+      }}
+    >
       <DeckHeader query={data?.query ?? ''} total={data?.total ?? 0} />
       {data && (
         <Filters
@@ -460,18 +549,23 @@ export function DeckPage() {
         />
       )}
       {error && (
-        <p className="warn" role="alert">
-          {error}{' '}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => {
-              setReloadTick((tick) => tick + 1);
-            }}
-          >
-            Tentar novamente
-          </button>
-        </p>
+        <Alert
+          severity="warning"
+          sx={{ mb: 1 }}
+          action={
+            <Button
+              size="small"
+              color="inherit"
+              onClick={() => {
+                setReloadTick((tick) => tick + 1);
+              }}
+            >
+              Tentar novamente
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       )}
       <DeckStage
         deckRef={deckRef}
@@ -488,6 +582,6 @@ export function DeckPage() {
           void decide(chosen, decision, el);
         }}
       />
-    </>
+    </Box>
   );
 }

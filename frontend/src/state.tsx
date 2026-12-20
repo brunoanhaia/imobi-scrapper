@@ -1,3 +1,4 @@
+import { Alert, Button, Snackbar } from '@mui/material';
 import {
   createContext,
   useCallback,
@@ -191,28 +192,41 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <output
-        id="toast"
-        className={`toast${message ? ' show' : ''}${tone === 'offline' ? ' offline' : ''}`}
-        aria-live="polite"
+      <Snackbar
+        open={Boolean(message)}
+        onClose={hideToast}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        sx={{
+          bottom: { xs: 'calc(68px + env(safe-area-inset-bottom)) !important', sm: '24px !important' },
+        }}
       >
-        {message && (
-          <>
-            <span>{message}</span>
-            {undo && (
-              <button
-                type="button"
+        <Alert
+          id="toast"
+          severity={tone === 'offline' ? 'warning' : 'info'}
+          variant="filled"
+          aria-live="polite"
+          action={
+            undo ? (
+              <Button
+                color="inherit"
+                size="small"
                 className="undo"
                 onClick={() => {
                   void onUndo();
                 }}
               >
                 Desfazer
-              </button>
-            )}
-          </>
-        )}
-      </output>
+              </Button>
+            ) : undefined
+          }
+          sx={{
+            width: '100%',
+            ...(tone === 'dark' && { bgcolor: '#0f172a', color: 'common.white' }),
+          }}
+        >
+          {message}
+        </Alert>
+      </Snackbar>
     </ToastContext.Provider>
   );
 }

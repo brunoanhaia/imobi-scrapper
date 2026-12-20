@@ -1,5 +1,18 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import {
+  Alert,
+  AppBar,
+  Box,
+  Button,
+  Container,
+  Link as MuiLink,
+  Paper,
+  Stack,
+  TextField,
+  Toolbar,
+  Typography,
+} from '@mui/material';
+import { Link as RouterLink, Navigate, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
 import { useSession } from '../state';
 
@@ -56,20 +69,38 @@ export function LoginPage() {
 
   return (
     <>
-      <header className="topbar">
-        <Link className="brand" to="/novos">
-          Imóveis Rio Claro{' '}
-          <small className="brand-version">v{session?.version ?? ''}</small>
-        </Link>
-      </header>
-      <main className="page">
-        <div className="login">
-          <h1>Entrar</h1>
-          <form onSubmit={handleSubmit}>
-            <label>
-              Usuário{' '}
-              <input
+      <AppBar position="sticky" sx={{ bgcolor: '#0f172a', color: 'common.white', border: 0 }}>
+        <Toolbar sx={{ minHeight: 56, px: { xs: 1.5, sm: 2 } }}>
+          <MuiLink
+            component={RouterLink}
+            to="/novos"
+            underline="none"
+            color="inherit"
+            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}
+          >
+            <Typography component="span" sx={{ fontWeight: 700, fontSize: { xs: '0.95rem', sm: '1.05rem' } }}>
+              Imóveis Rio Claro
+            </Typography>
+            <Typography
+              component="span"
+              variant="caption"
+              sx={{ display: { xs: 'none', sm: 'inline' }, opacity: 0.7 }}
+            >
+              v{session?.version ?? ''}
+            </Typography>
+          </MuiLink>
+        </Toolbar>
+      </AppBar>
+      <Container maxWidth="xs" sx={{ pt: { xs: 4, sm: 8 } }}>
+        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3 } }}>
+          <Typography variant="h1" component="h1" sx={{ mb: 2 }}>
+            Entrar
+          </Typography>
+          <Box component="form" onSubmit={handleSubmit}>
+            <Stack spacing={1.5}>
+              <TextField
                 name="username"
+                label="Usuário"
                 autoComplete="username"
                 required
                 value={username}
@@ -77,11 +108,9 @@ export function LoginPage() {
                   setUsername(event.target.value);
                 }}
               />
-            </label>
-            <label>
-              Senha{' '}
-              <input
+              <TextField
                 name="password"
+                label="Senha"
                 type="password"
                 autoComplete="current-password"
                 required
@@ -90,18 +119,19 @@ export function LoginPage() {
                   setPassword(event.target.value);
                 }}
               />
-            </label>
-            {error && (
-              <p className="warn" role="alert">
-                {error}
-              </p>
-            )}
-            <button className="btn yes" type="submit" disabled={busy}>
-              Entrar
-            </button>
-          </form>
-        </div>
-      </main>
+              {error && <Alert severity="warning">{error}</Alert>}
+              <Button
+                variant="contained"
+                type="submit"
+                disabled={busy}
+                sx={{ bgcolor: 'success.light', color: 'success.dark' }}
+              >
+                Entrar
+              </Button>
+            </Stack>
+          </Box>
+        </Paper>
+      </Container>
     </>
   );
 }

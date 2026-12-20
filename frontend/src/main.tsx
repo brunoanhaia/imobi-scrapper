@@ -1,9 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { CssBaseline, ThemeProvider } from '@mui/material';
 import { App } from './App';
-import './styles/app.css';
-import './styles/deck.css';
-import './styles/extra.css';
+import theme from './theme';
 
 const container = document.getElementById('root');
 if (!container) {
@@ -12,6 +11,9 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <App />
+    </ThemeProvider>
   </StrictMode>,
 );

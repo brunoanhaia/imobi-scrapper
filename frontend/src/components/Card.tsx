@@ -1,13 +1,26 @@
 import type { SyntheticEvent } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CardMedia,
+  Chip,
+  Link as MuiLink,
+  Stack,
+  Typography,
+} from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
+import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
+import { Link as RouterLink } from 'react-router-dom';
 import type { DomImage } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
-import type { Card, Decision, Interested } from '../types';
-import { Icon } from './Icon';
+import type { Card as CardData, Interested, TriageDecision } from '../types';
+import { decisionButtonSx, mediaOverlayChipSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 const DECISIONS = ['no', 'maybe', 'yes'] as const;
-type TriageDecision = Exclude<Decision, 'seen'>;
 
 export function handleImageFallback(event: SyntheticEvent<DomImage>): void {
   const image = event.currentTarget;
@@ -28,79 +41,130 @@ function decisionLabel(decision: TriageDecision): string {
   return 'Interessa';
 }
 
+function DecisionIcon({ decision }: Readonly<{ decision: TriageDecision }>) {
+  if (decision === 'no') return <CloseRoundedIcon />;
+  if (decision === 'maybe') return <StarBorderRoundedIcon />;
+  return <FavoriteBorderRoundedIcon />;
+}
+
 function SourceBadges({ sourceId, count }: Readonly<{ sourceId: string; count: number }>) {
   return (
     <>
-      <span className="badge source">{sourceId}</span>
-      {count > 1 && <span className="badge multi">{count} sites</span>}
+      <Chip
+        label={sourceId}
+        size="small"
+        sx={{ ...mediaOverlayChipSx, left: 8, bottom: 8 }}
+      />
+      {count > 1 && (
+        <Chip
+          label={`${count} sites`}
+          size="small"
+          sx={{
+            ...mediaOverlayChipSx,
+            right: 8,
+            bottom: 8,
+            bgcolor: 'rgba(29, 78, 216, 0.9)',
+          }}
+        />
+      )}
     </>
   );
 }
 
-function CardBadges({ card }: Readonly<{ card: Card }>) {
+function CardBadges({ card }: Readonly<{ card: CardData }>) {
   const drop = card.price_drop;
   return (
     <>
       <SourceBadges sourceId={card.source_id} count={card.sources_count} />
-      <span className="card-badges">
+      <Stack
+        direction="row"
+        sx={{ gap: 0.5, flexWrap: 'wrap', position: 'absolute', top: 8, left: 8, right: 8 }}
+      >
         {card.interested && (
-          <span className={`badge picked picked-${card.interested}`}>
-            {pickedLabel(card.interested)}
-          </span>
+          <Chip
+            size="small"
+            label={pickedLabel(card.interested)}
+            color={
+              card.interested === 'yes'
+                ? 'success'
+                : card.interested === 'maybe'
+                  ? 'warning'
+                  : 'default'
+            }
+            sx={{ fontWeight: 700 }}
+          />
         )}
-        {card.is_new && <span className="badge new">novo</span>}
-        {drop !== null && drop > 0 && <span className="badge drop">↓ R$ {brl(drop)}</span>}
+        {card.is_new && <Chip size="small" label="novo" color="success" />}
+        {drop !== null && drop > 0 && (
+          <Chip size="small" label={`↓ R$ ${brl(drop)}`} color="warning" />
+        )}
         {card.ppm2_delta_pct !== null && card.ppm2_delta_pct < -5 && (
-          <span className="badge deal">{Math.abs(Math.round(card.ppm2_delta_pct))}% abaixo</span>
+          <Chip
+            size="small"
+            label={`${Math.abs(Math.round(card.ppm2_delta_pct))}% abaixo`}
+            color="warning"
+          />
         )}
-        {card.has_notes && (
-          <span className="badge note" title={card.notes_preview}>
-            nota
-          </span>
-        )}
-        {!card.is_active && <span className="badge stale">fora do ar</span>}
-        {card.is_stale && <span className="badge stale">antigo</span>}
-      </span>
+        {card.has_notes && <Chip size="small" label="nota" color="primary" title={card.notes_preview} />}
+        {!card.is_active && <Chip size="small" label="fora do ar" />}
+        {card.is_stale && <Chip size="small" label="antigo" />}
+      </Stack>
     </>
   );
 }
 
-function CardBody({ card }: Readonly<{ card: Card }>) {
+function CardBody({ card }: Readonly<{ card: CardData }>) {
   return (
-    <div className="body">
-      <div className="row">
-        <strong className="price">R$ {brl(card.price)}</strong>
+    <CardContent sx={{ px: 1.5, pt: 1.25, pb: 0.5, '&:last-child': { pb: 0.5 } }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <Typography component="strong" sx={{ fontSize: 20, fontWeight: 700 }}>
+          R$ {brl(card.price)}
+        </Typography>
         {card.price_per_sqm !== null && (
-          <span className="ppm2">R$ {brl(card.price_per_sqm)}/m²</span>
+          <Typography variant="body2" color="text.secondary">
+            R$ {brl(card.price_per_sqm)}/m²
+          </Typography>
         )}
-      </div>
-      <p className="meta strong">
+      </Stack>
+      <Typography variant="body2" sx={{ mt: 0.25, fontWeight: 600 }}>
         {card.neighborhood} · {typeLabel(card.property_type)}
-      </p>
-      <p className="meta">
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
         {intOrDash(card.bedrooms)} q · {intOrDash(card.bathrooms)} ban · {intOrDash(card.parking)}{' '}
         vaga · {intOrDash(card.area_usable)} m²
         {card.area_land ? ` · terreno ${intOrDash(card.area_land)} m²` : ''}
-      </p>
-      {card.missing.length > 0 && <p className="meta">Falta: {card.missing.join(', ')}</p>}
-    </div>
+      </Typography>
+      {card.missing.length > 0 && (
+        <Typography variant="body2" color="text.secondary">
+          Falta: {card.missing.join(', ')}
+        </Typography>
+      )}
+    </CardContent>
   );
 }
 
 interface CardActionsProps {
-  card: Card;
+  card: CardData;
   busy: boolean;
   onDecide: Callback<[TriageDecision]>;
 }
 
 function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
   return (
-    <div className="actions">
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, 1fr)',
+        gap: 0.75,
+        px: 1.5,
+        pt: 1,
+        pb: 1.5,
+      }}
+    >
       {DECISIONS.map((decision) => (
-        <button
+        <Button
           key={decision}
-          type="button"
-          className={`btn ${decision}`}
+          variant="outlined"
           data-decision={decision}
           data-listing-id={card.id}
           disabled={busy}
@@ -110,16 +174,17 @@ function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
             event.stopPropagation();
             onDecide(decision);
           }}
+          sx={{ minWidth: 0, px: 1, py: 1, ...decisionButtonSx(decision) }}
         >
-          <Icon name={decision} />
-        </button>
+          <DecisionIcon decision={decision} />
+        </Button>
       ))}
-    </div>
+    </Box>
   );
 }
 
 interface ListingCardProps {
-  card: Card;
+  card: CardData;
   busy: boolean;
   onDecide: Callback<[TriageDecision]>;
 }
@@ -128,22 +193,36 @@ export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>
   const open = card.photo_url || '/static/placeholder.svg';
 
   return (
-    <article className="card" id={`card-${card.id}`} data-href={`/imovel/${card.id}`}>
-      <Link className="card-open" to={`/imovel/${card.id}`}>
-        <div className="media">
-          <img
-            src={open}
+    <Card
+      variant="outlined"
+      className="card"
+      id={`card-${card.id}`}
+      data-href={`/imovel/${card.id}`}
+      sx={{ overflow: 'hidden' }}
+    >
+      <MuiLink
+        component={RouterLink}
+        to={`/imovel/${card.id}`}
+        underline="none"
+        color="inherit"
+        sx={{ display: 'block' }}
+      >
+        <Box className="media" sx={{ position: 'relative', bgcolor: 'grey.200' }}>
+          <CardMedia
+            component="img"
+            image={open}
             alt={card.title || 'Foto do imóvel'}
             loading="lazy"
             width={640}
             height={480}
             onError={handleImageFallback}
+            sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover' }}
           />
           <CardBadges card={card} />
-        </div>
+        </Box>
         <CardBody card={card} />
-      </Link>
+      </MuiLink>
       <CardActions card={card} busy={busy} onDecide={onDecide} />
-    </article>
+    </Card>
   );
 }

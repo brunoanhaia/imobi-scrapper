@@ -1,61 +1,111 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Link as MuiLink,
+  Paper,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { formatDateTime } from '../format';
 import { useSession, useToast } from '../state';
 import type { DigestInfo, ImageStats, SourceHealth, StatusResponse } from '../types';
+import { sectionPaperSx } from '../ui';
 
-function SourceBadge({ row }: Readonly<{ row: SourceHealth }>) {
-  if (!row.enabled) return <span className="badge">desligada</span>;
-  if (row.verdict === 'ok') return <span className="badge ok">ok</span>;
-  if (row.verdict === 'missing') return <span className="badge bad">sem run</span>;
-  return <span className="badge bad">{row.verdict}</span>;
+function SourceChip({ row }: Readonly<{ row: SourceHealth }>) {
+  if (!row.enabled) return <Chip size="small" label="desligada" />;
+  if (row.verdict === 'ok') return <Chip size="small" label="ok" color="success" />;
+  if (row.verdict === 'missing') return <Chip size="small" label="sem run" color="error" />;
+  return <Chip size="small" label={row.verdict} color="error" />;
 }
 
 function SourcesSection({ sources, tz }: Readonly<{ sources: SourceHealth[]; tz: string }>) {
   const withErrors = sources.filter((row) => row.error);
   return (
-    <section className="block">
-      <h2>Fontes</h2>
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Fonte</th>
-              <th>Status</th>
-              <th>Última coleta</th>
-              <th>Kept</th>
-              <th>Falhas</th>
-            </tr>
-          </thead>
-          <tbody>
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        Fontes
+      </Typography>
+      <Stack spacing={1} sx={{ display: { xs: 'flex', sm: 'none' } }}>
+        {sources.map((row) => (
+          <Box
+            key={row.id}
+            sx={{ p: 1.25, border: 1, borderColor: 'divider', borderRadius: '10px' }}
+          >
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {row.name}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {row.id}
+                </Typography>
+              </Box>
+              <SourceChip row={row} />
+            </Stack>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+              Última coleta: {formatDateTime(row.last_run_at, tz)}
+              {row.age_hours !== null && ` (${row.age_hours} h)`}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Kept: {row.kept} · Falhas: {row.failed_requests}
+            </Typography>
+          </Box>
+        ))}
+      </Stack>
+      <TableContainer sx={{ display: { xs: 'none', sm: 'block' } }}>
+        <Table size="small" sx={{ minWidth: 520 }}>
+          <TableHead>
+            <TableRow>
+              <TableCell>Fonte</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Última coleta</TableCell>
+              <TableCell>Kept</TableCell>
+              <TableCell>Falhas</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {sources.map((row) => (
-              <tr key={row.id}>
-                <td>
-                  {row.name} <small>{row.id}</small>
-                </td>
-                <td>
-                  <SourceBadge row={row} />
-                </td>
-                <td>
+              <TableRow key={row.id}>
+                <TableCell>
+                  <Typography variant="body2">{row.name}</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    {row.id}
+                  </Typography>
+                </TableCell>
+                <TableCell>
+                  <SourceChip row={row} />
+                </TableCell>
+                <TableCell>
                   {formatDateTime(row.last_run_at, tz)}
                   {row.age_hours !== null && ` (${row.age_hours} h)`}
-                </td>
-                <td>{row.kept}</td>
-                <td>{row.failed_requests}</td>
-              </tr>
+                </TableCell>
+                <TableCell>{row.kept}</TableCell>
+                <TableCell>{row.failed_requests}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-        {withErrors.map((row) => (
-          <p key={`${row.id}-error`} className="warn">
-            <small>
-              {row.id}: {row.error}
-            </small>
-          </p>
-        ))}
-      </div>
-    </section>
+          </TableBody>
+        </Table>
+      </TableContainer>
+      {withErrors.map((row) => (
+        <Alert severity="warning" key={`${row.id}-error`} sx={{ mt: 1 }}>
+          <Typography variant="caption">
+            {row.id}: {row.error}
+          </Typography>
+        </Alert>
+      ))}
+    </Paper>
   );
 }
 
@@ -68,48 +118,60 @@ interface ImagesSectionProps {
 function ImagesSection({ stats, clearing, onClear }: Readonly<ImagesSectionProps>) {
   const hasStats = Object.keys(stats).length > 0;
   return (
-    <section className="block">
-      <h2>Imagens</h2>
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        Imagens
+      </Typography>
       {hasStats ? (
         <>
-          <p>
+          <Typography variant="body2" sx={{ mb: 1 }}>
             cache {String(stats.cache_mb ?? 0)} MB · {String(stats.misses ?? 0)} falhas em cache ·
             sucessos {String(stats.success ?? 0)} · falhas {String(stats.failure ?? 0)} · rejeitadas{' '}
             {String(stats.rejected ?? 0)}
-          </p>
-          {stats.last_error && <p className="status-note">Último erro: {stats.last_error}</p>}
-          <button type="button" className="btn ghost" disabled={clearing} onClick={onClear}>
+          </Typography>
+          {stats.last_error && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Último erro: {stats.last_error}
+            </Typography>
+          )}
+          <Button variant="outlined" color="inherit" disabled={clearing} onClick={onClear}>
             Limpar falhas de imagem
-          </button>
+          </Button>
         </>
       ) : (
-        <p>Proxy de imagens indisponível.</p>
+        <Typography variant="body2">Proxy de imagens indisponível.</Typography>
       )}
-    </section>
+    </Paper>
   );
 }
 
 function DigestSection({ digest, tz }: Readonly<{ digest: DigestInfo | null; tz: string }>) {
   return (
-    <section className="block">
-      <h2>Digest</h2>
+    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        Digest
+      </Typography>
       {digest ? (
-        <p>
+        <Typography variant="body2" sx={{ mb: 1 }}>
           Último: {formatDateTime(digest.created_at, tz)} · {digest.channel} · {digest.status}
           {digest.error && (
             <>
               <br />
-              <small>{digest.error}</small>
+              <Typography component="span" variant="caption" color="text.secondary">
+                {digest.error}
+              </Typography>
             </>
           )}
-        </p>
+        </Typography>
       ) : (
-        <p>Nenhum digest executado ainda.</p>
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          Nenhum digest executado ainda.
+        </Typography>
       )}
-      <Link className="btn ghost" to="/configuracoes/telegram">
+      <Button component={RouterLink} to="/configuracoes/telegram" variant="outlined" color="inherit">
         Configurar Telegram
-      </Link>
-    </section>
+      </Button>
+    </Paper>
   );
 }
 
@@ -163,22 +225,30 @@ export function StatusPage() {
   };
 
   return (
-    <>
-      <div className="page-head">
-        <div className="head-row">
-          <h1>Status</h1>
-          <Link className="link" to="/configuracoes/telegram">
-            Telegram
-          </Link>
-        </div>
-      </div>
+    <Box>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+      >
+        <Typography variant="h1" component="h1">
+          Status
+        </Typography>
+        <MuiLink component={RouterLink} to="/configuracoes/telegram">
+          Telegram
+        </MuiLink>
+      </Stack>
       {data?.banner && (
-        <p className="warn" role="alert">
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
           {data.banner}
-        </p>
+        </Alert>
       )}
       <SourcesSection sources={data?.sources ?? []} tz={tz} />
-      {loading && !data && <p className="empty">Carregando…</p>}
+      {loading && !data && (
+        <Stack sx={{ alignItems: 'center', py: 3 }}>
+          <CircularProgress />
+        </Stack>
+      )}
       <ImagesSection
         stats={data?.image_stats ?? {}}
         clearing={clearing}
@@ -187,6 +257,6 @@ export function StatusPage() {
         }}
       />
       <DigestSection digest={data?.digest ?? null} tz={tz} />
-    </>
+    </Box>
   );
 }
