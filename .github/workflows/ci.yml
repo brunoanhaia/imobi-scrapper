@@ -45,7 +45,7 @@ jobs:
             httpx2==2.18.1 \
             itsdangerous==2.2.0 \
             jinja2==3.1.6 \
-            playwright==1.65.3 \
+            playwright==1.66.0 \
             "psycopg[binary]==3.3.10" \
             pydantic-settings==2.16.4 \
             pydantic==2.14.4 \
@@ -150,7 +150,7 @@ jobs:
           pip install --only-binary :all: \
             alembic==1.20.1 brotli==1.2.1 cryptography==51.0.1 fastapi==0.168.0 \
             httpcore2==2.18.1 httpx2==2.18.1 itsdangerous==2.2.0 jinja2==3.1.6 \
-            playwright==1.65.3 "psycopg[binary]==3.3.10" pydantic-settings==2.16.4 \
+            playwright==1.66.0 "psycopg[binary]==3.3.10" pydantic-settings==2.16.4 \
             pydantic==2.14.4 python-multipart==0.0.34 selectolax==1.0.2 \
             sqladmin==0.33.0 "sqlalchemy[asyncio]==2.1.10" tenacity==9.2.1 \
             typer==0.29.3 "uvicorn[standard]==0.56.0" "setuptools==84.2.1"
