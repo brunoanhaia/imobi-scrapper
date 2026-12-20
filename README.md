@@ -101,6 +101,22 @@ npm run build
 For UI development with hot reload, run `npm run dev` in `frontend/` alongside `imovel serve`
 on port 8000; Vite proxies the API and images to the backend.
 
+## Agent skills
+
+The repository ships its own predefined [Agent Skills](https://agentskills.io/) in
+`.agents/skills/`, so coding agents have project-specific guidance available on demand without
+extra setup:
+
+- `imovel-add-source` — sources, probe, scrapers, fixtures and parsing tests.
+- `imovel-schema-backup` — models, Alembic migrations, seed and backup/restore.
+- `imovel-frontend` — React/Vite UI, API/CSRF/offline behavior and frontend build.
+
+Generic official/third-party skills are not versioned here; see
+[`.agents/skills/README.md`](.agents/skills/README.md) for recommended sources and install notes.
+Discovery is cross-harness: OpenCode, Gemini CLI, Codex and other compatible agents read
+`.agents/skills/`; OMP follows `.omp/rules/agent-skills.md`; Claude Code uses the `CLAUDE.md`
+entrypoint and `.claude/skills` alias.
+
 ## Dead listings
 
 Agencies on Imoview keep returning properties in their API after they remove the page (sampled:

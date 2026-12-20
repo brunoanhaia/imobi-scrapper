@@ -9,6 +9,12 @@ exclude_paths:
   - "backups/**"
   - "data/**"
   - "frontend/package-lock.json"
+  - ".agents/**"
+  - ".claude/**"
+  - ".omp/**"
+  - "AGENTS.md"
+  - "GEMINI.md"
+  - "CLAUDE.md"
 engines:
   pydocstyle:
     enabled: true
