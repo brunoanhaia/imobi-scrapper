@@ -166,17 +166,13 @@ function DigestSection({ digest, tz }: Readonly<{ digest: DigestInfo | null; tz:
   );
 }
 
-function StatusSummary({ data }: Readonly<{ data: StatusResponse }>) {
-  const enabled = data.sources.filter((row) => row.enabled);
+function SourcesSummaryChips({ sources }: Readonly<{ sources: SourceHealth[] }>) {
+  const enabled = sources.filter((row) => row.enabled);
   const ok = enabled.filter((row) => row.verdict === 'ok').length;
   const attention = enabled.length - ok;
-  const off = data.sources.length - enabled.length;
-  const stats = data.image_stats;
-  const hasStats = Object.keys(stats).length > 0;
-  const misses = Number(stats.misses ?? 0);
-  const digestColor = data.digest?.status === 'ok' ? 'success' : data.digest ? 'warning' : 'default';
+  const off = sources.length - enabled.length;
   return (
-    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mb: 2 }}>
+    <>
       <Chip
         size="small"
         color={attention === 0 ? 'success' : 'warning'}
@@ -186,25 +182,37 @@ function StatusSummary({ data }: Readonly<{ data: StatusResponse }>) {
         <Chip size="small" color="warning" label={`Fontes com atenção: ${attention}`} />
       )}
       {off > 0 && <Chip size="small" label={`Fontes desligadas: ${off}`} />}
-      {hasStats ? (
-        <>
-          <Chip size="small" label={`Imagens: ${String(stats.cache_mb ?? 0)} MB`} />
-          {misses > 0 && (
-            <Chip size="small" color="warning" label={`Falhas em cache: ${misses}`} />
-          )}
-        </>
-      ) : (
-        <Chip size="small" label="Imagens: indisponível" />
-      )}
-      <Chip
-        size="small"
-        color={digestColor}
-        label={
-          data.digest
-            ? `Digest: ${data.digest.status ?? 'sem status'}`
-            : 'Digest: não executado'
-        }
-      />
+    </>
+  );
+}
+
+function ImagesSummaryChips({ stats }: Readonly<{ stats: ImageStats }>) {
+  if (Object.keys(stats).length === 0) {
+    return <Chip size="small" label="Imagens: indisponível" />;
+  }
+  const misses = Number(stats.misses ?? 0);
+  return (
+    <>
+      <Chip size="small" label={`Imagens: ${String(stats.cache_mb ?? 0)} MB`} />
+      {misses > 0 && <Chip size="small" color="warning" label={`Falhas em cache: ${misses}`} />}
+    </>
+  );
+}
+
+function DigestSummaryChip({ digest }: Readonly<{ digest: DigestInfo | null }>) {
+  if (!digest) {
+    return <Chip size="small" label="Digest: não executado" />;
+  }
+  const color = digest.status === 'ok' ? 'success' : 'warning';
+  return <Chip size="small" color={color} label={`Digest: ${digest.status ?? 'sem status'}`} />;
+}
+
+function StatusSummary({ data }: Readonly<{ data: StatusResponse }>) {
+  return (
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mb: 2 }}>
+      <SourcesSummaryChips sources={data.sources} />
+      <ImagesSummaryChips stats={data.image_stats} />
+      <DigestSummaryChip digest={data.digest} />
     </Stack>
   );
 }
