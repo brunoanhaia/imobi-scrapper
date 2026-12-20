@@ -1,0 +1,129 @@
+/* Small additions for the React components on top of the shared styles. */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.form-grid .form-control,
+.form-grid select,
+.note-form textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.form-grid small {
+  color: var(--muted);
+}
+
+.note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-form label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.head-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.bulk > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bulk > div .btn {
+  padding: 8px 10px;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+.detail-actions .btn.active {
+  outline: 2px solid currentcolor;
+  outline-offset: 1px;
+}
+
+.saved-filters li .badge {
+  position: static;
+  background: var(--no-soft);
+  color: var(--ink);
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.export-menu summary {
+  display: inline-flex;
+}
+
+.detail .block form {
+  margin-top: 8px;
+}
+
+.detail .block form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.detail .block form select,
+.detail .block form input {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.status-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card-open,
+.deck-main {
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-open {
+  display: block;
+}
+
+.deck-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}

@@ -76,6 +76,41 @@ jobs:
           /tmp/audit/bin/pip install --only-binary :all: "pip-audit==2.10.1"
           /tmp/audit/bin/pip-audit -r /tmp/runtime-reqs.txt --progress-spinner off
 
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend bundle
+        working-directory: frontend
+        run: npm run build
+
+      - name: Verify the committed bundle is up to date
+        run: |
+          git add -N -- src/imovel/web/dist
+          git diff --exit-code HEAD -- src/imovel/web/dist
+
   postgres:
     name: PostgreSQL migrations
     runs-on: ubuntu-latest
