@@ -21,7 +21,7 @@ from .auth import LoginLimiter, login_keys
 from .config import Settings, get_settings
 from .db import session_scope
 from .export import csv_from_rows, json_from_rows, rows_for_listings
-from .models import Criteria, Listing, Run, Source, Triage
+from .models import AppSetting, Criteria, Listing, Run, Source, Triage
 from .sessions import SessionEpoch, session_active
 
 DEFAULT_COLUMNS = ("id",)
@@ -267,6 +267,22 @@ def _validate_criteria(data: dict) -> None:
             raise HTTPException(status_code=400, detail=f"{field} must be a list")
 
 
+class AppSettingAdmin(ModelView, model=AppSetting):
+    name = "Configuração"
+    name_plural = "Configurações"
+    icon = "fa-solid fa-gear"
+    can_create = False
+    can_delete = False
+    form_columns = [AppSetting.require_login]
+    column_list = [AppSetting.require_login, AppSetting.updated_at]
+    column_details_list = [AppSetting.require_login, AppSetting.updated_at]
+    column_labels = {
+        AppSetting.require_login: "Exigir login no app",
+        AppSetting.updated_at: "Atualizado em",
+    }
+    column_formatters = {AppSetting.updated_at: _fmt_datetime}
+
+
 class CriteriaAdmin(ModelView, model=Criteria):
     name = "Criteria"
     name_plural = "Criteria"
@@ -312,7 +328,14 @@ class RunAdmin(ModelView, model=Run):
     }
 
 
-MODEL_VIEWS = (ListingAdmin, TriageAdmin, SourceAdmin, CriteriaAdmin, RunAdmin)
+MODEL_VIEWS = (
+    ListingAdmin,
+    TriageAdmin,
+    SourceAdmin,
+    AppSettingAdmin,
+    CriteriaAdmin,
+    RunAdmin,
+)
 
 
 def build_admin(

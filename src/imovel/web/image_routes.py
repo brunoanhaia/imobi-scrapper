@@ -9,7 +9,9 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
+from ..app_settings import app_login_required
 from ..imaging import ImageError, ImageProxy, ImageURLRejected
+from .common import settings_of
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -33,7 +35,7 @@ def image(
     w: Annotated[int | None, Query(ge=1, le=4096)] = None,
 ) -> Response:
     """Proxy an allowlisted image so the browser never talks to the portal directly."""
-    if not request.session.get("authenticated"):
+    if not request.session.get("authenticated") and app_login_required(settings_of(request)):
         raise HTTPException(status_code=403, detail="not authenticated")
     proxy: ImageProxy = request.app.state.image_proxy
     try:

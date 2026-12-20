@@ -19,7 +19,7 @@ from imovel.db import (
     init_engine,
     session_scope,
 )
-from imovel.models import Criteria, Source
+from imovel.models import AppSetting, Criteria, Source
 from imovel.seed import seed
 
 
@@ -49,6 +49,7 @@ def test_ensure_schema_creates_and_stamps(tmp_path):
     assert "classified_at" in triage_columns
 
     assert "ix_run_started_at" in {i["name"] for i in inspector.get_indexes("run")}
+    assert inspector.has_table("app_setting")
     assert "ix_price_history_seen_at" in {
         i["name"] for i in inspector.get_indexes("price_history")
     }
@@ -101,6 +102,9 @@ def test_alembic_first_seed_works_on_an_empty_database(tmp_path):
     config.set_main_option("sqlalchemy.url", settings.database_url)
 
     command.upgrade(config, "head")
+    with session_scope(settings) as session:
+        row = session.get(AppSetting, 1)
+        assert row is not None and row.require_login is True
     stats = seed(settings)
 
     assert stats["criteria_created"] == 1

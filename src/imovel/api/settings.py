@@ -9,7 +9,7 @@ from sqlalchemy import select
 from ..db import session_scope
 from ..models import DigestRun
 from ..notifications import telegram
-from .common import _timestamp, ensure_auth, require_csrf, settings_of
+from .common import _timestamp, ensure_admin_auth, require_csrf, settings_of
 
 router = APIRouter()
 
@@ -64,14 +64,14 @@ def _render(request: Request, message: str | None = None, error: str | None = No
 @router.get("/settings/telegram")
 def get_telegram(request: Request) -> dict:
     """Show the bot status and configuration."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     return _render(request)
 
 
 @router.put("/settings/telegram", responses={400: {"description": "configuração inválida"}})
 def save_telegram(request: Request, body: TelegramBody) -> dict:
     """Persist enabled/chat/token/hour; the token is encrypted at rest."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     settings = settings_of(request)
     try:
@@ -94,7 +94,7 @@ def save_telegram(request: Request, body: TelegramBody) -> dict:
 )
 def test_telegram(request: Request) -> dict:
     """Send a one-off message so the operator can validate the bot."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     settings = settings_of(request)
     error: str | None = None
@@ -113,7 +113,7 @@ def test_telegram(request: Request) -> dict:
 @router.post("/settings/telegram/disable")
 def disable_telegram(request: Request) -> dict:
     """Disable sending while keeping the saved token for a later re-enable."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     settings = settings_of(request)
     with session_scope(settings) as session:
@@ -125,7 +125,7 @@ def disable_telegram(request: Request) -> dict:
 @router.delete("/settings/telegram/token")
 def remove_telegram_token(request: Request) -> dict:
     """Delete the stored token and disable sending."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     settings = settings_of(request)
     with session_scope(settings) as session:

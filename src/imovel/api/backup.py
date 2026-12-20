@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from ..admin_account import verify_admin_password
 from ..auth import login_keys
 from ..backup import BackupBusy, BackupError, BackupManager
-from .common import ensure_auth, require_csrf, settings_of
+from .common import ensure_admin_auth, require_csrf, settings_of
 
 router = APIRouter()
 BACKUP_DISABLED = "backup desabilitado"
@@ -108,7 +108,7 @@ def _rotate_restored_session(request: Request) -> None:
 @router.get("/backup", responses={404: {"description": BACKUP_DISABLED}})
 def backup_page(request: Request) -> dict:
     """Return backup settings and available safety dumps."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     manager = _manager(request)
     settings = settings_of(request)
     return {
@@ -128,7 +128,7 @@ def backup_page(request: Request) -> dict:
 )
 def backup_download(request: Request) -> Response:
     """Create and download a database dump."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     manager = _manager(request)
     try:
@@ -162,7 +162,7 @@ async def backup_restore(
     confirmation: Annotated[str, Form()],
 ) -> dict:
     """Restore an uploaded database dump."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     settings = settings_of(request)
     manager = _manager(request)
@@ -201,7 +201,7 @@ async def backup_restore(
 )
 async def backup_safety_restore(name: str, request: Request, body: SafetyRestoreBody) -> dict:
     """Restore one of the safety dumps without a download/upload round-trip."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     manager = _manager(request)
     _require_confirmation(body.confirmation)
@@ -222,7 +222,7 @@ async def backup_safety_restore(name: str, request: Request, body: SafetyRestore
 @router.get("/backup/safety/{name}", responses={404: {"description": NOT_FOUND}})
 def backup_safety(name: str, request: Request) -> Response:
     """Download a named safety dump."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     manager = _manager(request)
     path = manager.safety_path(name)
     if path is None:

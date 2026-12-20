@@ -86,7 +86,10 @@ declared once per type, not per site.
   `/api/logout`.
 - The only remaining server-rendered pages are `sqladmin` (and local OpenAPI docs).
 - Authentication uses the single `admin_account` row (salted scrypt hash), created by the
-  first-run `/setup` screen with a one-time token. The session cookie (`__Host-session` on
+  first-run `/setup` screen with a one-time token. By default the triage app requires an
+  authenticated session; the admin can uncheck **Exigir login no app** in `/admin →
+  Configurações` to open list/deck/detail and their APIs without login. `/admin`, backup,
+  status, Telegram settings and logout still require the admin login in that mode. The session cookie (`__Host-session` on
   HTTPS, plain `session` on http://localhost; SessionMiddleware with the same secret and flags
   as sqladmin) is shared by both areas. The cookie has a 7-day absolute lifetime and a 12-hour
   idle timeout; a random epoch in `STATE_DIR` revokes every signed cookie on logout. sqladmin

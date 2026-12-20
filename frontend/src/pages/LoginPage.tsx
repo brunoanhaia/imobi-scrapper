@@ -33,6 +33,9 @@ export function LoginPage() {
   if (!loading && session?.authenticated) {
     return <Navigate to={loginTarget(location.state)} replace />;
   }
+  if (!loading && session && !session.require_login) {
+    return <Navigate to="/novos" replace />;
+  }
 
   const submit = async () => {
     setBusy(true);

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import Form, HTTPException, Request
 
+from ..app_settings import app_login_required
 from ..auth import secret_matches
 from ..config import Settings
 
@@ -41,8 +42,8 @@ def require_csrf(request: Request, csrf: str | None = Form(default=None)) -> Non
 
 
 def ensure_auth(request: Request) -> None:
-    """Reject a request whose session has not been authenticated yet."""
-    if request.session.get("authenticated"):
+    """Reject unauthenticated requests unless app login is disabled by the admin."""
+    if request.session.get("authenticated") or not app_login_required(settings_of(request)):
         return
     if request.url.path in {"/export.csv", "/export.json"} and (
         request.headers.get("sec-fetch-mode") == "navigate"

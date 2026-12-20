@@ -8,6 +8,7 @@ from decimal import Decimal
 from fastapi import HTTPException, Request
 
 from .. import __version__
+from ..app_settings import app_login_required
 from ..config import Settings
 from ..models import Listing, ListingDetail, Triage
 from ..passwords import MIN_PASSWORD_LENGTH
@@ -15,9 +16,17 @@ from ..web.common import CSRF_HEADER, csrf_token, verify_csrf
 
 
 def ensure_auth(request: Request) -> None:
-    """Return a JSON 401 for unauthenticated API callers instead of an HTML redirect."""
-    if not request.session.get("authenticated"):
-        raise HTTPException(status_code=401, detail="não autenticado")
+    """Require the app session unless the admin disabled app login in the back office."""
+    if request.session.get("authenticated") or not app_login_required(settings_of(request)):
+        return
+    raise HTTPException(status_code=401, detail="não autenticado")
+
+
+def ensure_admin_auth(request: Request) -> None:
+    """Require an authenticated administrator even when the triage app is public."""
+    if request.session.get("authenticated"):
+        return
+    raise HTTPException(status_code=401, detail="não autenticado")
 
 
 def require_csrf(request: Request) -> None:
@@ -33,17 +42,21 @@ def settings_of(request: Request) -> Settings:
 
 def session_payload(request: Request) -> dict:
     """Bootstrap data the React shell needs before rendering any route."""
+    settings = settings_of(request)
     configured = request.app.state.setup_state.configured()
     authenticated = request.session.get("authenticated") is True
+    require_login = app_login_required(settings)
     return {
         "authenticated": authenticated,
         "configured": configured,
         "csrf": csrf_token(request),
         "version": __version__,
-        "backup_enabled": settings_of(request).backup_enabled,
-        "tz": settings_of(request).tz,
+        "backup_enabled": settings.backup_enabled,
+        "tz": settings.tz,
         "min_password": MIN_PASSWORD_LENGTH,
         "database_epoch": request.app.state.database_epoch.current(),
+        "require_login": require_login,
+        "login_required": require_login and not authenticated,
     }
 
 

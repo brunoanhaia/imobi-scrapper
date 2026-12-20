@@ -16,10 +16,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from imovel import __version__
+from imovel.app_settings import app_login_required, ensure_app_settings
 from imovel.config import Settings
-from imovel.db import session_scope
+from imovel.db import ensure_schema, session_scope
 from imovel.detail import ListingDetail
-from imovel.models import Listing, Source, Triage, TriageEvent
+from imovel.models import AppSetting, Listing, Source, Triage, TriageEvent
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.querying import Filters
 from imovel.server import create_app
@@ -169,6 +170,67 @@ def _preview(client: TestClient, decision: str = "no", q: str = ""):
     response = client.post("/api/bulk/preview", json={"decision": decision, "q": q})
     assert response.status_code == 200
     return response.json()
+
+
+def test_admin_can_disable_app_login_while_admin_areas_stay_protected(client, settings):
+    """Disabling app login opens triage only; admin APIs and sqladmin stay protected."""
+    session = client.get("/api/session").json()
+    assert session["require_login"] is True
+    assert session["login_required"] is True
+    assert client.get("/api/listings").status_code == 401
+
+    with session_scope(settings) as db:
+        row = db.get(AppSetting, 1)
+        assert row is not None and row.require_login is True
+        row.require_login = False
+
+    session = client.get("/api/session").json()
+    assert session["authenticated"] is False
+    assert session["require_login"] is False
+    assert session["login_required"] is False
+
+    assert client.get("/api/listings").status_code == 200
+    image = client.get("/img", params={"u": "http://insecure.example.com/a.jpg"})
+    assert image.status_code == 200
+    assert image.headers["content-type"].startswith("image/svg+xml")
+    for path in ("/api/status", "/api/backup", "/api/settings/telegram"):
+        assert client.get(path).status_code == 401
+
+    client.headers["X-CSRF-Token"] = session["csrf"]
+    triage = client.post("/api/listings/1/triage", json={"decision": "yes"})
+    assert triage.status_code == 200
+    epoch = client.app.state.session_epoch.current()
+    assert client.post("/api/logout", json={}).status_code == 401
+    assert client.app.state.session_epoch.current() == epoch
+
+    admin = client.get("/admin/", follow_redirects=False)
+    assert admin.status_code in {302, 303, 307}
+    assert "/admin/login" in admin.headers["location"]
+
+    with session_scope(settings) as db:
+        db.get(AppSetting, 1).require_login = True
+    assert client.get("/api/listings").status_code == 401
+
+
+def test_admin_settings_view_is_available(client):
+    """The admin back office exposes the app login setting."""
+    _admin_csrf(client)
+    login = client.post(
+        "/admin/login",
+        data={"username": ADMIN_USER, "password": ADMIN_PASSWORD},
+        follow_redirects=False,
+    )
+    assert login.status_code == 302
+    page = client.get("/admin/app-setting/edit/1")
+    assert page.status_code == 200
+    assert "Exigir login no app" in page.text
+
+
+def test_app_login_defaults_to_required(settings):
+    """A fresh settings row keeps login required unless the admin disables it."""
+    ensure_schema(settings)
+    ensure_app_settings(settings)
+    assert app_login_required(settings) is True
 
 
 def test_requires_login(client):
