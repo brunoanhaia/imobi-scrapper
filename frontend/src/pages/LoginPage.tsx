@@ -1,20 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import {
-  Alert,
-  AppBar,
-  Box,
-  Button,
-  Container,
-  Link as MuiLink,
-  Paper,
-  Stack,
-  TextField,
-  Toolbar,
-  Typography,
-} from '@mui/material';
-import { Link as RouterLink, Navigate, useLocation } from 'react-router-dom';
+import { Alert, Box, Button, Stack, TextField } from '@mui/material';
+import { Navigate, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
-import { ThemeModeToggle } from '../components/ThemeModeToggle';
+import { AuthLayout } from '../components/AuthLayout';
 import { useSession } from '../state';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -69,72 +57,40 @@ export function LoginPage() {
   };
 
   return (
-    <>
-      <AppBar position="sticky">
-        <Toolbar>
-          <MuiLink
-            component={RouterLink}
-            to="/novos"
-            underline="none"
-            color="primary"
-            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, mr: 'auto' }}
-          >
-            <Typography variant="subtitle1" component="span" sx={{ fontWeight: 700 }}>
-              Imóveis Rio Claro
-            </Typography>
-            <Typography
-              component="span"
-              variant="caption"
-              sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'inline' } }}
-            >
-              v{session?.version ?? ''}
-            </Typography>
-          </MuiLink>
-          <ThemeModeToggle />
-        </Toolbar>
-      </AppBar>
-      <Container maxWidth="xs" sx={{ pt: { xs: 4, sm: 8 } }}>
-        <Paper
-          variant="outlined"
-          sx={{ p: { xs: 3, sm: 4 }, boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)' }}
-        >
-          <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
+    <AuthLayout
+      version={session?.version}
+      title="Entrar"
+      subtitle="Acesse os imóveis e a sua triagem."
+    >
+      <Box component="form" onSubmit={handleSubmit}>
+        <Stack spacing={2}>
+          <TextField
+            name="username"
+            label="Usuário"
+            autoComplete="username"
+            required
+            value={username}
+            onChange={(event) => {
+              setUsername(event.target.value);
+            }}
+          />
+          <TextField
+            name="password"
+            label="Senha"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+            }}
+          />
+          {error && <Alert severity="warning">{error}</Alert>}
+          <Button variant="contained" size="large" type="submit" disabled={busy}>
             Entrar
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
-            Acesse os imóveis e a sua triagem.
-          </Typography>
-          <Box component="form" onSubmit={handleSubmit}>
-            <Stack spacing={2}>
-              <TextField
-                name="username"
-                label="Usuário"
-                autoComplete="username"
-                required
-                value={username}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                }}
-              />
-              <TextField
-                name="password"
-                label="Senha"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                }}
-              />
-              {error && <Alert severity="warning">{error}</Alert>}
-              <Button variant="contained" size="large" type="submit" disabled={busy}>
-                Entrar
-              </Button>
-            </Stack>
-          </Box>
-        </Paper>
-      </Container>
-    </>
+          </Button>
+        </Stack>
+      </Box>
+    </AuthLayout>
   );
 }

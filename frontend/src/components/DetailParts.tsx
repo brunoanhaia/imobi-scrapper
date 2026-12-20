@@ -107,13 +107,18 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: Readonl
   );
 }
 
+function galleryCounterLabel(count: number, index: number): string {
+  if (count === 0) return 'Sem fotos';
+  if (count === 1) return '1 foto';
+  return `${index + 1} / ${count}`;
+}
+
 export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
   const visible = photos.slice(0, 12);
   const [current, setCurrent] = useState(0);
   const count = visible.length;
   const activeIndex = count > 0 ? Math.min(current, count - 1) : 0;
-  const counterLabel =
-    count === 0 ? 'Sem fotos' : count === 1 ? '1 foto' : `${activeIndex + 1} / ${count}`;
+  const counterLabel = galleryCounterLabel(count, activeIndex);
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const track = event.currentTarget;
     const first = track.firstElementChild;

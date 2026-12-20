@@ -198,15 +198,15 @@ function DeckHeader({
   );
 }
 
+function flashSeverity(tone: FlashState['tone']): 'error' | 'success' | 'warning' | 'info' {
+  if (tone === 'error') return 'error';
+  if (tone === 'yes') return 'success';
+  if (tone === 'maybe') return 'warning';
+  return 'info';
+}
+
 function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () => void }>) {
-  const severity =
-    flash.tone === 'error'
-      ? 'error'
-      : flash.tone === 'yes'
-        ? 'success'
-        : flash.tone === 'maybe'
-          ? 'warning'
-          : 'info';
+  const severity = flashSeverity(flash.tone);
   return (
     <Alert
       severity={severity}
@@ -254,6 +254,7 @@ function DeckStage({
   onClearFilters,
   onDecide,
 }: Readonly<DeckStageProps>) {
+  const listHref = data?.query ? `/novos?${data.query}` : '/novos';
   return (
     <Box
       id="deck"
@@ -304,11 +305,7 @@ function DeckStage({
               <Button variant="contained" onClick={onClearFilters}>
                 Limpar filtros
               </Button>
-              <Button
-                variant="outlined"
-                component={RouterLink}
-                to={`/novos${data.query ? `?${data.query}` : ''}`}
-              >
+              <Button variant="outlined" component={RouterLink} to={listHref}>
                 Ver em lista
               </Button>
             </Stack>
