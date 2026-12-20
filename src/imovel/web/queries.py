@@ -299,7 +299,7 @@ def card_payload(
         "bathrooms": listing.bathrooms,
         "parking": listing.parking,
         "source_id": listing.source_id,
-        "url": listing.url,
+        "url": listing.url if str(listing.url or "").startswith(("http://", "https://")) else "",
         "photo_url": thumb_url,
         "photo_large_url": large_url,
         "sources_count": sources_count or 1,

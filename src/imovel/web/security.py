@@ -9,7 +9,7 @@ from urllib.parse import parse_qs
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, RedirectResponse
+from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..admin_account import SetupState
@@ -28,7 +28,7 @@ ADMIN_BODY_LIMIT = 2 * 1024 * 1024
 class SessionIdleMiddleware(BaseHTTPMiddleware):
     """Enforce the idle/absolute lifetimes and the server-side session epoch."""
 
-    SKIP_PREFIXES = ("/static", "/healthz", "/readyz", ADMIN_STATICS_PATH)
+    SKIP_PREFIXES = ("/static", "/assets", "/healthz", "/readyz", ADMIN_STATICS_PATH)
     # Images must still be revoked, but a long gallery must not keep the session alive.
     NO_REFRESH_PREFIXES = ("/img",)
 
@@ -69,7 +69,10 @@ class SetupGuardMiddleware(BaseHTTPMiddleware):
 
     ALLOWED_PREFIXES = (
         "/setup",
+        "/api/setup",
+        "/api/session",
         "/static",
+        "/assets",
         "/healthz",
         "/readyz",
         "/version",
@@ -86,6 +89,8 @@ class SetupGuardMiddleware(BaseHTTPMiddleware):
         """Allow the setup page and health checks; redirect everything else."""
         if self.state.configured() or request.url.path.startswith(self.ALLOWED_PREFIXES):
             return await call_next(request)
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": "Configuração inicial necessária"}, status_code=409)
         if request.method in {"GET", "HEAD"}:
             return RedirectResponse("/setup", status_code=303)
         return PlainTextResponse("Configuração inicial necessária", status_code=409)
@@ -215,7 +220,7 @@ class RequestGuardMiddleware:
             return
         path = scope.get("path", "")
         method = scope.get("method", "GET").upper()
-        if method in UNSAFE_METHODS and not path.startswith("/backup/restore"):
+        if method in UNSAFE_METHODS and path not in {"/backup/restore", "/api/backup/restore"}:
             await self._guard_unsafe(scope, receive, send, path)
             return
         if method == "GET" and path == "/admin/logout" and not self._logout_token_ok(scope):

@@ -1,6 +1,6 @@
 [project]
 name = "imovel-scrapper"
-version = "0.8.0"
+version = "0.9.0"
 description = "Aggregate for-sale real estate listings in Rio Claro/SP from portals and local agencies"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -46,8 +46,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 imovel = [
-    "web/templates/*.html",
-    "web/templates/partials/*.html",
+    "web/dist/index.html",
+    "web/dist/assets/*",
     "web/static/*",
 ]
 
