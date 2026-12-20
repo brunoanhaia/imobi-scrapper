@@ -50,7 +50,7 @@ RUN apt-get update \
         sqlalchemy[asyncio]==2.1.10 \
         tenacity==9.2.1 \
         typer==0.29.2 \
-        uvicorn[standard]==0.54.0 \
+        uvicorn[standard]==0.56.0 \
     && pip install --only-binary :all: --no-cache-dir "setuptools==84.2.1" \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')/site-packages"
