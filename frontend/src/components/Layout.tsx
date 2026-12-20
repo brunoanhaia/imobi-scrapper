@@ -4,17 +4,29 @@ import {
   BottomNavigation,
   BottomNavigationAction,
   Box,
-  Button,
   Container,
+  Divider,
+  Drawer,
+  IconButton,
   Link as MuiLink,
-  Stack,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
   Toolbar,
   Typography,
 } from '@mui/material';
+import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSettingsRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded';
+import InfoRoundedIcon from '@mui/icons-material/InfoRounded';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
+import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
+import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
+import { useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
 import { useOfflineQueue, useSession, useToast } from '../state';
 import type { Callback } from '../callbacks';
@@ -80,11 +92,17 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
   const { session, logout } = useSession();
   const { online } = useOfflineQueue();
   const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
   const carried = carryQuery(location.search);
   const mode = modeForPath(location.pathname);
   const activeTab = TABS.find((tab) => mode !== undefined && tab.modes.includes(mode))?.to ?? null;
 
+  const closeMenu = () => {
+    setMenuOpen(false);
+  };
+
   const handleLogout = () => {
+    closeMenu();
     void logout().catch(() => {
       showToast('Não foi possível sair. Tente novamente.');
     });
@@ -93,7 +111,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
   return (
     <>
       <AppBar position="sticky">
-        <Toolbar sx={{ gap: 1 }}>
+        <Toolbar>
           <MuiLink
             component={RouterLink}
             to="/novos"
@@ -101,48 +119,70 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
             color="inherit"
             sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0, mr: 'auto' }}
           >
-            <Typography variant="subtitle2" noWrap component="span">
+            <Typography variant="subtitle1" noWrap component="span">
               Imóveis Rio Claro
             </Typography>
-            <Typography variant="caption" component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+            <Typography variant="caption" component="span">
               v{session?.version}
             </Typography>
           </MuiLink>
-
-          {session?.authenticated ? (
-            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
-              <MuiLink component={RouterLink} to="/status" color="inherit" underline="hover" variant="body2">
-                status
-              </MuiLink>
-              <MuiLink component={RouterLink} to="/configuracoes/telegram" color="inherit" underline="hover" variant="body2">
-                telegram
-              </MuiLink>
-              {session.backup_enabled && (
-                <MuiLink component={RouterLink} to="/backup" color="inherit" underline="hover" variant="body2">
-                  backup
-                </MuiLink>
-              )}
-              <Box
-                component="form"
-                className="logout-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  handleLogout();
-                }}
-                sx={{ m: 0 }}
-              >
-                <Button type="submit" color="inherit" size="small">
-                  sair
-                </Button>
-              </Box>
-            </Stack>
-          ) : (
-            <Button component="a" href="/admin/login" color="inherit" size="small">
-              admin
-            </Button>
-          )}
+          <IconButton
+            color="inherit"
+            edge="end"
+            aria-label="Abrir menu"
+            onClick={() => {
+              setMenuOpen(true);
+            }}
+          >
+            <MenuRoundedIcon />
+          </IconButton>
         </Toolbar>
       </AppBar>
+
+      <Drawer anchor="right" open={menuOpen} onClose={closeMenu}>
+        <Box role="presentation" sx={{ width: 260 }}>
+          <List>
+            {session?.authenticated ? (
+              <>
+                <ListItemButton component={RouterLink} to="/status" onClick={closeMenu}>
+                  <ListItemIcon>
+                    <InfoRoundedIcon />
+                  </ListItemIcon>
+                  <ListItemText primary="status" />
+                </ListItemButton>
+                <ListItemButton component={RouterLink} to="/configuracoes/telegram" onClick={closeMenu}>
+                  <ListItemIcon>
+                    <SendRoundedIcon />
+                  </ListItemIcon>
+                  <ListItemText primary="telegram" />
+                </ListItemButton>
+                {session.backup_enabled && (
+                  <ListItemButton component={RouterLink} to="/backup" onClick={closeMenu}>
+                    <ListItemIcon>
+                      <StorageRoundedIcon />
+                    </ListItemIcon>
+                    <ListItemText primary="backup" />
+                  </ListItemButton>
+                )}
+                <Divider />
+                <ListItemButton onClick={handleLogout}>
+                  <ListItemIcon>
+                    <LogoutRoundedIcon />
+                  </ListItemIcon>
+                  <ListItemText primary="sair" />
+                </ListItemButton>
+              </>
+            ) : (
+              <ListItemButton component="a" href="/admin/login" onClick={closeMenu}>
+                <ListItemIcon>
+                  <AdminPanelSettingsRoundedIcon />
+                </ListItemIcon>
+                <ListItemText primary="admin" />
+              </ListItemButton>
+            )}
+          </List>
+        </Box>
+      </Drawer>
 
       {!online && (
         <Alert id="offline-banner" severity="warning">
