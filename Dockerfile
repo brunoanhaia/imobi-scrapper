@@ -1,4 +1,13 @@
 # syntax=docker/dockerfile:1
+# Build the SPA in a separate stage; the runtime images keep Node out. The generated
+# src/imovel/web/dist bundle is not versioned and is copied into the Python image below.
+FROM docker.io/library/node:22-trixie-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY frontend/ ./
+RUN npm run build
+
 FROM docker.io/library/python:3.15-slim-trixie AS base
 
 ENV PYTHONUNBUFFERED=1 \
@@ -61,6 +70,7 @@ RUN apt-get update \
 COPY pyproject.toml README.md LICENSE alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
+COPY --from=frontend /app/src/imovel/web/dist ./src/imovel/web/dist
 COPY scripts/app-entrypoint.sh /app/app-entrypoint.sh
 RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && pip install --only-binary :all: --no-deps /tmp/wheels/imovel_scrapper-*.whl \
