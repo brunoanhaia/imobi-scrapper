@@ -9,7 +9,6 @@ exclude_paths:
   - "backups/**"
   - "data/**"
   - "frontend/package-lock.json"
-  - "src/imovel/web/dist/**"
 engines:
   pydocstyle:
     enabled: true

@@ -27,3 +27,5 @@ __pycache__
 opencode.json
 AGENTS.md
 GEMINI.md
+frontend/node_modules
+src/imovel/web/dist
