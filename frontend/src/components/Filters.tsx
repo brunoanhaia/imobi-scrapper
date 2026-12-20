@@ -336,22 +336,22 @@ export function FilterForm({
 }
 
 export function activeFilterCount(filters: FiltersPayload): number {
-  let count = 0;
-  if (filters.q) count += 1;
-  if (filters.min_price) count += 1;
-  if (filters.max_price) count += 1;
-  if (filters.bedrooms) count += 1;
-  if (filters.parking) count += 1;
-  if (filters.area_min) count += 1;
-  if (filters.land_min) count += 1;
-  if (filters.max_ppm2) count += 1;
-  if (filters.property_type) count += 1;
-  if (filters.source_id) count += 1;
-  count += filters.neighborhoods.length;
-  if (filters.new_only) count += 1;
-  if (filters.has_drop) count += 1;
-  if (filters.complete_only) count += 1;
-  return count;
+  const flags = [
+    filters.q,
+    filters.min_price,
+    filters.max_price,
+    filters.bedrooms,
+    filters.parking,
+    filters.area_min,
+    filters.land_min,
+    filters.max_ppm2,
+    filters.property_type,
+    filters.source_id,
+    filters.new_only,
+    filters.has_drop,
+    filters.complete_only,
+  ];
+  return flags.filter(Boolean).length + filters.neighborhoods.length;
 }
 
 interface SavedFiltersProps {
