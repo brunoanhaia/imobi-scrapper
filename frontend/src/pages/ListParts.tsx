@@ -390,13 +390,13 @@ export function ListCards({
         sentinelRef={sentinelRef}
         onRetryMore={onRetryMore}
       />
-      {empty && (
+      {empty && data && (
         <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
           <Stack spacing={2} sx={{ alignItems: 'center' }}>
             <Typography variant="h6" component="h2">
               Nenhum imóvel com esses filtros.
             </Typography>
-            {data?.filters.is_empty ? (
+            {data.filters.is_empty ? (
               <Button variant="contained" component={RouterLink} to="/deck">
                 Ir para o deck
               </Button>
