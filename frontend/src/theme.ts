@@ -55,7 +55,7 @@ const tokens = {
 } satisfies Record<string, TokenPair>;
 
 function buildPalette(mode: SchemeName): PaletteOptions {
-  const pick = (token: TokenPair) => token[mode];
+  const pick = (token: TokenPair) => (mode === 'light' ? token.light : token.dark);
   return {
     mode,
     primary: {
