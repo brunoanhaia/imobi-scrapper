@@ -19,18 +19,17 @@ import { api, ApiError } from '../api';
 import { formatDateTime } from '../format';
 import { useSession } from '../state';
 import type { TelegramSettings } from '../types';
-import { sectionPaperSx } from '../ui';
 
 function TelegramBadge({ data }: Readonly<{ data: TelegramSettings }>) {
-  if (data.ready) return <Chip size="small" label="ativo" color="success" />;
-  if (data.enabled) return <Chip size="small" label="incompleto" color="error" />;
+  if (data.ready) return <Chip size="small" label="ativo" />;
+  if (data.enabled) return <Chip size="small" label="incompleto" />;
   return <Chip size="small" label="inativo" />;
 }
 
 function TelegramStatus({ data, tz }: Readonly<{ data: TelegramSettings; tz: string }>) {
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <TelegramBadge data={data} />
         <Typography variant="body2">
           · Token: {data.token_source}
@@ -43,7 +42,7 @@ function TelegramStatus({ data, tz }: Readonly<{ data: TelegramSettings; tz: str
           {data.digest.error && (
             <>
               <br />
-              <Typography component="span" variant="caption" color="text.secondary">
+              <Typography component="span" variant="caption">
                 {data.digest.error}
               </Typography>
             </>
@@ -195,7 +194,7 @@ export function TelegramPage() {
         spacing={1}
         sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
       >
-        <Typography variant="h1" component="h1">
+        <Typography variant="h5" component="h1">
           Bot do Telegram
         </Typography>
         <MuiLink component={RouterLink} to="/status">
@@ -203,28 +202,23 @@ export function TelegramPage() {
         </MuiLink>
       </Stack>
       {settings.message && (
-        <Alert severity="success" sx={{ mb: 1.5 }}>
+        <Alert severity="success" sx={{ mb: 2 }}>
           {settings.message}
         </Alert>
       )}
       {settings.error && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           {settings.error}
         </Alert>
       )}
       {data?.env_disabled && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           Envio desabilitado pelo ambiente (<code>DIGEST_ENABLED=false</code>).
         </Alert>
       )}
       {data && <TelegramStatus data={data} tz={tz} />}
 
-      <Paper
-        component="form"
-        variant="outlined"
-        onSubmit={settings.save}
-        sx={{ ...sectionPaperSx, mb: 1.5 }}
-      >
+      <Paper component="form" variant="outlined" onSubmit={settings.save} sx={{ p: 2, mb: 2 }}>
         <Stack spacing={1.5}>
           <FormControlLabel
             control={
@@ -278,31 +272,26 @@ export function TelegramPage() {
             ))}
           </TextField>
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-            <Button variant="contained" type="submit" disabled={settings.busy} sx={{ bgcolor: 'success.light', color: 'success.dark' }}>
+            <Button variant="contained" type="submit" disabled={settings.busy}>
               Salvar
             </Button>
-            <Button variant="outlined" color="inherit" type="button" disabled={settings.busy} onClick={settings.test}>
+            <Button variant="outlined" type="button" disabled={settings.busy} onClick={settings.test}>
               Enviar teste
             </Button>
           </Stack>
         </Stack>
       </Paper>
 
-      <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
+      <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
-          <Button
-            variant="outlined"
-            disabled={settings.busy}
-            onClick={settings.disable}
-            sx={{ bgcolor: 'grey.200', color: 'grey.700', borderColor: 'grey.300' }}
-          >
+          <Button variant="outlined" disabled={settings.busy} onClick={settings.disable}>
             Desativar envio
           </Button>
-          <Button variant="outlined" color="inherit" disabled={settings.busy} onClick={settings.removeToken}>
+          <Button variant="outlined" disabled={settings.busy} onClick={settings.removeToken}>
             Remover token
           </Button>
         </Stack>
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2">
           Desativar mantém o token salvo; remover token apaga o segredo do banco.
         </Typography>
       </Paper>

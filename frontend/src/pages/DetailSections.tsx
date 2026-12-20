@@ -24,7 +24,6 @@ import type {
   useNoteForm,
   useTriageActions,
 } from './detailHooks';
-import { sectionPaperSx } from '../ui';
 
 export function DetailHeader({
   data,
@@ -36,15 +35,15 @@ export function DetailHeader({
   const { listing, triage } = data;
   return (
     <>
-      <Typography variant="h1" component="h1" sx={{ mt: 1, mb: 0.25 }}>
+      <Typography variant="h5" component="h1" sx={{ mt: 1 }}>
         {typeLabel(listing.property_type)} em {listing.neighborhood ?? 'Rio Claro'}
       </Typography>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mb: 1.5 }}>
-        <Typography component="strong" sx={{ fontSize: 24, fontWeight: 700 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mb: 2 }}>
+        <Typography variant="h5" component="strong">
           R$ {brl(listing.price)}
         </Typography>
         {listing.price_per_sqm && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2">
             R$ {brl(listing.price_per_sqm)}/m²
           </Typography>
         )}
@@ -76,7 +75,7 @@ export function NoteForm({
         event.preventDefault();
         void noteForm.saveNotes();
       }}
-      sx={{ ...sectionPaperSx, mb: 1.5 }}
+      sx={{ p: 2, mb: 2 }}
     >
       <TextField
         id="notes"
@@ -94,10 +93,9 @@ export function NoteForm({
       />
       <Button
         variant="outlined"
-        color="inherit"
         type="submit"
         disabled={noteForm.savingNotes}
-        sx={{ mt: 1, width: '100%' }}
+        sx={{ mt: 1 }}
       >
         Salvar nota
       </Button>
@@ -122,7 +120,7 @@ export function DetailBase({
       {extraFailed && (
         <Alert
           severity="warning"
-          sx={{ mb: 1.5 }}
+          sx={{ mb: 2 }}
           action={
             <Button size="small" color="inherit" onClick={onRetry}>
               Tentar novamente
@@ -133,7 +131,7 @@ export function DetailBase({
         </Alert>
       )}
       {gone && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           Este anúncio saiu do ar na imobiliária. Ele foi desativado aqui e não aparece mais nas
           listas.
         </Alert>
@@ -141,11 +139,11 @@ export function DetailBase({
       <Gallery photos={photos} />
       <Facts listing={listing} triage={triage} detail={detail} tz={tz} />
       {description && (
-        <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-          <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+        <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+          <Typography variant="h6" component="h2">
             Descrição
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>
             {description}
           </Typography>
         </Paper>
@@ -186,7 +184,7 @@ export function DetailEnriched({
       />
       <HistorySection history={history} tz={tz} />
       {remoteDetail?.error && !gone && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           Não foi possível carregar os detalhes desta página agora.
         </Alert>
       )}
@@ -198,14 +196,13 @@ export function DetailSiteLink({ data }: Readonly<{ data: DetailResponse }>) {
   const external = safeHttpUrl(data.listing.url);
   if (data.gone || external === '#') return null;
   return (
-    <Box sx={{ mb: 1.5 }}>
+    <Box sx={{ mb: 2 }}>
       <Button
         component="a"
         href={external}
         target="_blank"
         rel="noopener"
         variant="outlined"
-        color="inherit"
         startIcon={<OpenInNewRoundedIcon />}
       >
         Ver no site

@@ -34,7 +34,6 @@ import type {
   TriageDecision,
   TriageInfo,
 } from '../types';
-import { decisionButtonSx, sectionPaperSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
@@ -57,18 +56,18 @@ interface BackLinkProps {
 
 export function BackLink({ onBack }: Readonly<BackLinkProps>) {
   return (
-    <MuiLink
+    <Button
       className="back"
       href="/novos"
-      underline="none"
+      startIcon={<ArrowBackRoundedIcon />}
       onClick={(event) => {
         event.preventDefault();
         onBack();
       }}
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mb: 1, fontSize: 14 }}
+      sx={{ mb: 1 }}
     >
-      <ArrowBackRoundedIcon fontSize="small" /> voltar
-    </MuiLink>
+      voltar
+    </Button>
   );
 }
 
@@ -81,18 +80,15 @@ interface TriageButtonsProps {
 
 export function TriageButtons({ listingId, interested, busy, onDecide }: Readonly<TriageButtonsProps>) {
   return (
-    <Stack
-      direction="row"
-      spacing={1}
+    <Box
       id="triage-buttons"
       className="detail-actions"
-      sx={{ mb: 1.5 }}
+      sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, mb: 2 }}
     >
       {DECISIONS.map((decision) => (
         <Button
           key={decision}
-          variant="outlined"
-          className={interested === decision ? 'active' : undefined}
+          variant={interested === decision ? 'contained' : 'outlined'}
           data-decision={decision}
           data-listing-id={listingId}
           disabled={busy}
@@ -102,22 +98,23 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: Readonl
           onClick={() => {
             onDecide(decision);
           }}
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            py: 1,
-            ...decisionButtonSx(decision),
-            ...(interested === decision ? { outline: '2px solid currentColor', outlineOffset: 1 } : {}),
-          }}
         >
           <DecisionIcon decision={decision} />
         </Button>
       ))}
-    </Stack>
+    </Box>
   );
 }
 
 export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
+  const sx = {
+    flex: '0 0 88%',
+    width: '88%',
+    aspectRatio: '4 / 3',
+    objectFit: 'cover' as const,
+    scrollSnapAlign: 'center' as const,
+    display: 'block',
+  };
   if (photos.length === 0) {
     return (
       <Box
@@ -127,9 +124,7 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
           gap: 1,
           overflowX: 'auto',
           scrollSnapType: 'x mandatory',
-          borderRadius: '14px',
-          bgcolor: 'grey.200',
-          mb: 1.5,
+          mb: 2,
         }}
       >
         <Box
@@ -138,15 +133,7 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
           alt=""
           width={900}
           height={675}
-          sx={{
-            flex: '0 0 88%',
-            width: '88%',
-            aspectRatio: '4 / 3',
-            objectFit: 'cover',
-            scrollSnapAlign: 'center',
-            borderRadius: '14px',
-            display: 'block',
-          }}
+          sx={sx}
         />
       </Box>
     );
@@ -159,9 +146,7 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
         gap: 1,
         overflowX: 'auto',
         scrollSnapType: 'x mandatory',
-        borderRadius: '14px',
-        bgcolor: 'grey.200',
-        mb: 1.5,
+        mb: 2,
       }}
     >
       {photos.slice(0, 12).map((photo) => (
@@ -174,15 +159,7 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
           width={900}
           height={675}
           onError={handleImageFallback}
-          sx={{
-            flex: '0 0 88%',
-            width: '88%',
-            aspectRatio: '4 / 3',
-            objectFit: 'cover',
-            scrollSnapAlign: 'center',
-            borderRadius: '14px',
-            display: 'block',
-          }}
+          sx={sx}
         />
       ))}
     </Box>
@@ -222,38 +199,27 @@ export function Facts({ listing, triage, detail, tz }: Readonly<FactsProps>) {
       sx={{
         listStyle: 'none',
         m: 0,
-        mb: 1.5,
+        mb: 2,
         p: 0,
         display: 'grid',
         gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-        gap: '1px',
-        bgcolor: 'divider',
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: '14px',
-        overflow: 'hidden',
+        gap: 1,
       }}
     >
       {items.map(([label, value]) => (
-        <Box
+        <Paper
           component="li"
+          variant="outlined"
           key={label}
-          sx={{
-            bgcolor: 'background.paper',
-            px: 1.5,
-            py: 1.25,
-            display: 'flex',
-            justifyContent: 'space-between',
-            gap: 1,
-          }}
+          sx={{ px: 2, py: 1.5, display: 'flex', justifyContent: 'space-between', gap: 1 }}
         >
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2">
             {label}
           </Typography>
-          <Typography variant="body2" component="b" sx={{ fontWeight: 600, textAlign: 'right' }}>
+          <Typography variant="body2" component="b">
             {value}
           </Typography>
-        </Box>
+        </Paper>
       ))}
     </Box>
   );
@@ -262,8 +228,8 @@ export function Facts({ listing, triage, detail, tz }: Readonly<FactsProps>) {
 export function GroupSection({ group }: Readonly<{ group: GroupListing[] }>) {
   if (group.length === 0) return null;
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="h6" component="h2">
         Também anunciado em
       </Typography>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -276,14 +242,7 @@ export function GroupSection({ group }: Readonly<{ group: GroupListing[] }>) {
               direction="row"
               spacing={1}
               useFlexGap
-              sx={{
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                py: 1,
-                borderBottom: 1,
-                borderColor: 'divider',
-                '&:last-child': { borderBottom: 0, pb: 0 },
-              }}
+              sx={{ flexWrap: 'wrap', alignItems: 'center' }}
             >
               <Chip label={other.source_id} size="small" />
               <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
@@ -315,8 +274,8 @@ export function GroupSection({ group }: Readonly<{ group: GroupListing[] }>) {
 export function HistorySection({ history, tz }: Readonly<{ history: PricePoint[]; tz: string }>) {
   if (history.length <= 1) return null;
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="h6" component="h2">
         Histórico de preço
       </Typography>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -326,17 +285,10 @@ export function HistorySection({ history, tz }: Readonly<{ history: PricePoint[]
             key={`${point.seen_at ?? ''}-${index}`}
             direction="row"
             spacing={1}
-            sx={{
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              py: 1,
-              borderBottom: 1,
-              borderColor: 'divider',
-              '&:last-child': { borderBottom: 0, pb: 0 },
-            }}
+            sx={{ alignItems: 'center', justifyContent: 'space-between' }}
           >
             <Typography variant="body2">{formatDate(point.seen_at, tz)}</Typography>
-            <Typography variant="body2" component="b" sx={{ fontWeight: 600 }}>
+            <Typography variant="body2" component="b">
               R$ {brl(point.price)}
             </Typography>
           </Stack>
@@ -376,8 +328,8 @@ export function GroupCorrection({
   onSelectTarget,
 }: Readonly<GroupCorrectionProps>) {
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="h6" component="h2">
         Corrigir agrupamento
       </Typography>
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
@@ -404,12 +356,12 @@ export function GroupCorrection({
             onMergeInput(event.target.value);
           }}
         />
-        <Button variant="outlined" color="inherit" type="submit" sx={{ mt: 1 }}>
+        <Button variant="outlined" type="submit" sx={{ mt: 1 }}>
           Buscar
         </Button>
       </Box>
       {mergeTargets.length > 0 ? (
-        <Box component="form" onSubmit={onMerge} sx={{ mt: 1.5 }}>
+        <Box component="form" onSubmit={onMerge} sx={{ mt: 2 }}>
           <TextField
             select
             name="target_id"
@@ -427,7 +379,7 @@ export function GroupCorrection({
               </MenuItem>
             ))}
           </TextField>
-          <Button variant="outlined" color="inherit" type="submit" sx={{ mt: 1 }}>
+          <Button variant="outlined" type="submit" sx={{ mt: 1 }}>
             Mesclar
           </Button>
         </Box>

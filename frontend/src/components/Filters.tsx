@@ -4,6 +4,7 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
+  Badge,
   Box,
   Button,
   Checkbox,
@@ -20,7 +21,6 @@ import FilterListRoundedIcon from '@mui/icons-material/FilterListRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { FiltersPayload, Options, SavedFilter } from '../types';
-import { decisionButtonSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 interface FilterFormState {
@@ -40,7 +40,7 @@ interface FilterFormState {
   completeOnly: boolean;
 }
 
-type UpdateForm = <K extends keyof FilterFormState>(field: K, value: FilterFormState[K]) => void;
+type UpdateForm = <K extends keyof FilterFormState>(...args: [K, FilterFormState[K]]) => void;
 
 function textOrEmpty(value: string | null): string {
   return value ?? '';
@@ -348,9 +348,9 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
   return (
     <Stack spacing={1} sx={{ mt: 1 }}>
       {savedFilters.length > 0 && (
-        <Accordion variant="outlined" disableGutters sx={{ '&:before': { display: 'none' } }}>
+        <Accordion variant="outlined" disableGutters>
           <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
-            <Typography sx={{ fontWeight: 600 }}>Buscas salvas</Typography>
+            <Typography>Buscas salvas</Typography>
           </AccordionSummary>
           <AccordionDetails>
             <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -402,9 +402,9 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
         </Accordion>
       )}
 
-      <Accordion variant="outlined" disableGutters sx={{ '&:before': { display: 'none' } }}>
+      <Accordion variant="outlined" disableGutters>
         <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
-          <Typography sx={{ fontWeight: 600 }}>Salvar busca atual</Typography>
+          <Typography>Salvar busca atual</Typography>
         </AccordionSummary>
         <AccordionDetails>
           <Box component="form" onSubmit={handleSave}>
@@ -496,28 +496,19 @@ export function Filters({
           onChange={(_, expanded) => {
             setOpen(expanded);
           }}
-          sx={{ '&:before': { display: 'none' } }}
         >
           <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <FilterListRoundedIcon fontSize="small" color="action" />
-              <Typography sx={{ fontWeight: 600 }}>Filtros</Typography>
-              {!filters.is_empty && (
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    bgcolor: 'primary.main',
-                  }}
-                />
-              )}
+              <Badge variant="dot" invisible={filters.is_empty}>
+                <FilterListRoundedIcon fontSize="small" />
+              </Badge>
+              <Typography>Filtros</Typography>
             </Stack>
           </AccordionSummary>
           <AccordionDetails>
             <FilterFields form={form} update={update} options={options} />
             <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-              <Button type="submit" variant="contained" sx={decisionButtonSx('yes')}>
+              <Button type="submit" variant="contained">
                 Aplicar
               </Button>
               <Button type="button" variant="outlined" onClick={onClear}>

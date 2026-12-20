@@ -62,10 +62,10 @@ function AdminOnly({ children }: Readonly<{ children: ReactNode }>) {
       <Box sx={{ maxWidth: 400, mx: 'auto', mt: { xs: 4, sm: 8 } }}>
         <Paper variant="outlined" sx={{ p: 3 }}>
           <Stack spacing={2}>
-            <Typography variant="h1" component="h1">
+            <Typography variant="h5" component="h1">
               Acesso administrativo
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2">
               Entre na página administrativa para acessar esta área.
             </Typography>
             <Button component="a" href="/admin/login" variant="contained">

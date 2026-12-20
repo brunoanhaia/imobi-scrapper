@@ -21,47 +21,39 @@ import { api, ApiError } from '../api';
 import { formatDateTime } from '../format';
 import { useSession, useToast } from '../state';
 import type { DigestInfo, ImageStats, SourceHealth, StatusResponse } from '../types';
-import { sectionPaperSx } from '../ui';
 
 function SourceChip({ row }: Readonly<{ row: SourceHealth }>) {
   if (!row.enabled) return <Chip size="small" label="desligada" />;
-  if (row.verdict === 'ok') return <Chip size="small" label="ok" color="success" />;
-  if (row.verdict === 'missing') return <Chip size="small" label="sem run" color="error" />;
-  return <Chip size="small" label={row.verdict} color="error" />;
+  if (row.verdict === 'ok') return <Chip size="small" label="ok" />;
+  if (row.verdict === 'missing') return <Chip size="small" label="sem run" />;
+  return <Chip size="small" label={row.verdict} />;
 }
 
 function SourcesSection({ sources, tz }: Readonly<{ sources: SourceHealth[]; tz: string }>) {
   const withErrors = sources.filter((row) => row.error);
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         Fontes
       </Typography>
       <Stack spacing={1} sx={{ display: { xs: 'flex', sm: 'none' } }}>
         {sources.map((row) => (
-          <Box
-            key={row.id}
-            sx={{ p: 1.25, border: 1, borderColor: 'divider', borderRadius: '10px' }}
-          >
+          <Paper key={row.id} variant="outlined" sx={{ p: 2 }}>
             <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <Box sx={{ minWidth: 0 }}>
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {row.name}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {row.id}
-                </Typography>
+                <Typography variant="body2">{row.name}</Typography>
+                <Typography variant="caption">{row.id}</Typography>
               </Box>
               <SourceChip row={row} />
             </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+            <Typography variant="body2" sx={{ mt: 1 }}>
               Última coleta: {formatDateTime(row.last_run_at, tz)}
               {row.age_hours !== null && ` (${row.age_hours} h)`}
             </Typography>
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2">
               Kept: {row.kept} · Falhas: {row.failed_requests}
             </Typography>
-          </Box>
+          </Paper>
         ))}
       </Stack>
       <TableContainer sx={{ display: { xs: 'none', sm: 'block' } }}>
@@ -80,7 +72,7 @@ function SourcesSection({ sources, tz }: Readonly<{ sources: SourceHealth[]; tz:
               <TableRow key={row.id}>
                 <TableCell>
                   <Typography variant="body2">{row.name}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  <Typography variant="caption" sx={{ display: 'block' }}>
                     {row.id}
                   </Typography>
                 </TableCell>
@@ -100,9 +92,7 @@ function SourcesSection({ sources, tz }: Readonly<{ sources: SourceHealth[]; tz:
       </TableContainer>
       {withErrors.map((row) => (
         <Alert severity="warning" key={`${row.id}-error`} sx={{ mt: 1 }}>
-          <Typography variant="caption">
-            {row.id}: {row.error}
-          </Typography>
+          {row.id}: {row.error}
         </Alert>
       ))}
     </Paper>
@@ -118,8 +108,8 @@ interface ImagesSectionProps {
 function ImagesSection({ stats, clearing, onClear }: Readonly<ImagesSectionProps>) {
   const hasStats = Object.keys(stats).length > 0;
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         Imagens
       </Typography>
       {hasStats ? (
@@ -130,11 +120,11 @@ function ImagesSection({ stats, clearing, onClear }: Readonly<ImagesSectionProps
             {String(stats.rejected ?? 0)}
           </Typography>
           {stats.last_error && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            <Typography variant="body2" sx={{ mb: 1 }}>
               Último erro: {stats.last_error}
             </Typography>
           )}
-          <Button variant="outlined" color="inherit" disabled={clearing} onClick={onClear}>
+          <Button variant="outlined" disabled={clearing} onClick={onClear}>
             Limpar falhas de imagem
           </Button>
         </>
@@ -147,8 +137,8 @@ function ImagesSection({ stats, clearing, onClear }: Readonly<ImagesSectionProps
 
 function DigestSection({ digest, tz }: Readonly<{ digest: DigestInfo | null; tz: string }>) {
   return (
-    <Paper component="section" variant="outlined" sx={{ ...sectionPaperSx, mb: 1.5 }}>
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         Digest
       </Typography>
       {digest ? (
@@ -157,7 +147,7 @@ function DigestSection({ digest, tz }: Readonly<{ digest: DigestInfo | null; tz:
           {digest.error && (
             <>
               <br />
-              <Typography component="span" variant="caption" color="text.secondary">
+              <Typography component="span" variant="caption">
                 {digest.error}
               </Typography>
             </>
@@ -168,7 +158,7 @@ function DigestSection({ digest, tz }: Readonly<{ digest: DigestInfo | null; tz:
           Nenhum digest executado ainda.
         </Typography>
       )}
-      <Button component={RouterLink} to="/configuracoes/telegram" variant="outlined" color="inherit">
+      <Button component={RouterLink} to="/configuracoes/telegram" variant="outlined">
         Configurar Telegram
       </Button>
     </Paper>
@@ -229,9 +219,9 @@ export function StatusPage() {
       <Stack
         direction="row"
         spacing={1}
-        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
       >
-        <Typography variant="h1" component="h1">
+        <Typography variant="h5" component="h1">
           Status
         </Typography>
         <MuiLink component={RouterLink} to="/configuracoes/telegram">
@@ -239,7 +229,7 @@ export function StatusPage() {
         </MuiLink>
       </Stack>
       {data?.banner && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           {data.banner}
         </Alert>
       )}

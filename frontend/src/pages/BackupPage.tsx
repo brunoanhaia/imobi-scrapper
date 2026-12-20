@@ -8,6 +8,7 @@ import {
   Button,
   CircularProgress,
   Link as MuiLink,
+  Paper,
   Stack,
   TextField,
   Typography,
@@ -57,19 +58,14 @@ function SafetyItem({
   };
 
   return (
-    <Box
-      component="li"
-      sx={{ p: 1.25, border: 1, borderColor: 'divider', borderRadius: '10px', listStyle: 'none' }}
-    >
+    <Paper component="li" variant="outlined" sx={{ p: 2, listStyle: 'none' }}>
       <MuiLink href={`/api/backup/safety/${encodeURIComponent(item.name)}`}>{item.name}</MuiLink>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="body2">
         {formatDateTime(item.when, tz)} — {formatBytes(item.size)}
       </Typography>
-      <Accordion variant="outlined" disableGutters sx={{ mt: 1, '&:before': { display: 'none' } }}>
+      <Accordion variant="outlined" disableGutters sx={{ mt: 1 }}>
         <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Restaurar este dump
-          </Typography>
+          <Typography variant="body2">Restaurar este dump</Typography>
         </AccordionSummary>
         <AccordionDetails>
           <Box component="form" onSubmit={handleSubmit}>
@@ -94,19 +90,14 @@ function SafetyItem({
                 }}
               />
               {error && <Alert severity="warning">{error}</Alert>}
-              <Button
-                variant="outlined"
-                type="submit"
-                disabled={busy}
-                sx={{ bgcolor: 'grey.200', color: 'grey.700', borderColor: 'grey.300' }}
-              >
+              <Button variant="outlined" type="submit" disabled={busy}>
                 {busy ? 'Processando…' : 'Restaurar safety dump'}
               </Button>
             </Stack>
           </Box>
         </AccordionDetails>
       </Accordion>
-    </Box>
+    </Paper>
   );
 }
 
@@ -172,7 +163,7 @@ function BackupRestoreForm({
     <Box component="form" onSubmit={handleSubmit} sx={{ mb: 2 }}>
       <Stack spacing={1.5}>
         <Box>
-          <Button variant="outlined" color="inherit" component="label">
+          <Button variant="outlined" component="label">
             Escolher arquivo .dump (máx. {maxMb} MB)
             <input
               ref={fileRef}
@@ -185,7 +176,7 @@ function BackupRestoreForm({
               }}
             />
           </Button>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          <Typography variant="body2" sx={{ mt: 1 }}>
             {file ? file.name : 'Nenhum arquivo escolhido'}
           </Typography>
         </Box>
@@ -209,12 +200,7 @@ function BackupRestoreForm({
           }}
         />
         <Box>
-          <Button
-            variant="outlined"
-            type="submit"
-            disabled={busy}
-            sx={{ bgcolor: 'grey.200', color: 'grey.700', borderColor: 'grey.300' }}
-          >
+          <Button variant="outlined" type="submit" disabled={busy}>
             {busy ? 'Processando…' : 'Restaurar'}
           </Button>
         </Box>
@@ -282,7 +268,7 @@ export function BackupPage() {
 
   return (
     <Box sx={{ maxWidth: 680, mx: 'auto', py: 2 }}>
-      <Typography variant="h1" component="h1" sx={{ mb: 1 }}>
+      <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
         Backup
       </Typography>
       <Typography variant="body2" sx={{ mb: 1.5 }}>
@@ -295,12 +281,12 @@ export function BackupPage() {
         onClick={() => {
           void download();
         }}
-        sx={{ bgcolor: 'success.light', color: 'success.dark', mb: 2 }}
+        sx={{ mb: 2 }}
       >
         Baixar backup agora
       </Button>
 
-      <Typography variant="h2" component="h2" sx={{ mb: 1 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         Restaurar backup
       </Typography>
       <Alert severity="warning" sx={{ mb: 1.5 }}>
@@ -327,7 +313,7 @@ export function BackupPage() {
 
       {info && info.safety.length > 0 && (
         <>
-          <Typography variant="h2" component="h2" sx={{ mt: 2, mb: 1 }}>
+          <Typography variant="h6" component="h2" sx={{ mt: 2, mb: 1 }}>
             Safety dumps
           </Typography>
           <Typography variant="body2" sx={{ mb: 1.5 }}>

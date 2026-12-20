@@ -13,11 +13,12 @@ files under `frontend/src/` before editing.
 1. Keep the SPA as a Vite + React + TypeScript + MUI app. Source lives in `frontend/`; the
    generated bundle in `src/imovel/web/dist/` is **not versioned** and is built by Docker/CI and
    local scripts.
-2. Use **pure MUI components** from `@mui/material` and icons from `@mui/icons-material`, styled
-   through the shared theme in `frontend/src/theme.ts` (`ThemeProvider`/`CssBaseline`). Prefer
-   `sx` and theme tokens over custom CSS; do not reintroduce legacy CSS files or ESLint disables.
-   Note that MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`, `flexWrap`,
-   `fontWeight`, `gap`) rather than direct component props.
+2. Use **pure MUI components** from `@mui/material` and icons from `@mui/icons-material` with the
+   default MUI theme (`ThemeProvider`/`CssBaseline`). Avoid custom CSS, style overrides and color
+   changes on MUI components unless strictly necessary; use MUI variants/severity props and
+   layout-only `sx` (e.g. grid/flex/position). Do not reintroduce legacy CSS files or ESLint
+   disables. Note that MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`,
+   `flexWrap`, `gap`) rather than direct component props.
 3. Build and lint locally before running the Python suite or starting the server:
    ```bash
    cd frontend

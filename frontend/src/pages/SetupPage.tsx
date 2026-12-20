@@ -61,19 +61,19 @@ export function SetupPage() {
 
   return (
     <>
-      <AppBar position="sticky" sx={{ bgcolor: '#0f172a', color: 'common.white', border: 0 }}>
-        <Toolbar sx={{ minHeight: 56, px: { xs: 1.5, sm: 2 } }}>
-          <Typography component="span" sx={{ fontWeight: 700, fontSize: { xs: '0.95rem', sm: '1.05rem' } }}>
+      <AppBar position="sticky">
+        <Toolbar>
+          <Typography variant="subtitle2" component="span">
             Imóveis Rio Claro
           </Typography>
         </Toolbar>
       </AppBar>
-      <Container maxWidth="xs" sx={{ pt: { xs: 3, sm: 6 } }}>
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3 } }}>
-          <Typography variant="h1" component="h1" sx={{ mb: 1 }}>
+      <Container maxWidth="xs" sx={{ pt: 4 }}>
+        <Paper variant="outlined" sx={{ p: 3 }}>
+          <Typography variant="h5" component="h1" sx={{ mb: 1 }}>
             Configuração inicial
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          <Typography variant="body2" sx={{ mb: 2 }}>
             Crie a conta de administrador. Este formulário fica disponível apenas até a primeira
             conta ser criada.
           </Typography>
@@ -127,12 +127,7 @@ export function SetupPage() {
                 helperText="O token fica em /app/data/setup_token no volume de estado. No container: docker compose exec app cat /app/data/setup_token."
               />
               {error && <Alert severity="warning">{error}</Alert>}
-              <Button
-                variant="contained"
-                type="submit"
-                disabled={busy}
-                sx={{ bgcolor: 'success.light', color: 'success.dark' }}
-              >
+              <Button variant="contained" type="submit" disabled={busy}>
                 Criar administrador
               </Button>
             </Stack>

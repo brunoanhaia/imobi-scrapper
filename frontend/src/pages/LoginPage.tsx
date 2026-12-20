@@ -69,8 +69,8 @@ export function LoginPage() {
 
   return (
     <>
-      <AppBar position="sticky" sx={{ bgcolor: '#0f172a', color: 'common.white', border: 0 }}>
-        <Toolbar sx={{ minHeight: 56, px: { xs: 1.5, sm: 2 } }}>
+      <AppBar position="sticky">
+        <Toolbar>
           <MuiLink
             component={RouterLink}
             to="/novos"
@@ -78,22 +78,22 @@ export function LoginPage() {
             color="inherit"
             sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}
           >
-            <Typography component="span" sx={{ fontWeight: 700, fontSize: { xs: '0.95rem', sm: '1.05rem' } }}>
+            <Typography variant="subtitle2" component="span">
               Imóveis Rio Claro
             </Typography>
             <Typography
               component="span"
               variant="caption"
-              sx={{ display: { xs: 'none', sm: 'inline' }, opacity: 0.7 }}
+              sx={{ display: { xs: 'none', sm: 'inline' } }}
             >
               v{session?.version ?? ''}
             </Typography>
           </MuiLink>
         </Toolbar>
       </AppBar>
-      <Container maxWidth="xs" sx={{ pt: { xs: 4, sm: 8 } }}>
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3 } }}>
-          <Typography variant="h1" component="h1" sx={{ mb: 2 }}>
+      <Container maxWidth="xs" sx={{ pt: 4 }}>
+        <Paper variant="outlined" sx={{ p: 3 }}>
+          <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
             Entrar
           </Typography>
           <Box component="form" onSubmit={handleSubmit}>
@@ -120,12 +120,7 @@ export function LoginPage() {
                 }}
               />
               {error && <Alert severity="warning">{error}</Alert>}
-              <Button
-                variant="contained"
-                type="submit"
-                disabled={busy}
-                sx={{ bgcolor: 'success.light', color: 'success.dark' }}
-              >
+              <Button variant="contained" type="submit" disabled={busy}>
                 Entrar
               </Button>
             </Stack>

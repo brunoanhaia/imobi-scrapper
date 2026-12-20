@@ -196,9 +196,7 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
         open={Boolean(message)}
         onClose={hideToast}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        sx={{
-          bottom: { xs: 'calc(68px + env(safe-area-inset-bottom)) !important', sm: '24px !important' },
-        }}
+        sx={{ bottom: { xs: '72px !important', sm: '24px !important' } }}
       >
         <Alert
           id="toast"
@@ -219,10 +217,6 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
               </Button>
             ) : undefined
           }
-          sx={{
-            width: '100%',
-            ...(tone === 'dark' && { bgcolor: '#0f172a', color: 'common.white' }),
-          }}
         >
           {message}
         </Alert>

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { keyframes } from '@emotion/react';
 import {
   Alert,
   Box,
@@ -40,11 +39,6 @@ import {
 import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
 import type { Callback } from '../callbacks';
-
-const flashFade = keyframes`
-  0%, 82% { opacity: 1; }
-  100% { opacity: 0; visibility: hidden; pointer-events: none; }
-`;
 
 function savedLabel(tone: TriageDecision): string {
   if (tone === 'yes') return 'Interessa';
@@ -129,10 +123,10 @@ function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>
       }}
     >
       <Box>
-        <Typography variant="h1" component="h1">
+        <Typography variant="h5" component="h1">
           Descobrir
         </Typography>
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2">
           <Box component="span" id="deck-progress">
             {total}
           </Box>{' '}
@@ -145,7 +139,6 @@ function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>
           to={`/novos${suffix}`}
           title="Ver em lista"
           aria-label="Ver em lista"
-          sx={{ border: 1, borderColor: 'divider' }}
         >
           <FormatListBulletedRoundedIcon />
         </IconButton>
@@ -154,7 +147,6 @@ function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>
           to={`/deck${suffix}`}
           title="Modo deck"
           aria-label="Modo deck"
-          sx={{ border: 1, borderColor: 'primary.main' }}
         >
           <StyleRoundedIcon />
         </IconButton>
@@ -185,15 +177,7 @@ function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () =
           </Button>
         ) : undefined
       }
-      sx={{
-        position: 'absolute',
-        top: 10,
-        left: 10,
-        right: 10,
-        zIndex: 30,
-        boxShadow: '0 8px 20px rgba(15, 23, 42, 0.18)',
-        animation: flash.tone === 'error' ? 'none' : `${flashFade} 6s forwards`,
-      }}
+      sx={{ position: 'absolute', top: 10, left: 10, right: 10, zIndex: 30 }}
     >
       {flash.tone === 'error' ? (
         <span>Não deu para salvar. Tente de novo.</span>
@@ -268,7 +252,7 @@ function DeckStage({
         </Stack>
       )}
       {!loading && data?.cards.length === 0 && (
-        <Typography color="text.secondary" sx={{ p: 4, textAlign: 'center' }}>
+        <Typography sx={{ p: 4, textAlign: 'center' }}>
           Nenhum imóvel novo com esses filtros.
         </Typography>
       )}

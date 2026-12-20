@@ -92,82 +92,33 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
 
   return (
     <>
-      <AppBar
-        position="sticky"
-        sx={{ bgcolor: '#0f172a', color: 'common.white', border: 0 }}
-      >
-        <Toolbar
-          sx={{
-            minHeight: { xs: 56, sm: 64 },
-            px: { xs: 1.5, sm: 2 },
-            gap: 1,
-          }}
-        >
+      <AppBar position="sticky">
+        <Toolbar sx={{ gap: 1 }}>
           <MuiLink
             component={RouterLink}
             to="/novos"
             underline="none"
             color="inherit"
-            sx={{
-              display: 'flex',
-              alignItems: 'baseline',
-              gap: 0.5,
-              minWidth: 0,
-              mr: 'auto',
-            }}
+            sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0, mr: 'auto' }}
           >
-            <Typography
-              component="span"
-              noWrap
-              sx={{
-                fontWeight: 700,
-                letterSpacing: '.2px',
-                fontSize: { xs: '0.88rem', sm: '1.05rem' },
-              }}
-            >
+            <Typography variant="subtitle2" noWrap component="span">
               Imóveis Rio Claro
             </Typography>
-            <Typography
-              component="span"
-              variant="caption"
-              sx={{
-                display: { xs: 'none', sm: 'inline' },
-                opacity: 0.7,
-                flexShrink: 0,
-              }}
-            >
+            <Typography variant="caption" component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
               v{session?.version}
             </Typography>
           </MuiLink>
 
           {session?.authenticated ? (
-            <Stack direction="row" spacing={{ xs: 0.25, sm: 0.5 }} sx={{ alignItems: 'center', flexShrink: 0 }}>
-              <MuiLink
-                component={RouterLink}
-                to="/status"
-                color="inherit"
-                underline="hover"
-                sx={{ px: { xs: 0.25, sm: 1 }, py: 0.75, fontSize: { xs: 12, sm: 14 } }}
-              >
+            <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
+              <MuiLink component={RouterLink} to="/status" color="inherit" underline="hover" variant="body2">
                 status
               </MuiLink>
-              <MuiLink
-                component={RouterLink}
-                to="/configuracoes/telegram"
-                color="inherit"
-                underline="hover"
-                sx={{ px: { xs: 0.25, sm: 1 }, py: 0.75, fontSize: { xs: 12, sm: 14 } }}
-              >
+              <MuiLink component={RouterLink} to="/configuracoes/telegram" color="inherit" underline="hover" variant="body2">
                 telegram
               </MuiLink>
               {session.backup_enabled && (
-                <MuiLink
-                  component={RouterLink}
-                  to="/backup"
-                  color="inherit"
-                  underline="hover"
-                  sx={{ px: { xs: 0.25, sm: 1 }, py: 0.75, fontSize: { xs: 12, sm: 14 } }}
-                >
+                <MuiLink component={RouterLink} to="/backup" color="inherit" underline="hover" variant="body2">
                   backup
                 </MuiLink>
               )}
@@ -180,30 +131,13 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
                 }}
                 sx={{ m: 0 }}
               >
-                <Button
-                  type="submit"
-                  color="inherit"
-                  size="small"
-                  sx={{
-                    minHeight: 36,
-                    minWidth: 0,
-                    px: { xs: 0.25, sm: 1 },
-                    fontSize: { xs: 12, sm: 14 },
-                    color: 'rgba(203, 213, 225, 0.95)',
-                  }}
-                >
+                <Button type="submit" color="inherit" size="small">
                   sair
                 </Button>
               </Box>
             </Stack>
           ) : (
-            <Button
-              component="a"
-              href="/admin/login"
-              color="inherit"
-              size="small"
-              sx={{ minHeight: 36, px: 1, fontSize: 13 }}
-            >
+            <Button component="a" href="/admin/login" color="inherit" size="small">
               admin
             </Button>
           )}
@@ -211,11 +145,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
       </AppBar>
 
       {!online && (
-        <Alert
-          id="offline-banner"
-          severity="warning"
-          sx={{ borderRadius: 0, justifyContent: 'center', py: 0.5 }}
-        >
+        <Alert id="offline-banner" severity="warning">
           Sem conexão — as decisões ficam guardadas e são enviadas quando a rede voltar.
         </Alert>
       )}
@@ -224,7 +154,6 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         <Alert
           severity="warning"
           role="alert"
-          sx={{ maxWidth: 720, mx: 'auto', mt: 1.5, px: 1.5 }}
           action={
             <MuiLink component={RouterLink} to="/status" color="inherit" underline="always">
               ver status
@@ -235,16 +164,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         </Alert>
       )}
 
-      <Container
-        component="main"
-        maxWidth="md"
-        sx={{
-          maxWidth: 720,
-          px: { xs: 1.5, sm: 2 },
-          pt: 1.5,
-          pb: 'calc(80px + env(safe-area-inset-bottom))',
-        }}
-      >
+      <Container component="main" maxWidth="md" sx={{ pt: 1.5, pb: 10 }}>
         <Outlet context={{ setHealthBanner } satisfies LayoutContext} />
       </Container>
 
@@ -252,38 +172,9 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         component="nav"
         className="tabbar"
         aria-label="Navegação principal"
-        sx={{
-          position: 'fixed',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          zIndex: (theme) => theme.zIndex.appBar,
-          borderTop: 1,
-          borderColor: 'divider',
-          bgcolor: 'background.paper',
-          pb: 'env(safe-area-inset-bottom)',
-        }}
+        sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: (theme) => theme.zIndex.appBar }}
       >
-        <BottomNavigation
-          value={activeTab}
-          showLabels
-          sx={{
-            height: 56,
-            bgcolor: 'transparent',
-            '& .MuiBottomNavigationAction-root': {
-              minWidth: 0,
-              px: 0,
-              color: 'text.secondary',
-            },
-            '& .MuiBottomNavigationAction-label': {
-              fontSize: { xs: '0.68rem', sm: '0.78rem' },
-              whiteSpace: 'nowrap',
-            },
-            '& .MuiSvgIcon-root': {
-              fontSize: { xs: 20, sm: 24 },
-            },
-          }}
-        >
+        <BottomNavigation value={activeTab} showLabels>
           {TABS.map((tab) => (
             <BottomNavigationAction
               key={tab.to}

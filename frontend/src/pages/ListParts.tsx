@@ -32,7 +32,6 @@ import type {
 } from '../types';
 import { buildSortLinks, type BulkNotice } from './listHelpers';
 import type { useBulkActions } from './listHooks';
-import { decisionButtonSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 export function ListHeader({
@@ -62,11 +61,11 @@ export function ListHeader({
         useFlexGap
         sx={{ flexWrap: 'wrap', alignItems: 'center', rowGap: 0.75 }}
       >
-        <Typography variant="h1" component="h1" sx={{ mr: 'auto', display: 'flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap' }}>
+        <Typography variant="h5" component="h1" sx={{ mr: 'auto' }}>
           {title}{' '}
-          <Box component="span" id="listing-count" sx={{ color: 'text.secondary', fontSize: '0.9rem', fontWeight: 400 }}>
+          <Typography component="span" variant="body2" id="listing-count">
             {total}
-          </Box>{' '}
+          </Typography>{' '}
           {noun}
         </Typography>
         <IconButton
@@ -74,7 +73,6 @@ export function ListHeader({
           to={deckHref}
           title="Modo deck"
           aria-label="Modo deck"
-          sx={{ border: 1, borderColor: 'divider' }}
         >
           <StyleRoundedIcon />
         </IconButton>
@@ -84,7 +82,6 @@ export function ListHeader({
           onClick={(event) => {
             setExportAnchor(event.currentTarget);
           }}
-          sx={{ border: 1, borderColor: 'divider' }}
         >
           <FileDownloadRoundedIcon />
         </IconButton>
@@ -115,18 +112,13 @@ export function ListHeader({
           </MenuItem>
         </Menu>
         <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexBasis: { xs: '100%', sm: 'auto' } }}>
-          <SwapVertRoundedIcon fontSize="small" color="action" />
+          <SwapVertRoundedIcon fontSize="small" />
           {sortLinks.map((item) => (
             <MuiLink
               key={item.key}
               component={RouterLink}
               to={item.href}
-              underline="none"
-              sx={{
-                fontSize: 13,
-                fontWeight: sort === item.key ? 700 : 400,
-                color: sort === item.key ? 'text.primary' : 'text.secondary',
-              }}
+              underline={sort === item.key ? 'always' : 'hover'}
             >
               {item.label}
             </MuiLink>
@@ -143,12 +135,12 @@ interface BulkPanelProps {
 
 export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
   return (
-    <Accordion variant="outlined" disableGutters sx={{ '&:before': { display: 'none' } }}>
+    <Accordion variant="outlined" disableGutters>
       <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
-        <Typography sx={{ fontWeight: 600 }}>Ações em lote</Typography>
+        <Typography>Ações em lote</Typography>
       </AccordionSummary>
       <AccordionDetails>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        <Typography variant="body2" sx={{ mb: 1 }}>
           Aplica aos imóveis não vistos com os filtros atuais. Você confirma a quantidade na próxima
           tela.
         </Typography>
@@ -159,7 +151,6 @@ export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
             onClick={() => {
               onPreview('yes');
             }}
-            sx={decisionButtonSx('yes')}
           >
             Aprovar todos
           </Button>
@@ -169,7 +160,6 @@ export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
             onClick={() => {
               onPreview('no');
             }}
-            sx={decisionButtonSx('no')}
           >
             Remover todos
           </Button>
@@ -179,7 +169,6 @@ export function BulkPanel({ onPreview }: Readonly<BulkPanelProps>) {
             onClick={() => {
               onPreview('maybe');
             }}
-            sx={decisionButtonSx('maybe')}
           >
             Marcar todos como talvez
           </Button>
@@ -202,7 +191,7 @@ export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: 
   const message = error ?? preview.error;
   return (
     <Paper variant="outlined" component="section" sx={{ p: 2 }} aria-live="polite">
-      <Typography variant="h2" component="h2">
+      <Typography variant="h6" component="h2">
         {preview.decision_label}: {preview.count} {noun}
       </Typography>
       {message && (
@@ -211,15 +200,10 @@ export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: 
         </Alert>
       )}
       <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-        <Button
-          variant="outlined"
-          disabled={busy || preview.too_many}
-          onClick={onConfirm}
-          sx={decisionButtonSx(preview.decision)}
-        >
+        <Button variant="contained" disabled={busy || preview.too_many} onClick={onConfirm}>
           Confirmar
         </Button>
-        <Button variant="outlined" color="inherit" disabled={busy} onClick={onCancel}>
+        <Button variant="outlined" disabled={busy} onClick={onCancel}>
           Cancelar
         </Button>
       </Stack>
@@ -302,7 +286,7 @@ export function PaginationFooter({
   if (loading || !data || !canPaginate) return null;
   if (data.has_next && !moreFailed) {
     return (
-      <Box ref={sentinelRef} sx={{ py: 1.5, textAlign: 'center', color: 'text.secondary' }}>
+      <Box ref={sentinelRef} sx={{ py: 1.5, textAlign: 'center' }}>
         {loadingMore ? <CircularProgress size={20} /> : <Typography variant="body2">…</Typography>}
       </Box>
     );
@@ -355,7 +339,7 @@ export function ListCards({
         onRetryMore={onRetryMore}
       />
       {empty && (
-        <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
+        <Typography sx={{ py: 4, textAlign: 'center' }}>
           Nenhum imóvel com esses filtros.
         </Typography>
       )}

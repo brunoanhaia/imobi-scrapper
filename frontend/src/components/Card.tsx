@@ -17,7 +17,6 @@ import { Link as RouterLink } from 'react-router-dom';
 import type { DomImage } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card as CardData, Interested, TriageDecision } from '../types';
-import { decisionButtonSx, mediaOverlayChipSx } from '../ui';
 import type { Callback } from '../callbacks';
 
 const DECISIONS = ['no', 'maybe', 'yes'] as const;
@@ -53,61 +52,53 @@ function SourceBadges({ sourceId, count }: Readonly<{ sourceId: string; count: n
       <Chip
         label={sourceId}
         size="small"
-        sx={{ ...mediaOverlayChipSx, left: 8, bottom: 8 }}
+        sx={{ position: 'absolute', left: 8, bottom: 8 }}
       />
       {count > 1 && (
         <Chip
           label={`${count} sites`}
           size="small"
-          sx={{
-            ...mediaOverlayChipSx,
-            right: 8,
-            bottom: 8,
-            bgcolor: 'rgba(29, 78, 216, 0.9)',
-          }}
+          sx={{ position: 'absolute', right: 8, bottom: 8 }}
         />
       )}
     </>
   );
 }
 
+function PriceDropBadge({ drop }: Readonly<{ drop: number | null }>) {
+  if (drop === null || drop <= 0) return null;
+  return <Chip size="small" label={`↓ R$ ${brl(drop)}`} />;
+}
+
+function Ppm2Badge({ delta }: Readonly<{ delta: number | null }>) {
+  if (delta === null || delta >= -5) return null;
+  return <Chip size="small" label={`${Math.abs(Math.round(delta))}% abaixo`} />;
+}
+
+function FlagBadges({ card }: Readonly<{ card: CardData }>) {
+  return (
+    <>
+      {card.has_notes && <Chip size="small" label="nota" title={card.notes_preview} />}
+      {!card.is_active && <Chip size="small" label="fora do ar" />}
+      {card.is_stale && <Chip size="small" label="antigo" />}
+    </>
+  );
+}
+
 function CardBadges({ card }: Readonly<{ card: CardData }>) {
-  const drop = card.price_drop;
   return (
     <>
       <SourceBadges sourceId={card.source_id} count={card.sources_count} />
       <Stack
         direction="row"
-        sx={{ gap: 0.5, flexWrap: 'wrap', position: 'absolute', top: 8, left: 8, right: 8 }}
+        spacing={0.5}
+        sx={{ position: 'absolute', top: 8, left: 8, right: 8, flexWrap: 'wrap' }}
       >
-        {card.interested && (
-          <Chip
-            size="small"
-            label={pickedLabel(card.interested)}
-            color={
-              card.interested === 'yes'
-                ? 'success'
-                : card.interested === 'maybe'
-                  ? 'warning'
-                  : 'default'
-            }
-            sx={{ fontWeight: 700 }}
-          />
-        )}
-        {card.is_new && <Chip size="small" label="novo" color="success" />}
-        {drop !== null && drop > 0 && (
-          <Chip size="small" label={`↓ R$ ${brl(drop)}`} color="warning" />
-        )}
-        {card.ppm2_delta_pct !== null && card.ppm2_delta_pct < -5 && (
-          <Chip
-            size="small"
-            label={`${Math.abs(Math.round(card.ppm2_delta_pct))}% abaixo`}
-            color="warning"
-          />
-        )}
-        {card.has_notes && <Chip size="small" label="nota" color="primary" title={card.notes_preview} />}
-        {!card.is_active && <Chip size="small" label="fora do ar" />}
-        {card.is_stale && <Chip size="small" label="antigo" />}
+        {card.interested && <Chip size="small" label={pickedLabel(card.interested)} />}
+        {card.is_new && <Chip size="small" label="novo" />}
+        <PriceDropBadge drop={card.price_drop} />
+        <Ppm2Badge delta={card.ppm2_delta_pct} />
+        <FlagBadges card={card} />
       </Stack>
     </>
   );
@@ -115,27 +106,27 @@ function CardBadges({ card }: Readonly<{ card: CardData }>) {
 
 function CardBody({ card }: Readonly<{ card: CardData }>) {
   return (
-    <CardContent sx={{ px: 1.5, pt: 1.25, pb: 0.5, '&:last-child': { pb: 0.5 } }}>
+    <CardContent>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <Typography component="strong" sx={{ fontSize: 20, fontWeight: 700 }}>
+        <Typography variant="h6" component="strong">
           R$ {brl(card.price)}
         </Typography>
         {card.price_per_sqm !== null && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2">
             R$ {brl(card.price_per_sqm)}/m²
           </Typography>
         )}
       </Stack>
-      <Typography variant="body2" sx={{ mt: 0.25, fontWeight: 600 }}>
+      <Typography variant="body2">
         {card.neighborhood} · {typeLabel(card.property_type)}
       </Typography>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="body2">
         {intOrDash(card.bedrooms)} q · {intOrDash(card.bathrooms)} ban · {intOrDash(card.parking)}{' '}
         vaga · {intOrDash(card.area_usable)} m²
         {card.area_land ? ` · terreno ${intOrDash(card.area_land)} m²` : ''}
       </Typography>
       {card.missing.length > 0 && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2">
           Falta: {card.missing.join(', ')}
         </Typography>
       )}
@@ -155,10 +146,9 @@ function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
       sx={{
         display: 'grid',
         gridTemplateColumns: 'repeat(3, 1fr)',
-        gap: 0.75,
-        px: 1.5,
-        pt: 1,
-        pb: 1.5,
+        gap: 1,
+        px: 2,
+        pb: 2,
       }}
     >
       {DECISIONS.map((decision) => (
@@ -174,7 +164,7 @@ function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
             event.stopPropagation();
             onDecide(decision);
           }}
-          sx={{ minWidth: 0, px: 1, py: 1, ...decisionButtonSx(decision) }}
+          sx={{ minWidth: 0 }}
         >
           <DecisionIcon decision={decision} />
         </Button>
@@ -207,7 +197,7 @@ export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>
         color="inherit"
         sx={{ display: 'block' }}
       >
-        <Box className="media" sx={{ position: 'relative', bgcolor: 'grey.200' }}>
+        <Box className="media" sx={{ position: 'relative' }}>
           <CardMedia
             component="img"
             image={open}
