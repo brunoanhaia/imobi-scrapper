@@ -15,103 +15,99 @@ const fontFamily = [
   '"Segoe UI Symbol"',
 ].join(', ');
 
-const lightPalette: PaletteOptions = {
-  mode: 'light',
-  primary: {
-    main: 'hsl(210, 100%, 45%)',
-    light: 'hsl(210, 100%, 70%)',
-    dark: 'hsl(210, 100%, 38%)',
-    contrastText: '#fff',
-  },
-  secondary: {
-    main: 'hsl(210, 14%, 13%)',
-    light: 'hsl(210, 14%, 28%)',
-    dark: 'hsl(210, 14%, 9%)',
-    contrastText: '#fff',
-  },
-  background: {
-    default: 'hsl(215, 15%, 97%)',
-    paper: '#fff',
-  },
-  text: {
-    primary: 'hsl(215, 15%, 12%)',
-    secondary: 'hsl(215, 15%, 40%)',
-  },
-  divider: 'hsl(215, 15%, 92%)',
-  success: {
-    main: 'hsl(144, 72%, 37%)',
-    light: 'hsl(144, 72%, 45%)',
-    dark: 'hsl(144, 72%, 29%)',
-    contrastText: '#fff',
-  },
-  warning: {
-    main: 'hsl(48, 100%, 44%)',
-    light: 'hsl(48, 100%, 55%)',
-    dark: 'hsl(36, 100%, 34%)',
-    contrastText: 'rgba(0, 0, 0, 0.87)',
-  },
-  error: {
-    main: 'hsl(355, 98%, 46%)',
-    light: 'hsl(355, 98%, 66%)',
-    dark: 'hsl(355, 98%, 39%)',
-    contrastText: '#fff',
-  },
-  info: {
-    main: '#0288d1',
-    light: '#4fc3f7',
-    dark: '#01579b',
-    contrastText: '#fff',
-  },
-};
+type SchemeName = 'light' | 'dark';
 
-const darkPalette: PaletteOptions = {
-  mode: 'dark',
-  primary: {
-    main: 'hsl(210, 100%, 60%)',
-    light: 'hsl(210, 100%, 70%)',
-    dark: 'hsl(210, 100%, 45%)',
-    contrastText: 'rgba(0, 0, 0, 0.87)',
-  },
-  secondary: {
-    main: 'hsl(210, 14%, 87%)',
-    light: 'hsl(210, 14%, 92%)',
-    dark: 'hsl(210, 14%, 75%)',
-    contrastText: 'rgba(0, 0, 0, 0.87)',
-  },
-  background: {
-    default: 'hsl(210, 14%, 7%)',
-    paper: 'hsl(210, 14%, 9%)',
-  },
-  text: {
-    primary: '#fff',
-    secondary: 'hsl(215, 15%, 75%)',
-  },
-  divider: 'hsla(210, 14%, 35%, 0.45)',
-  success: {
-    main: 'hsl(144, 72%, 41%)',
-    light: 'hsl(144, 72%, 52%)',
-    dark: 'hsl(144, 72%, 31%)',
-    contrastText: '#fff',
-  },
-  warning: {
-    main: 'hsl(48, 100%, 52%)',
-    light: 'hsl(48, 100%, 62%)',
-    dark: 'hsl(36, 100%, 40%)',
-    contrastText: 'rgba(0, 0, 0, 0.87)',
-  },
-  error: {
-    main: 'hsl(355, 98%, 66%)',
-    light: 'hsl(355, 98%, 76%)',
-    dark: 'hsl(355, 98%, 50%)',
-    contrastText: 'rgba(0, 0, 0, 0.87)',
-  },
-  info: {
-    main: '#29b6f6',
-    light: '#4fc3f7',
-    dark: '#0288d1',
-    contrastText: 'rgba(0, 0, 0, 0.87)',
-  },
-};
+interface TokenPair {
+  light: string;
+  dark: string;
+}
+
+const tokens = {
+  primaryMain: { light: 'hsl(210, 100%, 45%)', dark: 'hsl(210, 100%, 60%)' },
+  primaryLight: { light: 'hsl(210, 100%, 70%)', dark: 'hsl(210, 100%, 70%)' },
+  primaryDark: { light: 'hsl(210, 100%, 38%)', dark: 'hsl(210, 100%, 45%)' },
+  primaryContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
+  secondaryMain: { light: 'hsl(210, 14%, 13%)', dark: 'hsl(210, 14%, 87%)' },
+  secondaryLight: { light: 'hsl(210, 14%, 28%)', dark: 'hsl(210, 14%, 92%)' },
+  secondaryDark: { light: 'hsl(210, 14%, 9%)', dark: 'hsl(210, 14%, 75%)' },
+  secondaryContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
+  backgroundDefault: { light: 'hsl(215, 15%, 97%)', dark: 'hsl(210, 14%, 7%)' },
+  backgroundPaper: { light: '#fff', dark: 'hsl(210, 14%, 9%)' },
+  textPrimary: { light: 'hsl(215, 15%, 12%)', dark: '#fff' },
+  textSecondary: { light: 'hsl(215, 15%, 40%)', dark: 'hsl(215, 15%, 75%)' },
+  divider: { light: 'hsl(215, 15%, 92%)', dark: 'hsla(210, 14%, 35%, 0.45)' },
+  successMain: { light: 'hsl(144, 72%, 37%)', dark: 'hsl(144, 72%, 41%)' },
+  successLight: { light: 'hsl(144, 72%, 45%)', dark: 'hsl(144, 72%, 52%)' },
+  successDark: { light: 'hsl(144, 72%, 29%)', dark: 'hsl(144, 72%, 31%)' },
+  successContrast: { light: '#fff', dark: '#fff' },
+  warningMain: { light: 'hsl(48, 100%, 44%)', dark: 'hsl(48, 100%, 52%)' },
+  warningLight: { light: 'hsl(48, 100%, 55%)', dark: 'hsl(48, 100%, 62%)' },
+  warningDark: { light: 'hsl(36, 100%, 34%)', dark: 'hsl(36, 100%, 40%)' },
+  warningContrast: { light: 'rgba(0, 0, 0, 0.87)', dark: 'rgba(0, 0, 0, 0.87)' },
+  errorMain: { light: 'hsl(355, 98%, 46%)', dark: 'hsl(355, 98%, 66%)' },
+  errorLight: { light: 'hsl(355, 98%, 66%)', dark: 'hsl(355, 98%, 76%)' },
+  errorDark: { light: 'hsl(355, 98%, 39%)', dark: 'hsl(355, 98%, 50%)' },
+  errorContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
+  infoMain: { light: '#0288d1', dark: '#29b6f6' },
+  infoLight: { light: '#4fc3f7', dark: '#4fc3f7' },
+  infoDark: { light: '#01579b', dark: '#0288d1' },
+  infoContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
+} satisfies Record<string, TokenPair>;
+
+function buildPalette(mode: SchemeName): PaletteOptions {
+  const pick = (token: TokenPair) => token[mode];
+  return {
+    mode,
+    primary: {
+      main: pick(tokens.primaryMain),
+      light: pick(tokens.primaryLight),
+      dark: pick(tokens.primaryDark),
+      contrastText: pick(tokens.primaryContrast),
+    },
+    secondary: {
+      main: pick(tokens.secondaryMain),
+      light: pick(tokens.secondaryLight),
+      dark: pick(tokens.secondaryDark),
+      contrastText: pick(tokens.secondaryContrast),
+    },
+    background: {
+      default: pick(tokens.backgroundDefault),
+      paper: pick(tokens.backgroundPaper),
+    },
+    text: {
+      primary: pick(tokens.textPrimary),
+      secondary: pick(tokens.textSecondary),
+    },
+    divider: pick(tokens.divider),
+    success: {
+      main: pick(tokens.successMain),
+      light: pick(tokens.successLight),
+      dark: pick(tokens.successDark),
+      contrastText: pick(tokens.successContrast),
+    },
+    warning: {
+      main: pick(tokens.warningMain),
+      light: pick(tokens.warningLight),
+      dark: pick(tokens.warningDark),
+      contrastText: pick(tokens.warningContrast),
+    },
+    error: {
+      main: pick(tokens.errorMain),
+      light: pick(tokens.errorLight),
+      dark: pick(tokens.errorDark),
+      contrastText: pick(tokens.errorContrast),
+    },
+    info: {
+      main: pick(tokens.infoMain),
+      light: pick(tokens.infoLight),
+      dark: pick(tokens.infoDark),
+      contrastText: pick(tokens.infoContrast),
+    },
+  };
+}
+
+const lightPalette = buildPalette('light');
+const darkPalette = buildPalette('dark');
 
 const theme = createTheme({
   cssVariables: { colorSchemeSelector: 'data-mui-color-scheme' },
