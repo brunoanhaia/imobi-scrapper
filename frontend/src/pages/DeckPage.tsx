@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Alert,
+  Badge,
   Box,
   Button,
   CircularProgress,
+  Drawer,
   IconButton,
+  Paper,
   Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded';
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { Filters } from '../components/Filters';
+import { activeFilterCount, FilterForm } from '../components/Filters';
 import { DeckCard } from '../components/DeckCard';
 import { useLayoutContext } from '../components/Layout';
 import {
@@ -107,7 +115,17 @@ function useDeckRequest(
   return { data, setData, dataRef, generationRef, loading, error };
 }
 
-function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>) {
+function DeckHeader({
+  query,
+  total,
+  filterCount,
+  onOpenFilters,
+}: Readonly<{
+  query: string;
+  total: number;
+  filterCount: number;
+  onOpenFilters: () => void;
+}>) {
   const suffix = query ? `?${query}` : '';
   return (
     <Stack
@@ -116,7 +134,7 @@ function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>
       sx={{
         alignItems: 'flex-start',
         justifyContent: 'space-between',
-        mb: 1,
+        flexWrap: 'wrap',
         width: '100%',
         maxWidth: { sm: 420 },
         mx: { sm: 'auto' },
@@ -133,23 +151,43 @@ function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>
           restantes
         </Typography>
       </Box>
-      <Stack direction="row" spacing={1}>
-        <IconButton
-          component={RouterLink}
-          to={`/novos${suffix}`}
-          title="Ver em lista"
-          aria-label="Ver em lista"
-        >
-          <FormatListBulletedRoundedIcon />
-        </IconButton>
-        <IconButton
-          component={RouterLink}
-          to={`/deck${suffix}`}
-          title="Modo deck"
-          aria-label="Modo deck"
-        >
-          <StyleRoundedIcon />
-        </IconButton>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}
+      >
+        <Badge badgeContent={filterCount} color="primary">
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<SearchRoundedIcon />}
+            onClick={onOpenFilters}
+          >
+            Buscar e filtrar
+          </Button>
+        </Badge>
+        <ToggleButtonGroup size="small" exclusive value="deck">
+          <Tooltip title="Lista">
+            <ToggleButton
+              component={RouterLink}
+              to={`/novos${suffix}`}
+              value="list"
+              aria-label="Lista"
+            >
+              <FormatListBulletedRoundedIcon fontSize="small" />
+            </ToggleButton>
+          </Tooltip>
+          <Tooltip title="Deck">
+            <ToggleButton
+              component={RouterLink}
+              to={`/deck${suffix}`}
+              value="deck"
+              aria-label="Deck"
+            >
+              <StyleRoundedIcon fontSize="small" />
+            </ToggleButton>
+          </Tooltip>
+        </ToggleButtonGroup>
       </Stack>
     </Stack>
   );
@@ -177,7 +215,7 @@ function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () =
           </Button>
         ) : undefined
       }
-      sx={{ position: 'absolute', top: 10, left: 10, right: 10, zIndex: 30 }}
+      sx={{ width: '100%', maxWidth: { sm: 420 }, mx: { sm: 'auto' } }}
     >
       {flash.tone === 'error' ? (
         <span>Não deu para salvar. Tente de novo.</span>
@@ -196,7 +234,7 @@ interface DeckStageProps {
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
-  onUndo: () => void;
+  onClearFilters: () => void;
   onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
 }
 
@@ -208,7 +246,7 @@ function DeckStage({
   busy,
   activeCardRef,
   suppressClickRef,
-  onUndo,
+  onClearFilters,
   onDecide,
 }: Readonly<DeckStageProps>) {
   return (
@@ -223,11 +261,11 @@ function DeckStage({
         minHeight: 0,
         width: '100%',
         maxWidth: { sm: 420 },
+        maxHeight: { sm: 620 },
         mx: { sm: 'auto' },
         perspective: '1200px',
       }}
     >
-      {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
       {data?.cards.map((card, index) => {
         const active = index === 0;
         const failed = flash?.tone === 'error' && active;
@@ -252,9 +290,25 @@ function DeckStage({
         </Stack>
       )}
       {!loading && data?.cards.length === 0 && (
-        <Typography sx={{ p: 4, textAlign: 'center' }}>
-          Nenhum imóvel novo com esses filtros.
-        </Typography>
+        <Stack sx={{ alignItems: 'center', justifyContent: 'center', position: 'absolute', inset: 0, p: 2 }}>
+          <Paper variant="outlined" sx={{ p: 3, textAlign: 'center', maxWidth: 360 }}>
+            <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
+              Nenhum imóvel novo com esses filtros.
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+              <Button variant="contained" onClick={onClearFilters}>
+                Limpar filtros
+              </Button>
+              <Button
+                variant="outlined"
+                component={RouterLink}
+                to={`/novos${data.query ? `?${data.query}` : ''}`}
+              >
+                Ver em lista
+              </Button>
+            </Stack>
+          </Paper>
+        </Stack>
       )}
     </Box>
   );
@@ -268,6 +322,7 @@ export function DeckPage() {
   const { enqueue } = useOfflineQueue();
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<FlashState | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const deckRef = useRef<DomDiv | null>(null);
   const activeCardRef = useRef<DomForm | null>(null);
@@ -500,11 +555,6 @@ export function DeckPage() {
     };
   }, [dataRef, decide]);
 
-  const applyFilters = (params: URLSearchParams) => {
-    const query = params.toString();
-    navigate(query ? `/deck?${query}` : '/deck');
-  };
-
   return (
     <Box
       sx={{
@@ -515,21 +565,19 @@ export function DeckPage() {
         minHeight: 360,
       }}
     >
-      <DeckHeader query={data?.query ?? ''} total={data?.total ?? 0} />
-      {data && (
-        <Filters
-          key={data.query || 'empty'}
-          filters={data.filters}
-          options={data.options}
-          savedFilters={[]}
-          query={data.query}
-          sort=""
-          onApply={applyFilters}
-          onClear={() => {
-            navigate('/deck');
-          }}
-          onSavedChange={() => {
-            setReloadTick((tick) => tick + 1);
+      <DeckHeader
+        query={data?.query ?? ''}
+        total={data?.total ?? 0}
+        filterCount={data ? activeFilterCount(data.filters) : 0}
+        onOpenFilters={() => {
+          setFiltersOpen(true);
+        }}
+      />
+      {flash && (
+        <DeckFlash
+          flash={flash}
+          onUndo={() => {
+            void undo();
           }}
         />
       )}
@@ -559,13 +607,58 @@ export function DeckPage() {
         busy={busy}
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}
-        onUndo={() => {
-          void undo();
+        onClearFilters={() => {
+          navigate('/deck');
         }}
         onDecide={(chosen, decision, el) => {
           void decide(chosen, decision, el);
         }}
       />
+      <Drawer
+        anchor="right"
+        open={filtersOpen}
+        onClose={() => {
+          setFiltersOpen(false);
+        }}
+      >
+        <Box role="presentation" sx={{ width: { xs: '100vw', sm: 360 }, p: 2, boxSizing: 'border-box' }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
+          >
+            <Typography variant="h6" component="h2">
+              Buscar e filtrar
+            </Typography>
+            <IconButton
+              aria-label="Fechar filtros"
+              onClick={() => {
+                setFiltersOpen(false);
+              }}
+            >
+              <CloseRoundedIcon />
+            </IconButton>
+          </Stack>
+          {data && (
+            <FilterForm
+              key={data.query || 'empty'}
+              filters={data.filters}
+              options={data.options}
+              sort=""
+              singleColumn
+              onApply={(params) => {
+                const query = params.toString();
+                setFiltersOpen(false);
+                navigate(query ? `/deck?${query}` : '/deck');
+              }}
+              onClear={() => {
+                setFiltersOpen(false);
+                navigate('/deck');
+              }}
+            />
+          )}
+        </Box>
+      </Drawer>
     </Box>
   );
 }

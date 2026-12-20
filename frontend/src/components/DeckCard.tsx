@@ -6,6 +6,7 @@ import {
   Link as MuiLink,
   Paper,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
@@ -82,20 +83,20 @@ function DeckCardActions({ busy, onDecide }: Readonly<DeckCardActionsProps>) {
       {DECISIONS.map((decision) => {
         const text = decisionText(decision);
         return (
-          <Button
-            key={decision}
-            variant="outlined"
-            data-decision={decision}
-            disabled={busy}
-            aria-label={text.label}
-            title={text.title}
-            onClick={() => {
-              onDecide(decision);
-            }}
-            sx={{ minWidth: 0 }}
-          >
-            <DecisionIcon decision={decision} />
-          </Button>
+          <Tooltip key={decision} title={text.title}>
+            <Button
+              variant="outlined"
+              data-decision={decision}
+              disabled={busy}
+              aria-label={text.label}
+              onClick={() => {
+                onDecide(decision);
+              }}
+              sx={{ minWidth: 0 }}
+            >
+              <DecisionIcon decision={decision} />
+            </Button>
+          </Tooltip>
         );
       })}
     </Box>

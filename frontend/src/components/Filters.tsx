@@ -101,10 +101,12 @@ function FilterFields({
   form,
   setForm,
   options,
+  singleColumn = false,
 }: Readonly<{
   form: FilterFormState;
   setForm: Dispatch<SetStateAction<FilterFormState>>;
   options: Options;
+  singleColumn?: boolean;
 }>) {
   function update<K extends keyof FilterFormState>(field: K, value: FilterFormState[K]): void {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -114,7 +116,9 @@ function FilterFields({
     <Box
       sx={{
         display: 'grid',
-        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
+        gridTemplateColumns: singleColumn
+          ? '1fr'
+          : { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
         gap: 1.5,
       }}
     >
@@ -290,6 +294,64 @@ function FilterFields({
       />
     </Box>
   );
+}
+
+interface FilterFormProps {
+  filters: FiltersPayload;
+  options: Options;
+  sort: string;
+  onApply: Callback<[URLSearchParams]>;
+  onClear: () => void;
+  singleColumn?: boolean;
+}
+
+export function FilterForm({
+  filters,
+  options,
+  sort,
+  onApply,
+  onClear,
+  singleColumn = false,
+}: Readonly<FilterFormProps>) {
+  const [form, setForm] = useState<FilterFormState>(() => formFromFilters(filters));
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    onApply(buildFilterParams(form, sort));
+  };
+
+  return (
+    <Box component="form" onSubmit={handleSubmit}>
+      <FilterFields form={form} setForm={setForm} options={options} singleColumn={singleColumn} />
+      <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+        <Button type="submit" variant="contained">
+          Aplicar
+        </Button>
+        <Button type="button" variant="outlined" onClick={onClear}>
+          Limpar
+        </Button>
+      </Stack>
+    </Box>
+  );
+}
+
+export function activeFilterCount(filters: FiltersPayload): number {
+  let count = 0;
+  if (filters.q) count += 1;
+  if (filters.min_price) count += 1;
+  if (filters.max_price) count += 1;
+  if (filters.bedrooms) count += 1;
+  if (filters.parking) count += 1;
+  if (filters.area_min) count += 1;
+  if (filters.land_min) count += 1;
+  if (filters.max_ppm2) count += 1;
+  if (filters.property_type) count += 1;
+  if (filters.source_id) count += 1;
+  count += filters.neighborhoods.length;
+  if (filters.new_only) count += 1;
+  if (filters.has_drop) count += 1;
+  if (filters.complete_only) count += 1;
+  return count;
 }
 
 interface SavedFiltersProps {
@@ -477,45 +539,29 @@ export function Filters({
   onSavedChange,
 }: Readonly<FiltersProps>) {
   const [open, setOpen] = useState(!filters.is_empty);
-  const [form, setForm] = useState<FilterFormState>(() => formFromFilters(filters));
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    onApply(buildFilterParams(form, sort));
-  };
 
   return (
     <Stack spacing={2}>
-      <Box component="form" onSubmit={handleSubmit}>
-        <Accordion
-          variant="outlined"
-          disableGutters
-          expanded={open}
-          onChange={(_, expanded) => {
-            setOpen(expanded);
-          }}
-        >
-          <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Badge variant="dot" invisible={filters.is_empty}>
-                <FilterListRoundedIcon fontSize="small" />
-              </Badge>
-              <Typography>Filtros</Typography>
-            </Stack>
-          </AccordionSummary>
-          <AccordionDetails>
-            <FilterFields form={form} setForm={setForm} options={options} />
-            <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-              <Button type="submit" variant="contained">
-                Aplicar
-              </Button>
-              <Button type="button" variant="outlined" onClick={onClear}>
-                Limpar
-              </Button>
-            </Stack>
-          </AccordionDetails>
-        </Accordion>
-      </Box>
+      <Accordion
+        variant="outlined"
+        disableGutters
+        expanded={open}
+        onChange={(_, expanded) => {
+          setOpen(expanded);
+        }}
+      >
+        <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <Badge variant="dot" invisible={filters.is_empty}>
+              <FilterListRoundedIcon fontSize="small" />
+            </Badge>
+            <Typography>Filtros</Typography>
+          </Stack>
+        </AccordionSummary>
+        <AccordionDetails>
+          <FilterForm filters={filters} options={options} sort={sort} onApply={onApply} onClear={onClear} />
+        </AccordionDetails>
+      </Accordion>
 
       <SavedFilters savedFilters={savedFilters} query={query} onSavedChange={onSavedChange} />
     </Stack>
