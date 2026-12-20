@@ -63,7 +63,7 @@ Use the workspace tools and repository commands below depending on the task:
 ## 4. Dependency Pinning & CI/Docker Security
 
 - **Synchronized exact pins (`==`):** Keep exact dependency versions aligned across `pyproject.toml`, `requirements.txt`, `Dockerfile`, and `.github/workflows/ci.yml`, except for dev-only tools (`pytest`, `ruff`).
-- **Binary-only installs:** `Dockerfile` and `.github/workflows/ci.yml` use `--only-binary :all:` on Python 3.13; keep inline pins in both files and verify wheel availability when bumping versions.
+- **Binary-only installs:** `Dockerfile` and `.github/workflows/ci.yml` use `--only-binary :all:` on Python 3.15; keep inline pins in both files and verify wheel availability when bumping versions.
 - **GitHub Actions hardening:**
   - Pin each action (`uses:`) to a 40-character Secure Hash Algorithm (SHA) commit hash with a `# vX.Y.Z` comment, unless testing an internal prototype approved by the user.
   - Keep top-level `permissions: {}` and grant minimal per-job permissions.

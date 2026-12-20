@@ -27,10 +27,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.13
+      - name: Set up Python 3.15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
           cache: pip
 
       - name: Install pinned dependencies (wheels only)
@@ -58,7 +58,7 @@ jobs:
             "uvicorn[standard]==0.56.0" \
             "setuptools==84.2.1" \
             pytest==9.2.0 \
-            ruff==0.17.6
+            ruff==0.17.7
           pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels .
           pip install --only-binary :all: --no-deps /tmp/wheels/imovel_scrapper-*.whl
           rm -rf /tmp/wheels build src/*.egg-info
@@ -138,10 +138,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.13
+      - name: Set up Python 3.15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
           cache: pip
 
       - name: Install runtime dependencies
