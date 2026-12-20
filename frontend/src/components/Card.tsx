@@ -49,18 +49,8 @@ function DecisionIcon({ decision }: Readonly<{ decision: TriageDecision }>) {
 function SourceBadges({ sourceId, count }: Readonly<{ sourceId: string; count: number }>) {
   return (
     <>
-      <Chip
-        label={sourceId}
-        size="small"
-        sx={{ position: 'absolute', left: 8, bottom: 8 }}
-      />
-      {count > 1 && (
-        <Chip
-          label={`${count} sites`}
-          size="small"
-          sx={{ position: 'absolute', right: 8, bottom: 8 }}
-        />
-      )}
+      <Chip label={sourceId} size="small" />
+      {count > 1 && <Chip label={`${count} sites`} size="small" />}
     </>
   );
 }
@@ -87,26 +77,21 @@ function FlagBadges({ card }: Readonly<{ card: CardData }>) {
 
 function CardBadges({ card }: Readonly<{ card: CardData }>) {
   return (
-    <>
+    <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', mb: 1 }}>
       <SourceBadges sourceId={card.source_id} count={card.sources_count} />
-      <Stack
-        direction="row"
-        spacing={0.5}
-        sx={{ position: 'absolute', top: 8, left: 8, right: 8, flexWrap: 'wrap' }}
-      >
-        {card.interested && <Chip size="small" label={pickedLabel(card.interested)} />}
-        {card.is_new && <Chip size="small" label="novo" />}
-        <PriceDropBadge drop={card.price_drop} />
-        <Ppm2Badge delta={card.ppm2_delta_pct} />
-        <FlagBadges card={card} />
-      </Stack>
-    </>
+      {card.interested && <Chip size="small" label={pickedLabel(card.interested)} />}
+      {card.is_new && <Chip size="small" label="novo" />}
+      <PriceDropBadge drop={card.price_drop} />
+      <Ppm2Badge delta={card.ppm2_delta_pct} />
+      <FlagBadges card={card} />
+    </Stack>
   );
 }
 
 function CardBody({ card }: Readonly<{ card: CardData }>) {
   return (
     <CardContent>
+      <CardBadges card={card} />
       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
         <Typography variant="h6" component="strong">
           R$ {brl(card.price)}
@@ -197,19 +182,16 @@ export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>
         color="inherit"
         sx={{ display: 'block' }}
       >
-        <Box className="media" sx={{ position: 'relative' }}>
-          <CardMedia
-            component="img"
-            image={open}
-            alt={card.title || 'Foto do imóvel'}
-            loading="lazy"
-            width={640}
-            height={480}
-            onError={handleImageFallback}
-            sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover' }}
-          />
-          <CardBadges card={card} />
-        </Box>
+        <CardMedia
+          component="img"
+          image={open}
+          alt={card.title || 'Foto do imóvel'}
+          loading="lazy"
+          width={640}
+          height={480}
+          onError={handleImageFallback}
+          sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover' }}
+        />
         <CardBody card={card} />
       </MuiLink>
       <CardActions card={card} busy={busy} onDecide={onDecide} />

@@ -30,6 +30,10 @@ function DecisionIcon({ decision }: Readonly<{ decision: TriageDecision }>) {
 function DeckCardBody({ card }: Readonly<{ card: Card }>) {
   return (
     <Box className="deck-body" sx={{ flex: '0 0 auto', p: 2 }}>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
+        <Chip label={card.source_id} size="small" />
+        {card.sources_count > 1 && <Chip label={`${card.sources_count} sites`} size="small" />}
+      </Stack>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
         <Typography variant="h6" component="strong">
           R$ {brl(card.price)}
@@ -205,18 +209,6 @@ export function DeckCard({
             onError={handleImageFallback}
             sx={{ width: '100%', height: '100%', minHeight: 0, objectFit: 'cover' }}
           />
-          <Chip
-            label={card.source_id}
-            size="small"
-            sx={{ position: 'absolute', left: 8, bottom: 8 }}
-          />
-          {card.sources_count > 1 && (
-            <Chip
-              label={`${card.sources_count} sites`}
-              size="small"
-              sx={{ position: 'absolute', right: 8, bottom: 8 }}
-            />
-          )}
         </Box>
         <DeckCardBody card={card} />
       </MuiLink>
