@@ -85,6 +85,8 @@ listings will change before applying.
 The detail page fetches the listing page **once** on demand (7-day TTL, cached in
 `listing_detail`) — no bulk image download, no iframe (portals send `X-Frame-Options: DENY`).
 
+### Frontend
+
 Frontend source lives in `frontend/`. The generated bundle under `src/imovel/web/dist` is not
 versioned: the Docker image and CI build it with Node before packaging the Python wheel. For
 local development, build it before `imovel serve`, `make dev`, `make e2e` or `pytest`:
