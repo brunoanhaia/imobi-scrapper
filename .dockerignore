@@ -30,3 +30,5 @@ GEMINI.md
 CLAUDE.md
 .agents
 .claude
+frontend/node_modules
+src/imovel/web/dist

@@ -11,8 +11,8 @@ files under `frontend/src/` before editing.
 ## Workflow
 
 1. Keep the SPA as a Vite + React + TypeScript app. Source lives in `frontend/`; the generated
-   bundle is written to `src/imovel/web/dist/` by `npm run build` and is never hand-edited.
-   Follow the current repository/CI policy for whether the generated bundle is tracked.
+   bundle in `src/imovel/web/dist/` is **not versioned** and is built by Docker/CI and local
+   scripts.
 2. Build and lint locally before running the Python suite or starting the server:
    ```bash
    cd frontend
@@ -20,8 +20,7 @@ files under `frontend/src/` before editing.
    npm run lint
    npm run build
    ```
-   The Dockerfile’s `frontend` stage performs the same build before `pip wheel` when the image
-   builds the SPA itself.
+   The Dockerfile’s `frontend` stage performs the same build before `pip wheel`.
 3. Preserve API/auth contracts:
    - `/api/session` returns `authenticated`, `require_login`, `login_required`, `csrf`, and app
      settings;
@@ -34,9 +33,7 @@ files under `frontend/src/` before editing.
 5. Validate with `npm run lint`, `npm run build`, `ruff check .`, and `pytest -q`. For UI changes,
    run the browser smoke/e2e flow available in `scripts/e2e.py` or the local Playwright smoke
    script, checking console errors and the affected route(s).
-6. Never hand-edit generated files under `src/imovel/web/dist/`; rebuild them and follow the
-   current git/CI policy for tracked artifacts. Check `git status` only contains intended source
-   changes.
+6. Do not commit `src/imovel/web/dist/`; verify `git status` only contains source changes.
 
 ## Guardrails
 

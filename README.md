@@ -30,6 +30,7 @@ imovel serve --host 127.0.0.1
 
 The first browser access shows the setup screen; after the administrator is created, `/login`
 is the entry point. The session signing key and the setup token are generated in `data/`.
+Build the frontend bundle once before starting the server locally (see [Frontend](#frontend)).
 
 Without `DATABASE_URL` the default is `sqlite:///data/imovel.db`. If you already copied `.env`
 for the containers, override it for local runs — environment variables win over `.env`:
@@ -84,15 +85,21 @@ listings will change before applying.
 The detail page fetches the listing page **once** on demand (7-day TTL, cached in
 `listing_detail`) — no bulk image download, no iframe (portals send `X-Frame-Options: DENY`).
 
-Frontend source lives in `frontend/`. The built bundle is committed under `src/imovel/web/dist`
-so the Python package and Docker image work without Node; after changing the UI run:
+### Frontend
+
+Frontend source lives in `frontend/`. The generated bundle under `src/imovel/web/dist` is not
+versioned: the Docker image and CI build it with Node before packaging the Python wheel. For
+local development, build it before `imovel serve`, `make dev`, `make e2e` or `pytest`:
 
 ```bash
 cd frontend
-npm ci
+npm ci --ignore-scripts
 npm run lint
 npm run build
 ```
+
+For UI development with hot reload, run `npm run dev` in `frontend/` alongside `imovel serve`
+on port 8000; Vite proxies the API and images to the backend.
 
 ## Agent skills
 
