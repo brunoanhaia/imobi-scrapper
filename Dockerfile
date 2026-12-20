@@ -67,7 +67,7 @@ RUN pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels . \
     && rm -rf /tmp/wheels /app/src /app/build /app/*.egg-info \
     && rm -rf /app/.venv/lib/python*/site-packages/pip \
               /app/.venv/lib/python*/site-packages/pip-*.dist-info \
-              /app/.venv/bin/pip /app/.venv/bin/pip3 /app/.venv/bin/pip3.13 \
+              /app/.venv/bin/pip /app/.venv/bin/pip3 /app/.venv/bin/pip3.* \
     && chmod 555 /app/app-entrypoint.sh \
     && useradd --create-home --uid 10001 imovel \
     && mkdir -p /app/data /app/.cache/img \
