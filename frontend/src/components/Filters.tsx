@@ -4,6 +4,7 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -15,6 +16,7 @@ import {
   MenuItem,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
@@ -127,6 +129,7 @@ function FilterFields({
         name="q"
         label="Buscar"
         placeholder="título, endereço, bairro…"
+        autoFocus
         value={form.q}
         onChange={(event) => {
           update('q', event.target.value);
@@ -243,23 +246,19 @@ function FilterFields({
           </MenuItem>
         ))}
       </TextField>
-      <TextField
-        select
-        label="Bairros"
+      <Autocomplete
+        multiple
+        disableCloseOnSelect
+        options={options.neighborhoods}
         value={form.neighborhoods}
-        slotProps={{ select: { multiple: true } }}
-        onChange={(event) => {
-          const value = event.target.value as string | string[];
-          update('neighborhoods', typeof value === 'string' ? value.split(',') : value);
+        onChange={(_event, value) => {
+          update('neighborhoods', value);
         }}
+        renderInput={(params) => (
+          <TextField {...params} label="Bairros" placeholder="Selecione os bairros" />
+        )}
         sx={{ gridColumn: '1 / -1' }}
-      >
-        {options.neighborhoods.map((neighborhood) => (
-          <MenuItem key={neighborhood} value={neighborhood}>
-            {neighborhood}
-          </MenuItem>
-        ))}
-      </TextField>
+      />
       <FormControlLabel
         control={
           <Checkbox
@@ -569,9 +568,11 @@ export function FilterDrawer({
           <Typography variant="h6" component="h2">
             Buscar e filtrar
           </Typography>
-          <IconButton aria-label="Fechar filtros" onClick={onClose}>
-            <CloseRoundedIcon />
-          </IconButton>
+          <Tooltip title="Fechar filtros">
+            <IconButton aria-label="Fechar filtros" onClick={onClose}>
+              <CloseRoundedIcon />
+            </IconButton>
+          </Tooltip>
         </Stack>
         <Box sx={{ flex: 1, overflowY: 'auto', px: 2, pb: 2 }}>
           <FilterForm

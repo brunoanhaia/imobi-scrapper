@@ -118,6 +118,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
           onOpenFilters={() => {
             setFiltersOpen(true);
           }}
+          onClearFilters={clearFilters}
         />
         <BulkArea mode={mode} data={listings.data} bulk={bulk} />
         {listings.error && <Alert severity="warning">{listings.error}</Alert>}

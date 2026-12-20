@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Alert,
-  Badge,
   Box,
   Button,
+  Chip,
   CircularProgress,
   Paper,
   Stack,
@@ -117,11 +117,13 @@ function DeckHeader({
   total,
   filterCount,
   onOpenFilters,
+  onClearFilters,
 }: Readonly<{
   query: string;
   total: number;
   filterCount: number;
   onOpenFilters: () => void;
+  onClearFilters: () => void;
 }>) {
   const suffix = query ? `?${query}` : '';
   return (
@@ -153,16 +155,22 @@ function DeckHeader({
         spacing={1}
         sx={{ alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}
       >
-        <Badge badgeContent={filterCount} color="primary">
-          <Button
-            variant="outlined"
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<SearchRoundedIcon />}
+          onClick={onOpenFilters}
+        >
+          Buscar e filtrar
+        </Button>
+        {filterCount > 0 && (
+          <Chip
             size="small"
-            startIcon={<SearchRoundedIcon />}
+            label={`${filterCount} ${filterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
             onClick={onOpenFilters}
-          >
-            Buscar e filtrar
-          </Button>
-        </Badge>
+            onDelete={onClearFilters}
+          />
+        )}
         <ToggleButtonGroup size="small" exclusive value="deck">
           <Tooltip title="Lista">
             <ToggleButton
@@ -568,6 +576,9 @@ export function DeckPage() {
         filterCount={data ? activeFilterCount(data.filters) : 0}
         onOpenFilters={() => {
           setFiltersOpen(true);
+        }}
+        onClearFilters={() => {
+          navigate('/deck');
         }}
       />
       {flash && (

@@ -7,6 +7,7 @@ import {
   Box,
   Button,
   CircularProgress,
+  Divider,
   Link as MuiLink,
   Paper,
   Stack,
@@ -160,7 +161,7 @@ function BackupRestoreForm({
   };
 
   return (
-    <Box component="form" onSubmit={handleSubmit} sx={{ mb: 2 }}>
+    <Box component="form" onSubmit={handleSubmit}>
       <Stack spacing={1.5}>
         <Box>
           <Button variant="outlined" component="label">
@@ -271,62 +272,76 @@ export function BackupPage() {
       <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
         Backup
       </Typography>
-      <Typography variant="body2" sx={{ mb: 1.5 }}>
-        O backup baixa um arquivo <code>.dump</code> para o seu computador. Guarde-o em um lugar
-        seguro: ele contém todos os anúncios e a sua triagem.
-      </Typography>
-      <Button
-        variant="contained"
-        disabled={busy}
-        onClick={() => {
-          void download();
-        }}
-        sx={{ mb: 2 }}
-      >
-        Baixar backup agora
-      </Button>
-
-      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-        Restaurar backup
-      </Typography>
-      <Alert severity="warning" sx={{ mb: 1.5 }}>
-        A restauração substitui todos os dados atuais pelos dados do arquivo enviado. Um safety dump
-        do estado atual é criado automaticamente antes da restauração.
-      </Alert>
-      <BackupRestoreForm maxMb={info?.max_mb ?? 512} busy={busy} onRestore={restore} />
-
       {backup.error && (
-        <Alert severity="warning" sx={{ mb: 1.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           {backup.error}
         </Alert>
       )}
       {ok && (
-        <Alert severity="success" sx={{ mb: 1.5 }}>
+        <Alert severity="success" sx={{ mb: 2 }}>
           {ok}
         </Alert>
       )}
-      {backup.loading && !info && (
-        <Stack sx={{ alignItems: 'center', py: 3 }}>
-          <CircularProgress />
-        </Stack>
-      )}
-
-      {info && info.safety.length > 0 && (
-        <>
-          <Typography variant="h6" component="h2" sx={{ mt: 2, mb: 1 }}>
-            Safety dumps
+      <Stack spacing={2}>
+        <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+          <Typography variant="h6" component="h2">
+            Baixar backup
           </Typography>
+          <Divider sx={{ my: 1 }} />
           <Typography variant="body2" sx={{ mb: 1.5 }}>
-            Os {info.safety.length} estados anteriores à última restauração, disponíveis para
-            download.
+            O backup baixa um arquivo <code>.dump</code> para o seu computador. Guarde-o em um lugar
+            seguro: ele contém todos os anúncios e a sua triagem.
           </Typography>
-          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-            {info.safety.map((item) => (
-              <SafetyItem key={item.name} item={item} tz={tz} onRestored={handleRestored} />
-            ))}
+          <Button
+            variant="contained"
+            disabled={busy}
+            onClick={() => {
+              void download();
+            }}
+          >
+            Baixar backup agora
+          </Button>
+        </Paper>
+
+        <Accordion variant="outlined" disableGutters>
+          <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
+            <Typography variant="h6" component="h2">
+              Restaurar backup
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              A restauração substitui todos os dados atuais pelos dados do arquivo enviado. Um safety
+              dump do estado atual é criado automaticamente antes da restauração.
+            </Alert>
+            <BackupRestoreForm maxMb={info?.max_mb ?? 512} busy={busy} onRestore={restore} />
+          </AccordionDetails>
+        </Accordion>
+
+        {backup.loading && !info && (
+          <Stack sx={{ alignItems: 'center', py: 3 }}>
+            <CircularProgress />
           </Stack>
-        </>
-      )}
+        )}
+
+        {info && info.safety.length > 0 && (
+          <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+            <Typography variant="h6" component="h2">
+              Safety dumps
+            </Typography>
+            <Divider sx={{ my: 1 }} />
+            <Typography variant="body2" sx={{ mb: 1.5 }}>
+              Os {info.safety.length} estados anteriores à última restauração, disponíveis para
+              download.
+            </Typography>
+            <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {info.safety.map((item) => (
+                <SafetyItem key={item.name} item={item} tz={tz} onRestored={handleRestored} />
+              ))}
+            </Stack>
+          </Paper>
+        )}
+      </Stack>
     </Box>
   );
 }

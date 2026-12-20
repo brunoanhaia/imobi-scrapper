@@ -4,9 +4,9 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
-  Badge,
   Box,
   Button,
+  Chip,
   CircularProgress,
   IconButton,
   Link as MuiLink,
@@ -46,6 +46,7 @@ export function ListHeader({
   sort,
   filterCount,
   onOpenFilters,
+  onClearFilters,
 }: Readonly<{
   title: string;
   data: ListResponse | null;
@@ -54,6 +55,7 @@ export function ListHeader({
   sort: SortKey;
   filterCount: number;
   onOpenFilters: () => void;
+  onClearFilters: () => void;
 }>) {
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
   const sortLinks = buildSortLinks(path, searchParams, data);
@@ -76,16 +78,22 @@ export function ListHeader({
           </Typography>{' '}
           {noun}
         </Typography>
-        <Badge badgeContent={filterCount} color="primary">
-          <Button
-            variant="outlined"
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<SearchRoundedIcon />}
+          onClick={onOpenFilters}
+        >
+          Buscar e filtrar
+        </Button>
+        {filterCount > 0 && (
+          <Chip
             size="small"
-            startIcon={<SearchRoundedIcon />}
+            label={`${filterCount} ${filterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
             onClick={onOpenFilters}
-          >
-            Buscar e filtrar
-          </Button>
-        </Badge>
+            onDelete={onClearFilters}
+          />
+        )}
         <Tooltip title="Modo deck">
           <IconButton
             component={RouterLink}

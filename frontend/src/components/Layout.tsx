@@ -14,6 +14,7 @@ import {
   ListItemIcon,
   ListItemText,
   Toolbar,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSettingsRounded';
@@ -126,16 +127,18 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
               v{session?.version}
             </Typography>
           </MuiLink>
-          <IconButton
-            color="inherit"
-            edge="end"
-            aria-label="Abrir menu"
-            onClick={() => {
-              setMenuOpen(true);
-            }}
-          >
-            <MenuRoundedIcon />
-          </IconButton>
+          <Tooltip title="Abrir menu">
+            <IconButton
+              color="inherit"
+              edge="end"
+              aria-label="Abrir menu"
+              onClick={() => {
+                setMenuOpen(true);
+              }}
+            >
+              <MenuRoundedIcon />
+            </IconButton>
+          </Tooltip>
         </Toolbar>
       </AppBar>
 

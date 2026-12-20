@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent, type UIEvent } from 'react';
 import {
   Box,
   Button,
@@ -108,6 +108,21 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: Readonl
 }
 
 export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
+  const visible = photos.slice(0, 12);
+  const [current, setCurrent] = useState(0);
+  const count = visible.length;
+  const activeIndex = count > 0 ? Math.min(current, count - 1) : 0;
+  const counterLabel =
+    count === 0 ? 'Sem fotos' : count === 1 ? '1 foto' : `${activeIndex + 1} / ${count}`;
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    const track = event.currentTarget;
+    const first = track.firstElementChild;
+    if (!first) return;
+    const step = first.getBoundingClientRect().width + 8;
+    if (step <= 0) return;
+    const next = Math.round(track.scrollLeft / step);
+    setCurrent(Math.max(0, Math.min(count - 1, next)));
+  };
   const sx = {
     flex: '0 0 88%',
     width: '88%',
@@ -116,53 +131,56 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
     scrollSnapAlign: 'center' as const,
     display: 'block',
   };
-  if (photos.length === 0) {
-    return (
-      <Box
-        className="gallery"
-        sx={{
-          display: 'flex',
-          gap: 1,
-          overflowX: 'auto',
-          scrollSnapType: 'x mandatory',
-          mb: 2,
-        }}
-      >
-        <Box
-          component="img"
-          src="/static/placeholder.svg"
-          alt=""
-          width={900}
-          height={675}
-          sx={sx}
-        />
-      </Box>
-    );
-  }
   return (
-    <Box
-      className="gallery"
-      sx={{
-        display: 'flex',
-        gap: 1,
-        overflowX: 'auto',
-        scrollSnapType: 'x mandatory',
-        mb: 2,
-      }}
-    >
-      {photos.slice(0, 12).map((photo) => (
+    <Box sx={{ mb: 2 }}>
+      <Stack direction="row" sx={{ justifyContent: 'flex-end', mb: 1 }}>
+        <Chip size="small" label={counterLabel} />
+      </Stack>
+      {count === 0 ? (
         <Box
-          component="img"
-          key={photo}
-          src={imageProxyUrl(photo, 900)}
-          alt=""
-          loading="lazy"
-          width={900}
-          height={675}
-          onError={handleImageFallback}
-          sx={sx}
-        />
-      ))}
+          className="gallery"
+          sx={{
+            display: 'flex',
+            gap: 1,
+            overflowX: 'auto',
+            scrollSnapType: 'x mandatory',
+          }}
+        >
+          <Box
+            component="img"
+            src="/static/placeholder.svg"
+            alt=""
+            width={900}
+            height={675}
+            sx={sx}
+          />
+        </Box>
+      ) : (
+        <Box
+          className="gallery"
+          onScroll={handleScroll}
+          sx={{
+            display: 'flex',
+            gap: 1,
+            overflowX: 'auto',
+            scrollSnapType: 'x mandatory',
+          }}
+        >
+          {visible.map((photo) => (
+            <Box
+              component="img"
+              key={photo}
+              src={imageProxyUrl(photo, 900)}
+              alt=""
+              loading="lazy"
+              width={900}
+              height={675}
+              onError={handleImageFallback}
+              sx={sx}
+            />
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }
