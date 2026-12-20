@@ -1,49 +1,32 @@
-"""Server-rendered triage interface (HTMX + Jinja2), mobile first."""
-# Mounted on the same FastAPI app as the ``sqladmin`` back office. Authentication reuses the
-# admin credentials and the ``session`` cookie, so one login covers both.
+"""FastAPI application wiring: React SPA shell, JSON API, image proxy and sqladmin.
+
+The React app is served from ``web/dist`` and fetches everything under ``/api``. Authentication
+reuses the admin credentials and the ``session`` cookie, so one login covers both.
+"""
 
 from __future__ import annotations
 
 import logging
-import re
-import secrets as stdlib_secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx2
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ..admin_account import SetupState, create_admin, initialize_setup
-from ..auth import LoginLimiter, login_keys
+from ..admin_account import SetupState, initialize_setup
+from ..auth import LoginLimiter
 from ..backup import BackupManager
 from ..config import Settings
 from ..imaging import ImageProxy
 from ..netguard import PinnedTransport, guarded_event_hooks
-from ..passwords import MIN_PASSWORD_LENGTH
-from ..secrets import SETUP_TOKEN_FILENAME, remove_secret
-from ..sessions import EPOCH_FILENAME, SessionEpoch
-from .auth_routes import LOGIN_PATH
-from .auth_routes import router as auth_router
-from .backup_routes import router as backup_router
-from .common import (
-    BASE_DIR,
-    csrf_token,
-    settings_of,
-    templates,
-    verify_csrf,
-)
-from .detail_routes import router as detail_router
+from ..sessions import DATABASE_EPOCH_FILENAME, EPOCH_FILENAME, SessionEpoch
+from .common import BASE_DIR, DATABASE_EPOCH_HEADER, RESTORED_DATABASE, settings_of
 from .export_routes import router as export_router
-from .groups import router as groups_router
 from .image_routes import router as image_router
-from .listings_routes import router as listings_router
-from .notes import router as notes_router
-from .saved_filters import router as saved_filters_router
 from .security import (
     ADMIN_BODY_LIMIT,
     UNSAFE_METHODS,
@@ -52,17 +35,25 @@ from .security import (
     SessionIdleMiddleware,
     SetupGuardMiddleware,
 )
-from .status import router as status_router
-from .telegram_settings import router as telegram_router
-from .triage_routes import router as triage_router
 
 logger = logging.getLogger(__name__)
 
-SETUP_TEMPLATE = "setup.html"
-SETUP_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
-PLACEHOLDER_SVG = (BASE_DIR / "static" / "placeholder.svg").read_bytes()
-
-
+DIST_DIR = BASE_DIR / "dist"
+INDEX_HTML = DIST_DIR / "index.html"
+SPA_ROUTES = (
+    "/",
+    "/login",
+    "/setup",
+    "/novos",
+    "/interessados",
+    "/talvez",
+    "/descartados",
+    "/deck",
+    "/imovel/{listing_id}",
+    "/status",
+    "/configuracoes/telegram",
+    "/backup",
+)
 
 router = APIRouter()
 _settings = settings_of
@@ -77,152 +68,34 @@ def _safe_next(value: str) -> str:
 
 def _listing_lock(listing_id: int):
     """Compatibility wrapper for the keyset lock helper."""
-    from .listings_routes import _listing_lock as impl  # pylint: disable=import-outside-toplevel
+    from ..api.listings import _listing_lock as impl  # pylint: disable=import-outside-toplevel
 
     return impl(listing_id)
 
 
 def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
     """Compatibility wrapper for the background link check."""
-    from .listings_routes import (  # pylint: disable=import-outside-toplevel
+    from ..api.listings import (  # pylint: disable=import-outside-toplevel
         _revalidate_off_request as impl,
     )
 
     return impl(settings, listing_id, backup)
 
 
-# --------------------------------------------------------------------------- auth
-
-
-def _setup_validation_error(username: str, password: str, confirmation: str) -> str | None:
-    """Return the first validation message for the setup form, or ``None``."""
-    if not SETUP_USERNAME_RE.fullmatch(username):
-        return "Usuário inválido: use de 3 a 64 caracteres (letras, números, ., _, -)."
-    if password != confirmation:
-        return "As senhas não conferem."
-    if len(password) < MIN_PASSWORD_LENGTH:
-        return f"A senha precisa ter pelo menos {MIN_PASSWORD_LENGTH} caracteres."
-    if password == username:
-        return "A senha não pode ser igual ao usuário."
-    return None
-
-
-def _setup_error(
-    request: Request, message: str, username: str = "", status_code: int = 400
-) -> Response:
-    response = templates.TemplateResponse(
-        request,
-        SETUP_TEMPLATE,
-        {
-            "csrf": csrf_token(request),
-            "error": message,
-            "username": username,
-            "min_password": MIN_PASSWORD_LENGTH,
-        },
-        status_code=status_code,
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@router.get("/setup", response_class=HTMLResponse)
-def setup_page(request: Request) -> Response:
-    """Render the one-time administrator setup form."""
-    if request.app.state.setup_state.configured():
-        return RedirectResponse(LOGIN_PATH, status_code=303)
-    response = templates.TemplateResponse(
-        request,
-        SETUP_TEMPLATE,
-        {
-            "csrf": csrf_token(request),
-            "error": None,
-            "username": "",
-            "min_password": MIN_PASSWORD_LENGTH,
-        },
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-def _setup_values(form) -> tuple[str, str, str, str, str]:
-    """Extract the setup form values without trusting their types."""
-    return (
-        str(form.get("csrf") or ""),
-        str(form.get("username") or ""),
-        str(form.get("password") or ""),
-        str(form.get("confirmation") or ""),
-        str(form.get("token") or ""),
-    )
-
-
-def _setup_token_valid(request: Request, token: str) -> bool:
-    expected = request.app.state.setup_token
-    return bool(expected) and stdlib_secrets.compare_digest(
-        token.encode("utf-8"), expected.encode("utf-8")
-    )
-
-
-def _setup_complete(
-    request: Request,
-    settings: Settings,
-    username: str,
-    keys: tuple[str, ...],
-    limiter: LoginLimiter,
-) -> None:
-    for key in keys:
-        limiter.reset(key)
-    request.app.state.setup_state.mark_configured()
-    request.app.state.setup_token = None
-    remove_secret(Path(settings.state_dir) / SETUP_TOKEN_FILENAME)
-    request.app.state.session_epoch.rotate()
-    request.session.clear()
-    logger.warning("administrator account %s created through the setup screen", username)
-
-
-@router.post("/setup", response_class=HTMLResponse)
-async def setup(request: Request) -> Response:
-    """Create the administrator account and leave setup mode."""
-    form = await request.form()
-    csrf, username, password, confirmation, token = _setup_values(form)
-    verify_csrf(request, csrf)
-    if request.app.state.setup_state.configured():
-        return RedirectResponse(LOGIN_PATH, status_code=303)
-
-    settings = _settings(request)
-    limiter: LoginLimiter = request.app.state.login_limiter
-    keys = login_keys(request.client.host if request.client else None, "setup")
-    wait = max(limiter.locked_for(key) for key in keys)
-    if wait > 0:
-        return _setup_error(
-            request,
-            f"Muitas tentativas. Tente novamente em {int(wait) + 1}s.",
-            username,
-            status_code=429,
+def _spa(_request: Request) -> Response:
+    if not INDEX_HTML.is_file():
+        return HTMLResponse(
+            "<h1>Frontend não compilado</h1><p>Execute <code>npm run build</code> em "
+            "<code>frontend/</code>.</p>",
+            status_code=503,
         )
-
-    username = username.strip()
-    validation_error = _setup_validation_error(username, password, confirmation)
-    if validation_error is not None:
-        return _setup_error(request, validation_error, username)
-    if not _setup_token_valid(request, token):
-        for key in keys:
-            limiter.register_failure(key)
-        return _setup_error(request, "Token de configuração inválido.", username)
-
-    try:
-        created = await run_in_threadpool(create_admin, settings, username, password)
-    except ValueError:
-        return _setup_error(request, "Senha inválida.", username)
-    if not created:
-        request.app.state.setup_state.mark_configured()
-        return RedirectResponse(LOGIN_PATH, status_code=303)
-
-    _setup_complete(request, settings, username, keys, limiter)
-    return RedirectResponse(LOGIN_PATH, status_code=303)
+    response = FileResponse(INDEX_HTML, media_type="text/html")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
-
-
+for _spa_path in SPA_ROUTES:
+    router.add_api_route(_spa_path, _spa, methods=["GET"], include_in_schema=False)
 
 
 SECURITY_HEADERS = {
@@ -237,11 +110,10 @@ SECURITY_HEADERS = {
     ),
 }
 # sqladmin and the generated API docs ship inline scripts of their own; keep them out of the
-# application CSP without weakening the triage UI.
+# application CSP without weakening the SPA.
 NO_SECURITY_HEADERS_PREFIXES = ("/admin", "/docs", "/redoc", "/openapi.json")
-
-
 INVALID_ORIGIN = "Origem inválida"
+BACKUP_UPLOAD_PATHS = {"/backup/restore", "/api/backup/restore"}
 
 
 def _maintenance_guard(manager: BackupManager):
@@ -257,12 +129,19 @@ def _maintenance_guard(manager: BackupManager):
                 )
             return await call_next(request)
         allowed = (
-            path.startswith("/backup")
+            path.startswith("/api/backup")
+            or path.startswith("/api/session")
+            or path.startswith("/assets")
             or path.startswith("/static")
-            or path in {"/healthz", "/setup"}
+            or path in {"/healthz", "/setup", "/backup"}
             or (path == "/login" and request.method == "GET")
         )
         if (manager.maintenance.is_set() or manager.flag.exists()) and not allowed:
+            if path.startswith("/api/"):
+                return JSONResponse(
+                    {"detail": "Restauração de backup em andamento. Tente novamente em instantes."},
+                    status_code=503,
+                )
             return HTMLResponse(
                 "<h1>Manutenção</h1><p>Restauração de backup em andamento. "
                 "Tente novamente em instantes.</p>",
@@ -275,7 +154,7 @@ def _maintenance_guard(manager: BackupManager):
 
 def _request_too_large(request: Request) -> bool:
     """Cap write bodies; backup uploads have their own limit."""
-    if request.url.path.startswith("/backup"):
+    if request.url.path in BACKUP_UPLOAD_PATHS:
         return False
     limit = ADMIN_BODY_LIMIT if request.url.path.startswith("/admin") else WEB_BODY_LIMIT
     length = request.headers.get("content-length", "")
@@ -292,10 +171,24 @@ def _origin_allowed(request: Request, allowed_origins: set[str]) -> bool:
         host = request.headers.get("host", "").lower()
         return urlsplit(origin).netloc.lower() in {host, *allowed_origins}
     if origin == "null" and site not in {"same-origin", "none"}:
-        # A sandboxed frame can report a null origin; Fetch Metadata still separates
-        # same-origin submissions.
         return False
     return True
+
+
+DATABASE_EPOCH_SKIP = {"/api/login", "/api/setup", "/api/logout"}
+
+
+def _database_epoch_guard():
+    """Reject writes from a tab whose session predates the latest database restore."""
+
+    async def middleware(request: Request, call_next):
+        if request.method in UNSAFE_METHODS and request.url.path not in DATABASE_EPOCH_SKIP:
+            provided = request.headers.get(DATABASE_EPOCH_HEADER)
+            if provided and provided != request.app.state.database_epoch.current():
+                return JSONResponse({"detail": RESTORED_DATABASE}, status_code=409)
+        return await call_next(request)
+
+    return middleware
 
 
 def _csrf_origin_guard(settings: Settings):
@@ -340,6 +233,7 @@ def build_web(
     setup_state: SetupState | None = None,
 ) -> None:
     epoch = session_epoch or SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
+    database_epoch = SessionEpoch(Path(settings.state_dir) / DATABASE_EPOCH_FILENAME)
     state = setup_state or initialize_setup(settings)
     app.add_middleware(
         SessionIdleMiddleware,
@@ -367,6 +261,7 @@ def build_web(
     app.state.settings = settings
     app.state.backup = manager
     app.state.session_epoch = epoch
+    app.state.database_epoch = database_epoch
     app.state.login_limiter = login_limiter or LoginLimiter()
     app.state.detail_client = httpx2.Client(
         headers={
@@ -378,20 +273,16 @@ def build_web(
         transport=PinnedTransport(),
         event_hooks=guarded_event_hooks(),
     )
-    app.include_router(auth_router)
-    app.include_router(backup_router)
-    app.include_router(detail_router)
-    app.include_router(listings_router)
-    app.include_router(triage_router)
+    from ..api import include_api  # pylint: disable=import-outside-toplevel
+
+    include_api(app)
     app.include_router(export_router)
     app.include_router(image_router)
-    app.include_router(status_router)
-    app.include_router(telegram_router)
-    app.include_router(notes_router)
-    app.include_router(saved_filters_router)
-    app.include_router(groups_router)
+    app.middleware("http")(_database_epoch_guard())
     app.middleware("http")(_csrf_origin_guard(settings))
     app.middleware("http")(_security_headers(settings))
     app.state.image_proxy = ImageProxy(settings, cache_dir=Path(settings.images_cache_dir))
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+    if (DIST_DIR / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=str(DIST_DIR / "assets")), name="assets")
     app.include_router(router)
