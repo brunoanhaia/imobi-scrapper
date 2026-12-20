@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -39,8 +39,6 @@ interface FilterFormState {
   hasDrop: boolean;
   completeOnly: boolean;
 }
-
-type UpdateForm = <K extends keyof FilterFormState>(...args: [K, FilterFormState[K]]) => void;
 
 function textOrEmpty(value: string | null): string {
   return value ?? '';
@@ -101,13 +99,17 @@ function buildFilterParams(form: FilterFormState, sort: string): URLSearchParams
 
 function FilterFields({
   form,
-  update,
+  setForm,
   options,
 }: Readonly<{
   form: FilterFormState;
-  update: UpdateForm;
+  setForm: Dispatch<SetStateAction<FilterFormState>>;
   options: Options;
 }>) {
+  function update<K extends keyof FilterFormState>(field: K, value: FilterFormState[K]): void {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
   return (
     <Box
       sx={{
@@ -477,10 +479,6 @@ export function Filters({
   const [open, setOpen] = useState(!filters.is_empty);
   const [form, setForm] = useState<FilterFormState>(() => formFromFilters(filters));
 
-  const update: UpdateForm = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
-  };
-
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     onApply(buildFilterParams(form, sort));
@@ -506,7 +504,7 @@ export function Filters({
             </Stack>
           </AccordionSummary>
           <AccordionDetails>
-            <FilterFields form={form} update={update} options={options} />
+            <FilterFields form={form} setForm={setForm} options={options} />
             <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
               <Button type="submit" variant="contained">
                 Aplicar
