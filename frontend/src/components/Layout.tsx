@@ -1,14 +1,13 @@
 import {
+
   Alert,
   AppBar,
   BottomNavigation,
   BottomNavigationAction,
   Box,
-  Button,
   Container,
   Divider,
   Drawer,
-  IconButton,
   Link as MuiLink,
   List,
   ListItemButton,
@@ -19,6 +18,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppButton as Button, AppIconButton as IconButton } from './controls';
 import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSettingsRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';

@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import {
+
   Box,
-  Button,
   Chip,
   Link as MuiLink,
   Paper,
@@ -9,6 +9,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppButton as Button } from './controls';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';

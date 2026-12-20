@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Alert, Box, Button, Stack, TextField } from '@mui/material';
+import { Alert, Box, Stack, TextField } from '@mui/material';
+import { AppButton as Button } from '../components/controls';
 import { Navigate, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
 import { AuthLayout } from '../components/AuthLayout';

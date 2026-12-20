@@ -1,7 +1,6 @@
 import type { SyntheticEvent } from 'react';
 import {
   Box,
-  Button,
   Card,
   CardContent,
   CardMedia,
@@ -11,6 +10,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppButton as Button } from './controls';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';

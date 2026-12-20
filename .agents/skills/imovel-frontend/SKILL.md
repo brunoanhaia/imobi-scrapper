@@ -16,7 +16,9 @@ files under `frontend/src/` before editing.
 2. Use **pure MUI components** from `@mui/material` and icons from `@mui/icons-material` with the
    shared theme in `frontend/src/theme.ts` (`ThemeProvider`/`CssBaseline`, IBM Plex Sans, 12px
    radius, light/dark color schemes via CSS variables). Keep styling in the theme/`sx`, use MUI
-   variants/severity props, and do not reintroduce legacy CSS files or ESLint disables. Note that
+   variants/severity props, and do not reintroduce legacy CSS files or ESLint disables. Use the
+   shared `AppButton`, `AppIconButton` and `AppToggleButton` from `components/controls.tsx` (40px
+   high, including icon buttons) instead of raw `Button`/`IconButton`/`ToggleButton`. Note that
    MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`, `flexWrap`, `gap`) rather
    than direct component props.
 3. Build and lint locally before running the Python suite or starting the server:

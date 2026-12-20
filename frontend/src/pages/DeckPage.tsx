@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
+
   Alert,
   Box,
-  Button,
   Chip,
   CircularProgress,
   Paper,
   Stack,
-  ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppButton as Button, AppToggleButton as ToggleButton } from '../components/controls';
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
@@ -171,7 +171,7 @@ function DeckHeader({
             onDelete={onClearFilters}
           />
         )}
-        <ToggleButtonGroup size="small" exclusive value="deck">
+        <ToggleButtonGroup exclusive value="deck">
           <Tooltip title="Lista">
             <ToggleButton
               component={RouterLink}

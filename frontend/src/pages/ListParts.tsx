@@ -5,20 +5,22 @@ import {
   AccordionSummary,
   Alert,
   Box,
-  Button,
   Chip,
   CircularProgress,
-  IconButton,
   Menu,
   MenuItem,
   Paper,
   Skeleton,
   Stack,
-  ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
+import {
+  AppButton as Button,
+  AppIconButton as IconButton,
+  AppToggleButton as ToggleButton,
+} from '../components/controls';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
@@ -156,7 +158,7 @@ export function ListHeader({
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
             Ordenar
           </Typography>
-          <ToggleButtonGroup size="small" exclusive value={sort}>
+          <ToggleButtonGroup exclusive value={sort}>
             {sortLinks.map((item) => (
               <ToggleButton
                 key={item.key}

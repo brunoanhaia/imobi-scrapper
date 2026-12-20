@@ -202,27 +202,56 @@ const theme = createTheme({
     MuiButton: {
       defaultProps: {
         disableElevation: true,
+        size: 'medium',
       },
       styleOverrides: {
         root: {
+          height: 40,
+          minHeight: 40,
           borderRadius: 12,
           textTransform: 'none',
           fontWeight: 600,
+          fontSize: '0.875rem',
+          paddingBlock: 0,
           paddingInline: 16,
         },
         sizeSmall: {
-          borderRadius: 10,
-          paddingInline: 12,
+          height: 40,
+          minHeight: 40,
+          borderRadius: 12,
+          fontSize: '0.875rem',
+          paddingInline: 16,
         },
         sizeLarge: {
-          borderRadius: 14,
-          paddingInline: 22,
+          height: 40,
+          minHeight: 40,
+          borderRadius: 12,
+          fontSize: '0.875rem',
+          paddingInline: 16,
         },
       },
     },
     MuiIconButton: {
+      defaultProps: {
+        size: 'medium',
+      },
       styleOverrides: {
         root: {
+          width: 40,
+          height: 40,
+          padding: 0,
+          borderRadius: 12,
+        },
+        sizeSmall: {
+          width: 40,
+          height: 40,
+          padding: 0,
+          borderRadius: 12,
+        },
+        sizeLarge: {
+          width: 40,
+          height: 40,
+          padding: 0,
           borderRadius: 12,
         },
       },
@@ -341,8 +370,20 @@ const theme = createTheme({
     MuiToggleButton: {
       styleOverrides: {
         root: {
+          height: 40,
+          minHeight: 40,
+          paddingBlock: 0,
+          paddingInline: 12,
           textTransform: 'none',
           fontWeight: 600,
+          fontSize: '0.875rem',
+        },
+        sizeSmall: {
+          height: 40,
+          minHeight: 40,
+          paddingBlock: 0,
+          paddingInline: 12,
+          fontSize: '0.875rem',
         },
       },
     },

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import {
-  IconButton,
+
   ListItemIcon,
   ListItemText,
   Menu,
   MenuItem,
   Tooltip,
 } from '@mui/material';
+import { AppIconButton as IconButton } from './controls';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';

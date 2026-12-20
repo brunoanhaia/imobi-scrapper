@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type UIEvent } from 'react';
 import {
+
   Box,
-  Button,
   Chip,
   Link as MuiLink,
   MenuItem,
@@ -11,6 +11,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { AppButton as Button } from './controls';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
