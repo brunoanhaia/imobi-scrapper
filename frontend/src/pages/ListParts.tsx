@@ -54,7 +54,7 @@ export function ListHeader({
   const total = data?.total ?? 0;
   const noun = total === 1 ? 'imóvel' : 'imóveis';
   return (
-    <Box sx={{ mb: 0.5 }}>
+    <Box>
       <Stack
         direction="row"
         spacing={1}
@@ -327,7 +327,7 @@ export function ListCards({
   const cards = data?.cards ?? [];
   const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
   return (
-    <Stack id="cards" spacing={1.5}>
+    <Stack id="cards" spacing={2}>
       <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
       <PaginationFooter
         data={data}
@@ -361,7 +361,7 @@ interface BulkAreaProps {
 export function BulkArea({ mode, data, bulk }: Readonly<BulkAreaProps>) {
   const showBulk = mode === 'novos' && data !== null && data.total > 0;
   return (
-    <Stack spacing={1}>
+    <Stack spacing={2}>
       {bulk.notice && (
         <ListNotice
           notice={bulk.notice}

@@ -510,6 +510,7 @@ export function DeckPage() {
       sx={{
         display: 'flex',
         flexDirection: 'column',
+        gap: 2,
         height: { xs: 'calc(100dvh - 148px)', sm: 'calc(100dvh - 156px)' },
         minHeight: 360,
       }}
@@ -535,7 +536,6 @@ export function DeckPage() {
       {error && (
         <Alert
           severity="warning"
-          sx={{ mb: 1 }}
           action={
             <Button
               size="small"

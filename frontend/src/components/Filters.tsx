@@ -348,7 +348,7 @@ function SavedFilters({ savedFilters, query, onSavedChange }: Readonly<SavedFilt
   };
 
   return (
-    <Stack spacing={1} sx={{ mt: 1 }}>
+    <Stack spacing={2}>
       {savedFilters.length > 0 && (
         <Accordion variant="outlined" disableGutters>
           <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
@@ -485,8 +485,8 @@ export function Filters({
   };
 
   return (
-    <>
-      <Box component="form" onSubmit={handleSubmit} sx={{ mb: 1 }}>
+    <Stack spacing={2}>
+      <Box component="form" onSubmit={handleSubmit}>
         <Accordion
           variant="outlined"
           disableGutters
@@ -518,6 +518,6 @@ export function Filters({
       </Box>
 
       <SavedFilters savedFilters={savedFilters} query={query} onSavedChange={onSavedChange} />
-    </>
+    </Stack>
   );
 }

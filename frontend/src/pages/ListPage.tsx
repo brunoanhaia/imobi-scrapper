@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Alert, Stack } from '@mui/material';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Filters } from '../components/Filters';
 import { useLayoutContext } from '../components/Layout';
@@ -104,7 +105,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
   };
 
   return (
-    <>
+    <Stack spacing={2}>
       <ListHeader
         title={title}
         data={listings.data}
@@ -128,11 +129,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
         />
       )}
       <BulkArea mode={mode} data={listings.data} bulk={bulk} />
-      {listings.error && (
-        <p className="warn" role="alert">
-          {listings.error}
-        </p>
-      )}
+      {listings.error && <Alert severity="warning">{listings.error}</Alert>}
       <ListCards
         data={listings.data}
         loading={listings.loading}
@@ -146,6 +143,6 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
           void actions.decide(card, decision);
         }}
       />
-    </>
+    </Stack>
   );
 }
