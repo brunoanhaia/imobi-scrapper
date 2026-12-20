@@ -369,6 +369,7 @@ export function ListCards({
 }: Readonly<ListCardsProps>) {
   const cards = data?.cards ?? [];
   const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
+  const filtersEmpty = data?.filters.is_empty ?? false;
   return (
     <Stack id="cards" spacing={2}>
       {loading ? (
@@ -390,13 +391,13 @@ export function ListCards({
         sentinelRef={sentinelRef}
         onRetryMore={onRetryMore}
       />
-      {empty && data && (
+      {empty && (
         <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
           <Stack spacing={2} sx={{ alignItems: 'center' }}>
             <Typography variant="h6" component="h2">
               Nenhum imóvel com esses filtros.
             </Typography>
-            {data.filters.is_empty ? (
+            {filtersEmpty ? (
               <Button variant="contained" component={RouterLink} to="/deck">
                 Ir para o deck
               </Button>
