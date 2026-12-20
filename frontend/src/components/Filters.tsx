@@ -486,6 +486,7 @@ function SavedFilters({
                 name="name"
                 label="Nome"
                 placeholder="Ex.: casas 3q Centro"
+                size="small"
                 required
                 value={savedName}
                 slotProps={{ htmlInput: { maxLength: 120 } }}
@@ -505,7 +506,12 @@ function SavedFilters({
                 }
                 label="padrão"
               />
-              <Button variant="outlined" type="submit" disabled={saving} sx={{ flexShrink: 0 }}>
+              <Button
+                variant="outlined"
+                type="submit"
+                disabled={saving}
+                sx={{ flexShrink: 0, height: 40 }}
+              >
                 Salvar
               </Button>
             </Stack>
