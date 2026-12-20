@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.9.0...v0.9.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* recover listing images without stale cached placeholders ([#81](https://github.com/brunoanhaia/imobi-scrapper/issues/81)) ([14239f2](https://github.com/brunoanhaia/imobi-scrapper/commit/14239f22d9c5b74d0b93a7e26f1eb9837fd3386a))
+
 ## [0.9.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.8.0...v0.9.0) (2026-12-20)
 
 
