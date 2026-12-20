@@ -26,6 +26,7 @@ from sqlalchemy.engine import make_url
 
 from .config import Settings
 from .db import SchemaError, ensure_schema, init_engine
+from .sessions import DATABASE_EPOCH_FILENAME, SessionEpoch
 
 try:  # POSIX only; the deployment is Linux, but keep the local thread lock as a fallback.
     import fcntl
@@ -128,6 +129,7 @@ class BackupManager:
                 # Only prune after a successful restore; a failed attempt must keep every
                 # safety dump that could still rescue the database.
                 self._prune_safety()
+                SessionEpoch(self.state_dir / DATABASE_EPOCH_FILENAME).rotate()
             finally:
                 self._leave_maintenance()
         logger.info("database restored from an uploaded archive")
