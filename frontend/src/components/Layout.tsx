@@ -148,20 +148,20 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
                   <ListItemIcon>
                     <InfoRoundedIcon />
                   </ListItemIcon>
-                  <ListItemText primary="status" />
+                  <ListItemText primary="Status" />
                 </ListItemButton>
                 <ListItemButton component={RouterLink} to="/configuracoes/telegram" onClick={closeMenu}>
                   <ListItemIcon>
                     <SendRoundedIcon />
                   </ListItemIcon>
-                  <ListItemText primary="telegram" />
+                  <ListItemText primary="Telegram" />
                 </ListItemButton>
                 {session.backup_enabled && (
                   <ListItemButton component={RouterLink} to="/backup" onClick={closeMenu}>
                     <ListItemIcon>
                       <StorageRoundedIcon />
                     </ListItemIcon>
-                    <ListItemText primary="backup" />
+                    <ListItemText primary="Backup" />
                   </ListItemButton>
                 )}
                 <Divider />
@@ -169,7 +169,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
                   <ListItemIcon>
                     <LogoutRoundedIcon />
                   </ListItemIcon>
-                  <ListItemText primary="sair" />
+                  <ListItemText primary="Sair" />
                 </ListItemButton>
               </>
             ) : (
@@ -177,7 +177,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
                 <ListItemIcon>
                   <AdminPanelSettingsRoundedIcon />
                 </ListItemIcon>
-                <ListItemText primary="admin" />
+                <ListItemText primary="Admin" />
               </ListItemButton>
             )}
           </List>

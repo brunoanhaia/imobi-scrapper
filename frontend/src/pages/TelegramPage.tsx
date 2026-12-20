@@ -198,7 +198,7 @@ export function TelegramPage() {
           Bot do Telegram
         </Typography>
         <MuiLink component={RouterLink} to="/status">
-          status
+          Status
         </MuiLink>
       </Stack>
       {settings.message && (
