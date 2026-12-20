@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { BackupPage } from './pages/BackupPage';
 import { DeckPage } from './pages/DeckPage';
@@ -25,7 +25,7 @@ function ProtectedRoutes() {
   if (!session.configured) {
     return <Navigate to="/setup" replace />;
   }
-  if (!session.authenticated) {
+  if (session.require_login && !session.authenticated) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
   return (
@@ -33,6 +33,30 @@ function ProtectedRoutes() {
       <Layout healthBanner={healthBanner} setHealthBanner={setHealthBanner} />
     </OfflineProvider>
   );
+}
+
+function AdminOnly({ children }: Readonly<{ children: ReactNode }>) {
+  const { session, loading } = useSession();
+  if (loading) {
+    return <p className="empty">Carregando…</p>;
+  }
+  if (!session?.authenticated) {
+    return (
+      <div className="login">
+        <h1>Acesso administrativo</h1>
+        <p>Entre na página administrativa para acessar esta área.</p>
+        <p>
+          <a className="btn yes" href="/admin/login">
+            Entrar no admin
+          </a>
+        </p>
+        <Link className="link-button" to="/novos">
+          Voltar para os imóveis
+        </Link>
+      </div>
+    );
+  }
+  return <>{children}</>;
 }
 
 export function App() {
@@ -57,9 +81,30 @@ export function App() {
               />
               <Route path="/deck" element={<DeckPage />} />
               <Route path="/imovel/:id" element={<DetailPage />} />
-              <Route path="/status" element={<StatusPage />} />
-              <Route path="/configuracoes/telegram" element={<TelegramPage />} />
-              <Route path="/backup" element={<BackupPage />} />
+              <Route
+                path="/status"
+                element={
+                  <AdminOnly>
+                    <StatusPage />
+                  </AdminOnly>
+                }
+              />
+              <Route
+                path="/configuracoes/telegram"
+                element={
+                  <AdminOnly>
+                    <TelegramPage />
+                  </AdminOnly>
+                }
+              />
+              <Route
+                path="/backup"
+                element={
+                  <AdminOnly>
+                    <BackupPage />
+                  </AdminOnly>
+                }
+              />
               <Route path="*" element={<Navigate to="/novos" replace />} />
             </Route>
           </Routes>

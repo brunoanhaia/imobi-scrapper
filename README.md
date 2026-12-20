@@ -55,7 +55,9 @@ in `.env`. The admin account is created at `/setup` and stored as a salted hash 
 
 Mobile-first React SPA (TypeScript + Vite), served by the same FastAPI app on the same port and
 backed by the JSON API under `/api`. It shares the admin credentials and the session cookie
-(`__Host-session` under HTTPS), so one login covers both.
+(`__Host-session` under HTTPS), so one login covers both. The admin can uncheck **Exigir login no
+app** in `/admin → Configurações` to leave the triage UI open while keeping `/admin`, backup,
+status and Telegram settings password-protected.
 
 | Route | Purpose |
 |---|---|

@@ -18,7 +18,7 @@ from ..config import Settings
 from ..passwords import MIN_PASSWORD_LENGTH
 from ..secrets import SETUP_TOKEN_FILENAME, remove_secret
 from ..web.common import verify_csrf
-from .common import session_payload, settings_of
+from .common import ensure_admin_auth, session_payload, settings_of
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -56,9 +56,7 @@ class SetupBody(_Credentials):
 @router.get("/session")
 def get_session(request: Request) -> dict:
     """Return auth state, CSRF token and app settings for the SPA shell."""
-    response = session_payload(request)
-    response["login_required"] = not response["authenticated"]
-    return response
+    return session_payload(request)
 
 
 @router.post(
@@ -99,6 +97,7 @@ def logout(request: Request) -> dict:
     """Rotate the shared session epoch and clear the cookie."""
     from .common import require_csrf  # pylint: disable=import-outside-toplevel
 
+    ensure_admin_auth(request)
     require_csrf(request)
     request.app.state.session_epoch.rotate()
     request.session.clear()

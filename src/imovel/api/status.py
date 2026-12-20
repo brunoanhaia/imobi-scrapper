@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ..db import session_scope
 from ..health import banner_message, source_health
 from ..models import DigestRun
-from .common import _timestamp, ensure_auth, require_csrf, settings_of
+from .common import _timestamp, ensure_admin_auth, require_csrf, settings_of
 
 router = APIRouter()
 
@@ -27,7 +27,7 @@ def _digest_payload(row: DigestRun | None) -> dict | None:
 @router.get("/status")
 def status(request: Request) -> dict:
     """Show source runs, image cache and digest state for the operator."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     settings = settings_of(request)
     with session_scope(settings) as session:
         sources = source_health(session, settings)
@@ -55,7 +55,7 @@ def status(request: Request) -> dict:
 @router.post("/images/clear-misses")
 def clear_image_misses(request: Request) -> dict:
     """Drop negative-cache markers so failed images are retried."""
-    ensure_auth(request)
+    ensure_admin_auth(request)
     require_csrf(request)
     proxy = getattr(request.app.state, "image_proxy", None)
     if proxy is not None and hasattr(proxy, "clear_misses"):

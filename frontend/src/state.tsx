@@ -110,7 +110,8 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
     setCsrfToken('');
     setDatabaseEpoch('');
     setSession((prev) => prev && { ...prev, authenticated: false, csrf: '' });
-  }, []);
+    await refresh().catch(() => undefined);
+  }, [refresh]);
 
   const value = useMemo(
     () => ({ session, loading, refresh, markConfigured, login, logout }),
@@ -385,7 +386,7 @@ export function useOfflineQueue(): OfflineContextValue {
 export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [online, setOnline] = useState(() => navigator.onLine);
   const { session } = useSession();
-  const csrf = session?.authenticated && session.csrf;
+  const csrf = session?.configured ? session.csrf : '';
   const databaseEpoch = session?.database_epoch ?? '';
   const flushing = useRef(false);
   const { showToast } = useToast();

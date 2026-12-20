@@ -59,28 +59,36 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         <Link className="brand" to="/novos">
           Imóveis Rio Claro <small className="brand-version">v{session?.version}</small>
         </Link>
-        <Link className="link" to="/status">
-          status
-        </Link>
-        <Link className="link" to="/configuracoes/telegram">
-          telegram
-        </Link>
-        {session?.backup_enabled && (
-          <Link className="link" to="/backup">
-            backup
-          </Link>
+        {session?.authenticated ? (
+          <>
+            <Link className="link" to="/status">
+              status
+            </Link>
+            <Link className="link" to="/configuracoes/telegram">
+              telegram
+            </Link>
+            {session.backup_enabled && (
+              <Link className="link" to="/backup">
+                backup
+              </Link>
+            )}
+            <form
+              className="logout-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleLogout();
+              }}
+            >
+              <button type="submit" className="link">
+                sair
+              </button>
+            </form>
+          </>
+        ) : (
+          <a className="link" href="/admin/login">
+            admin
+          </a>
         )}
-        <form
-          className="logout-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleLogout();
-          }}
-        >
-          <button type="submit" className="link">
-            sair
-          </button>
-        </form>
       </header>
 
       <p id="offline-banner" className="offline-banner" hidden={online}>

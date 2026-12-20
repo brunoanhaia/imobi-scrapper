@@ -339,6 +339,18 @@ class AdminAccount(Base):
     )
 
 
+class AppSetting(Base):
+    """Singleton application preferences editable in the admin back office."""
+
+    __tablename__ = "app_setting"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    require_login: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class TriageEvent(Base):
     """Append-only log of triage decisions, powering undo and simple statistics."""
 

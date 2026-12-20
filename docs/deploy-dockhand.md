@@ -94,8 +94,11 @@ http:
 3. Open `https://<APP_DOMAIN>/setup` (through TinyAuth), enter the token and choose the admin
    username/password.
 4. Log in with the new credentials at `/login`.
-5. Check `/novos` and `/deck`, then `/backup` (see [backup-restore.md](backup-restore.md)).
-6. Optionally enable Dockhand auto-sync so a push to `main` rebuilds and redeploys the stack.
+5. Optionally open `/admin → Configurações` and uncheck **Exigir login no app** when TinyAuth
+   already protects the triage UI. The back office, backup, status and Telegram settings still
+   require the admin login.
+6. Check `/novos` and `/deck`, then `/backup` (see [backup-restore.md](backup-restore.md)).
+7. Optionally enable Dockhand auto-sync so a push to `main` rebuilds and redeploys the stack.
 
 ## Update / rollback
 

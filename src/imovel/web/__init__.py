@@ -18,6 +18,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ..admin_account import SetupState, initialize_setup
+from ..app_settings import ensure_app_settings
 from ..auth import LoginLimiter
 from ..backup import BackupManager
 from ..config import Settings
@@ -235,6 +236,7 @@ def build_web(
     epoch = session_epoch or SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
     database_epoch = SessionEpoch(Path(settings.state_dir) / DATABASE_EPOCH_FILENAME)
     state = setup_state or initialize_setup(settings)
+    ensure_app_settings(settings)
     app.add_middleware(
         SessionIdleMiddleware,
         epoch=epoch,
