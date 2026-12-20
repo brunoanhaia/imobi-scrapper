@@ -58,7 +58,7 @@ jobs:
             "uvicorn[standard]==0.54.0" \
             "setuptools==84.2.1" \
             pytest==9.2.0 \
-            ruff==0.17.6
+            ruff==0.17.7
           pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/wheels .
           pip install --only-binary :all: --no-deps /tmp/wheels/imovel_scrapper-*.whl
           rm -rf /tmp/wheels build src/*.egg-info
