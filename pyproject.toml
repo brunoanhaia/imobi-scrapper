@@ -46,8 +46,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 imovel = [
-    "web/templates/*.html",
-    "web/templates/partials/*.html",
+    "web/dist/index.html",
+    "web/dist/assets/*",
     "web/static/*",
 ]
 

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 EPOCH_FILENAME = "session_epoch"
+DATABASE_EPOCH_FILENAME = "database_epoch"
 
 
 def _session_timestamps(session) -> tuple[float, float] | None:

@@ -8,6 +8,8 @@ exclude_paths:
   - "scripts/db-rotate.sql"
   - "backups/**"
   - "data/**"
+  - "frontend/package-lock.json"
+  - "src/imovel/web/dist/**"
 engines:
   pydocstyle:
     enabled: true
