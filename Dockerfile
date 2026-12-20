@@ -49,7 +49,7 @@ RUN apt-get update \
         sqladmin==0.33.0 \
         sqlalchemy[asyncio]==2.1.10 \
         tenacity==9.2.1 \
-        typer==0.29.2 \
+        typer==0.29.3 \
         uvicorn[standard]==0.56.0 \
     && pip install --only-binary :all: --no-cache-dir "setuptools==84.2.1" \
     && rm -rf /var/lib/apt/lists/* \
