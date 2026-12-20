@@ -307,9 +307,6 @@ const theme = createTheme({
           '&:before': {
             display: 'none',
           },
-          '&.Mui-expanded': {
-            margin: 0,
-          },
         },
       },
     },
