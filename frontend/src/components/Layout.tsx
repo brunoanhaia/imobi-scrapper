@@ -212,9 +212,18 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         component="nav"
         className="tabbar"
         aria-label="Navegação principal"
-        sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: (theme) => theme.zIndex.appBar }}
+        sx={{
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: (theme) => theme.zIndex.appBar,
+          borderTop: 1,
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
+        }}
       >
-        <BottomNavigation value={activeTab} showLabels>
+        <BottomNavigation value={activeTab} showLabels sx={{ maxWidth: { md: 640 }, mx: 'auto' }}>
           {TABS.map((tab) => (
             <BottomNavigationAction
               key={tab.to}

@@ -13,7 +13,9 @@ import {
   Menu,
   MenuItem,
   Paper,
+  Skeleton,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
@@ -84,23 +86,25 @@ export function ListHeader({
             Buscar e filtrar
           </Button>
         </Badge>
-        <IconButton
-          component={RouterLink}
-          to={deckHref}
-          title="Modo deck"
-          aria-label="Modo deck"
-        >
-          <StyleRoundedIcon />
-        </IconButton>
-        <IconButton
-          title="Exportar"
-          aria-label="Exportar"
-          onClick={(event) => {
-            setExportAnchor(event.currentTarget);
-          }}
-        >
-          <FileDownloadRoundedIcon />
-        </IconButton>
+        <Tooltip title="Modo deck">
+          <IconButton
+            component={RouterLink}
+            to={deckHref}
+            aria-label="Modo deck"
+          >
+            <StyleRoundedIcon />
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="Exportar">
+          <IconButton
+            aria-label="Exportar"
+            onClick={(event) => {
+              setExportAnchor(event.currentTarget);
+            }}
+          >
+            <FileDownloadRoundedIcon />
+          </IconButton>
+        </Tooltip>
         <Menu
           anchorEl={exportAnchor}
           open={Boolean(exportAnchor)}
@@ -326,8 +330,30 @@ interface ListCardsProps {
   busyIds: Set<number>;
   sentinelRef: RefObject<DomDiv | null>;
   onRetryMore: () => void;
+  onClearFilters: () => void;
   onDecide: Callback<[Card, TriageDecision]>;
 }
+
+function CardSkeleton() {
+  return (
+    <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+      <Skeleton variant="rectangular" sx={{ width: '100%', aspectRatio: '4 / 3', height: 'auto' }} />
+      <Box sx={{ p: 2 }}>
+        <Skeleton variant="text" width="35%" />
+        <Skeleton variant="text" width="70%" />
+        <Skeleton variant="text" width="55%" />
+        <Skeleton variant="rectangular" height={40} sx={{ mt: 1 }} />
+      </Box>
+    </Paper>
+  );
+}
+
+const cardsGridSx = {
+  display: 'grid',
+  gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
+  gap: 2,
+  alignItems: 'start',
+} as const;
 
 export function ListCards({
   data,
@@ -338,13 +364,23 @@ export function ListCards({
   busyIds,
   sentinelRef,
   onRetryMore,
+  onClearFilters,
   onDecide,
 }: Readonly<ListCardsProps>) {
   const cards = data?.cards ?? [];
   const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
   return (
     <Stack id="cards" spacing={2}>
-      <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
+      {loading ? (
+        <Box sx={cardsGridSx}>
+          <CardSkeleton />
+          <CardSkeleton />
+        </Box>
+      ) : (
+        <Box sx={cardsGridSx}>
+          <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
+        </Box>
+      )}
       <PaginationFooter
         data={data}
         loading={loading}
@@ -355,14 +391,22 @@ export function ListCards({
         onRetryMore={onRetryMore}
       />
       {empty && (
-        <Typography sx={{ py: 4, textAlign: 'center' }}>
-          Nenhum imóvel com esses filtros.
-        </Typography>
-      )}
-      {loading && (
-        <Stack sx={{ alignItems: 'center', py: 4 }}>
-          <CircularProgress />
-        </Stack>
+        <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
+          <Stack spacing={2} sx={{ alignItems: 'center' }}>
+            <Typography variant="h6" component="h2">
+              Nenhum imóvel com esses filtros.
+            </Typography>
+            {data?.filters.is_empty ? (
+              <Button variant="contained" component={RouterLink} to="/deck">
+                Ir para o deck
+              </Button>
+            ) : (
+              <Button variant="contained" onClick={onClearFilters}>
+                Limpar filtros
+              </Button>
+            )}
+          </Stack>
+        </Paper>
       )}
     </Stack>
   );

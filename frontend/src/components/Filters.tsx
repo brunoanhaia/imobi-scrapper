@@ -302,8 +302,8 @@ interface FilterFormProps {
   options: Options;
   sort: string;
   onApply: Callback<[URLSearchParams]>;
-  onClear: () => void;
   singleColumn?: boolean;
+  formId?: string;
 }
 
 export function FilterForm({
@@ -311,8 +311,8 @@ export function FilterForm({
   options,
   sort,
   onApply,
-  onClear,
   singleColumn = false,
+  formId,
 }: Readonly<FilterFormProps>) {
   const [form, setForm] = useState<FilterFormState>(() => formFromFilters(filters));
 
@@ -322,16 +322,8 @@ export function FilterForm({
   };
 
   return (
-    <Box component="form" onSubmit={handleSubmit}>
+    <Box component="form" id={formId} onSubmit={handleSubmit}>
       <FilterFields form={form} setForm={setForm} options={options} singleColumn={singleColumn} />
-      <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-        <Button type="submit" variant="contained">
-          Aplicar
-        </Button>
-        <Button type="button" variant="outlined" onClick={onClear}>
-          Limpar
-        </Button>
-      </Stack>
     </Box>
   );
 }
@@ -458,7 +450,7 @@ function SavedFilters({
                   </Button>
                   <Button
                     size="small"
-                    color="inherit"
+                    color="error"
                     onClick={() => {
                       void runAction(() =>
                         api(`/api/saved-filters/${saved.id}`, { method: 'DELETE' }),
@@ -559,11 +551,20 @@ export function FilterDrawer({
 }: Readonly<FilterDrawerProps>) {
   return (
     <Drawer anchor="right" open={open} onClose={onClose}>
-      <Box role="presentation" sx={{ width: { xs: '100vw', sm: 400 }, p: 2, boxSizing: 'border-box' }}>
+      <Box
+        role="presentation"
+        sx={{
+          width: { xs: '100vw', sm: 400 },
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          boxSizing: 'border-box',
+        }}
+      >
         <Stack
           direction="row"
           spacing={1}
-          sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
+          sx={{ alignItems: 'center', justifyContent: 'space-between', p: 2, pb: 1 }}
         >
           <Typography variant="h6" component="h2">
             Buscar e filtrar
@@ -572,25 +573,39 @@ export function FilterDrawer({
             <CloseRoundedIcon />
           </IconButton>
         </Stack>
-        <FilterForm
-          key={query || 'empty'}
-          filters={filters}
-          options={options}
-          sort={sort}
-          onApply={onApply}
-          onClear={onClear}
-          singleColumn
-        />
-        {showSavedSearches && (
-          <Box sx={{ mt: 2 }}>
-            <SavedFilters
-              savedFilters={savedFilters}
-              query={query}
-              onSavedChange={onSavedChange ?? (() => undefined)}
-              onNavigate={onClose}
-            />
-          </Box>
-        )}
+        <Box sx={{ flex: 1, overflowY: 'auto', px: 2, pb: 2 }}>
+          <FilterForm
+            key={query || 'empty'}
+            formId="filter-form"
+            filters={filters}
+            options={options}
+            sort={sort}
+            onApply={onApply}
+            singleColumn
+          />
+          {showSavedSearches && (
+            <Box sx={{ mt: 2 }}>
+              <SavedFilters
+                savedFilters={savedFilters}
+                query={query}
+                onSavedChange={onSavedChange ?? (() => undefined)}
+                onNavigate={onClose}
+              />
+            </Box>
+          )}
+        </Box>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ p: 2, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
+        >
+          <Button variant="contained" type="submit" form="filter-form">
+            Aplicar
+          </Button>
+          <Button variant="outlined" onClick={onClear}>
+            Limpar
+          </Button>
+        </Stack>
       </Box>
     </Drawer>
   );

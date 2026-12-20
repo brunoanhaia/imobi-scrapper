@@ -130,6 +130,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
           busyIds={actions.busyIds}
           sentinelRef={sentinelRef}
           onRetryMore={retryMore}
+          onClearFilters={clearFilters}
           onDecide={(card, decision) => {
             void actions.decide(card, decision);
           }}

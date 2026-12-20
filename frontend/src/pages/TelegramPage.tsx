@@ -284,10 +284,10 @@ export function TelegramPage() {
 
       <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
-          <Button variant="outlined" disabled={settings.busy} onClick={settings.disable}>
+          <Button variant="outlined" color="warning" disabled={settings.busy} onClick={settings.disable}>
             Desativar envio
           </Button>
-          <Button variant="outlined" disabled={settings.busy} onClick={settings.removeToken}>
+          <Button variant="outlined" color="error" disabled={settings.busy} onClick={settings.removeToken}>
             Remover token
           </Button>
         </Stack>

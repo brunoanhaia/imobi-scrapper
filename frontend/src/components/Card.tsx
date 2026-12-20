@@ -8,6 +8,7 @@ import {
   Chip,
   Link as MuiLink,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
@@ -102,6 +103,11 @@ function CardBody({ card }: Readonly<{ card: CardData }>) {
           </Typography>
         )}
       </Stack>
+      {card.title && (
+        <Typography variant="body2" noWrap>
+          {card.title}
+        </Typography>
+      )}
       <Typography variant="body2">
         {card.neighborhood} · {typeLabel(card.property_type)}
       </Typography>
@@ -137,22 +143,23 @@ function CardActions({ card, busy, onDecide }: Readonly<CardActionsProps>) {
       }}
     >
       {DECISIONS.map((decision) => (
-        <Button
-          key={decision}
-          variant="outlined"
-          data-decision={decision}
-          data-listing-id={card.id}
-          disabled={busy}
-          aria-label={decisionLabel(decision)}
-          title={decisionLabel(decision)}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDecide(decision);
-          }}
-          sx={{ minWidth: 0 }}
-        >
-          <DecisionIcon decision={decision} />
-        </Button>
+        <Tooltip key={decision} title={decisionLabel(decision)}>
+          <Button
+            variant={card.interested === decision ? 'contained' : 'outlined'}
+            data-decision={decision}
+            data-listing-id={card.id}
+            disabled={busy}
+            aria-label={decisionLabel(decision)}
+            aria-pressed={card.interested === decision}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDecide(decision);
+            }}
+            sx={{ minWidth: 0 }}
+          >
+            <DecisionIcon decision={decision} />
+          </Button>
+        </Tooltip>
       ))}
     </Box>
   );

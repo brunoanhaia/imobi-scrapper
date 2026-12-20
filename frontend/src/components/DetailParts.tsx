@@ -8,6 +8,7 @@ import {
   Paper,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
@@ -86,21 +87,21 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: Readonl
       sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, mb: 2 }}
     >
       {DECISIONS.map((decision) => (
-        <Button
-          key={decision}
-          variant={interested === decision ? 'contained' : 'outlined'}
-          data-decision={decision}
-          data-listing-id={listingId}
-          disabled={busy}
-          aria-pressed={interested === decision}
-          aria-label={decisionLabel(decision)}
-          title={decisionLabel(decision)}
-          onClick={() => {
-            onDecide(decision);
-          }}
-        >
-          <DecisionIcon decision={decision} />
-        </Button>
+        <Tooltip key={decision} title={decisionLabel(decision)}>
+          <Button
+            variant={interested === decision ? 'contained' : 'outlined'}
+            data-decision={decision}
+            data-listing-id={listingId}
+            disabled={busy}
+            aria-pressed={interested === decision}
+            aria-label={decisionLabel(decision)}
+            onClick={() => {
+              onDecide(decision);
+            }}
+          >
+            <DecisionIcon decision={decision} />
+          </Button>
+        </Tooltip>
       ))}
     </Box>
   );

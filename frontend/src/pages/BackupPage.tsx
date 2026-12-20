@@ -90,7 +90,7 @@ function SafetyItem({
                 }}
               />
               {error && <Alert severity="warning">{error}</Alert>}
-              <Button variant="outlined" type="submit" disabled={busy}>
+              <Button variant="outlined" color="error" type="submit" disabled={busy}>
                 {busy ? 'Processando…' : 'Restaurar safety dump'}
               </Button>
             </Stack>
@@ -200,7 +200,7 @@ function BackupRestoreForm({
           }}
         />
         <Box>
-          <Button variant="outlined" type="submit" disabled={busy}>
+          <Button variant="outlined" color="error" type="submit" disabled={busy}>
             {busy ? 'Processando…' : 'Restaurar'}
           </Button>
         </Box>

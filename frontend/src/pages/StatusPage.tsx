@@ -16,6 +16,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { formatDateTime } from '../format';
@@ -196,6 +197,17 @@ export function StatusPage() {
     };
   }, [showToast]);
 
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      await load();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Não foi possível carregar o status.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const clearMisses = async () => {
     setClearing(true);
     try {
@@ -224,9 +236,22 @@ export function StatusPage() {
         <Typography variant="h5" component="h1">
           Status
         </Typography>
-        <MuiLink component={RouterLink} to="/configuracoes/telegram">
-          Telegram
-        </MuiLink>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<RefreshRoundedIcon />}
+            disabled={loading}
+            onClick={() => {
+              void refresh();
+            }}
+          >
+            Atualizar
+          </Button>
+          <MuiLink component={RouterLink} to="/configuracoes/telegram">
+            Telegram
+          </MuiLink>
+        </Stack>
       </Stack>
       {data?.banner && (
         <Alert severity="warning" sx={{ mb: 2 }}>
