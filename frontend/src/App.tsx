@@ -24,7 +24,7 @@ import { OfflineProvider, SessionProvider, ToastProvider, useSession } from './s
 function Loading() {
   return (
     <Stack sx={{ alignItems: 'center', py: 4 }}>
-      <CircularProgress />
+      <CircularProgress aria-label="Carregando…" />
     </Stack>
   );
 }

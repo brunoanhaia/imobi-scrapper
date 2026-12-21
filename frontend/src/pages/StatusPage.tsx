@@ -314,7 +314,7 @@ export function StatusPage() {
       <SourcesSection sources={data?.sources ?? []} tz={tz} />
       {loading && !data && (
         <Stack sx={{ alignItems: 'center', py: 3 }}>
-          <CircularProgress />
+          <CircularProgress aria-label="Carregando…" />
         </Stack>
       )}
       <ImagesSection

@@ -183,7 +183,7 @@ export function TelegramPage() {
   if (settings.loading && !data) {
     return (
       <Stack sx={{ alignItems: 'center', py: 4 }}>
-        <CircularProgress />
+        <CircularProgress aria-label="Carregando…" />
       </Stack>
     );
   }

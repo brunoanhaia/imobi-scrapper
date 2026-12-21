@@ -44,7 +44,7 @@ function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
   if (detail.loading && !detail.data) {
     return (
       <Stack sx={{ alignItems: 'center', py: 4 }}>
-        <CircularProgress />
+        <CircularProgress aria-label="Carregando…" />
       </Stack>
     );
   }

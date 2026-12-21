@@ -145,13 +145,19 @@ function BackupRestoreForm({
   onRestore: Callback<[File, string, string], Promise<boolean>>;
 }>) {
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!file) return;
+    if (!file) {
+      setFileError('Escolha um arquivo .dump antes de restaurar.');
+      fileRef.current?.focus();
+      return;
+    }
+    setFileError(null);
     void onRestore(file, password, confirmation).then((ok) => {
       if (!ok) return;
       setPassword('');
@@ -165,22 +171,50 @@ function BackupRestoreForm({
     <Box component="form" onSubmit={handleSubmit}>
       <Stack spacing={1.5}>
         <Box>
-          <Button variant="outlined" component="label">
+          <Button
+            variant="outlined"
+            component="label"
+            sx={{
+              position: 'relative',
+              '&:focus-within': {
+                outline: '2px solid',
+                outlineColor: 'primary.main',
+                outlineOffset: 2,
+              },
+            }}
+          >
             Escolher arquivo .dump (máx. {maxMb} MB)
-            <input
+            <Box
+              component="input"
               ref={fileRef}
               type="file"
               accept=".dump,application/octet-stream"
-              required
-              hidden
+              aria-label="Arquivo .dump"
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
+                setFileError(null);
+              }}
+              sx={{
+                position: 'absolute',
+                width: 1,
+                height: 1,
+                p: 0,
+                m: -1,
+                overflow: 'hidden',
+                clip: 'rect(0 0 0 0)',
+                whiteSpace: 'nowrap',
+                border: 0,
               }}
             />
           </Button>
           <Typography variant="body2" sx={{ mt: 1 }}>
             {file ? file.name : 'Nenhum arquivo escolhido'}
           </Typography>
+          {fileError && (
+            <Alert severity="warning" sx={{ mt: 1 }}>
+              {fileError}
+            </Alert>
+          )}
         </Box>
         <TextField
           label="Senha do admin"
@@ -321,7 +355,7 @@ export function BackupPage() {
 
         {backup.loading && !info && (
           <Stack sx={{ alignItems: 'center', py: 3 }}>
-            <CircularProgress />
+            <CircularProgress aria-label="Carregando…" />
           </Stack>
         )}
 

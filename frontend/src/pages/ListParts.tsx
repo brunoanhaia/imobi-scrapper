@@ -334,7 +334,11 @@ export function PaginationFooter({
   if (data.has_next && !moreFailed) {
     return (
       <Box ref={sentinelRef} sx={{ py: 1.5, textAlign: 'center' }}>
-        {loadingMore ? <CircularProgress size={20} /> : <Typography variant="body2">…</Typography>}
+        {loadingMore ? (
+          <CircularProgress size={20} aria-label="Carregando…" />
+        ) : (
+          <Typography variant="body2">…</Typography>
+        )}
       </Box>
     );
   }
