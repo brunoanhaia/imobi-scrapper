@@ -190,7 +190,7 @@ export function DeckCard({
           sx={{
             flex: '1 1 auto',
             position: 'relative',
-            minHeight: 0,
+            minHeight: { xs: 96, sm: 120 },
             overflow: 'hidden',
           }}
         >

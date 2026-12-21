@@ -237,11 +237,22 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
       </Drawer>
 
       {(!online || healthBanner) && (
-        <Container maxWidth="lg" sx={{ pt: 2 }}>
+        <Container maxWidth="lg" sx={{ pt: { xs: 1, sm: 2 } }}>
           <Stack spacing={1}>
             {!online && (
-              <Alert id="offline-banner" severity="warning">
-                Sem conexão — as decisões ficam guardadas e são enviadas quando a rede voltar.
+              <Alert
+                id="offline-banner"
+                severity="warning"
+                sx={{
+                  py: { xs: 0.5, sm: 0.75 },
+                  '& .MuiAlert-message': {
+                    py: 0,
+                    fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                    lineHeight: 1.4,
+                  },
+                }}
+              >
+                Sem conexão — decisões serão enviadas depois.
               </Alert>
             )}
             {healthBanner && (

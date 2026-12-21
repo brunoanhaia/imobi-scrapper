@@ -11,7 +11,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { AppButton as Button, AppToggleButton as ToggleButton } from '../components/controls';
+import { AppButton as Button, AppIconButton as IconButton, AppToggleButton as ToggleButton } from '../components/controls';
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import StyleRoundedIcon from '@mui/icons-material/StyleRounded';
@@ -121,14 +121,18 @@ function DeckHeader({
   query,
   total,
   filterCount,
+  flash,
   onOpenFilters,
   onClearFilters,
+  onUndo,
 }: Readonly<{
   query: string;
   total: number;
   filterCount: number;
+  flash: FlashState | null;
   onOpenFilters: () => void;
   onClearFilters: () => void;
+  onUndo: () => void;
 }>) {
   const suffix = query ? `?${query}` : '';
   return (
@@ -144,27 +148,71 @@ function DeckHeader({
         mx: { sm: 'auto' },
       }}
     >
-      <Box>
+      <Box sx={{ minWidth: 0, flex: { xs: '1 1 0', sm: '0 0 auto' } }}>
         <Typography variant="h4" component="h1">
           Descobrir
         </Typography>
-        <Typography variant="body2">
-          <Box component="span" id="deck-progress">
-            {total}
-          </Box>{' '}
-          restantes
+        <Typography variant="body2" component="div" aria-live="polite" sx={{ overflowWrap: 'anywhere' }}>
+          {flash ? (
+            <Box component="span" role={flash.tone === 'error' ? 'alert' : undefined}>
+              {flash.tone === 'error' ? 'Não deu para salvar.' : `✓ ${savedLabel(flash.tone)} salvo`}
+              {flash.tone !== 'error' && flash.decidedId && (
+                <>
+                  {' · '}
+                  <Button
+                    variant="text"
+                    size="small"
+                    onClick={onUndo}
+                    sx={{
+                      minWidth: 0,
+                      minHeight: 0,
+                      height: 'auto',
+                      p: 0,
+                      verticalAlign: 'baseline',
+                      typography: 'body2',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Desfazer
+                  </Button>
+                </>
+              )}
+            </Box>
+          ) : (
+            <>
+              <Box component="span" id="deck-progress">
+                {total}
+              </Box>{' '}
+              restantes
+            </>
+          )}
         </Typography>
       </Box>
       <Stack
         direction="row"
         spacing={1}
-        sx={{ alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}
+        sx={{
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          flexWrap: 'wrap',
+          flexShrink: 0,
+        }}
       >
+        <Tooltip title="Buscar e filtrar">
+          <IconButton
+            aria-label="Buscar e filtrar"
+            onClick={onOpenFilters}
+            sx={{ display: { xs: 'inline-flex', sm: 'none' }, border: 1, borderColor: 'divider' }}
+          >
+            <SearchRoundedIcon />
+          </IconButton>
+        </Tooltip>
         <Button
           variant="outlined"
           size="small"
           startIcon={<SearchRoundedIcon />}
           onClick={onOpenFilters}
+          sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
         >
           Buscar e filtrar
         </Button>
@@ -203,38 +251,6 @@ function DeckHeader({
   );
 }
 
-function flashSeverity(tone: FlashState['tone']): 'error' | 'success' | 'warning' | 'info' {
-  if (tone === 'error') return 'error';
-  if (tone === 'yes') return 'success';
-  if (tone === 'maybe') return 'warning';
-  return 'info';
-}
-
-function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () => void }>) {
-  const severity = flashSeverity(flash.tone);
-  return (
-    <Alert
-      severity={severity}
-      aria-live="polite"
-      role={flash.tone === 'error' ? 'alert' : undefined}
-      action={
-        flash.tone !== 'error' && flash.decidedId ? (
-          <Button color="inherit" size="small" onClick={onUndo}>
-            Desfazer
-          </Button>
-        ) : undefined
-      }
-      sx={{ width: '100%', maxWidth: { sm: 420 }, mx: { sm: 'auto' } }}
-    >
-      {flash.tone === 'error' ? (
-        <span>Não deu para salvar. Tente de novo.</span>
-      ) : (
-        <span>✓ {savedLabel(flash.tone)} salvo</span>
-      )}
-    </Alert>
-  );
-}
-
 interface DeckStageProps {
   deckRef: RefObject<DomDiv | null>;
   data: DeckResponse | null;
@@ -242,8 +258,19 @@ interface DeckStageProps {
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
+  hasBanner: boolean;
+  hasFlash: boolean;
   onClearFilters: () => void;
   onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
+}
+
+function stageHeight(hasBanner: boolean, hasFlash: boolean): { xs: string; sm: string } {
+  const bannerOffset = hasBanner ? ' - 56px' : '';
+  const flashOffset = hasFlash ? ' - 21px' : '';
+  return {
+    xs: `clamp(300px, calc(100dvh - 212px${bannerOffset}${flashOffset} - env(safe-area-inset-bottom)), 620px)`,
+    sm: `clamp(300px, calc(100dvh - 220px${bannerOffset} - env(safe-area-inset-bottom)), 620px)`,
+  };
 }
 
 function DeckStage({
@@ -253,6 +280,8 @@ function DeckStage({
   busy,
   activeCardRef,
   suppressClickRef,
+  hasBanner,
+  hasFlash,
   onClearFilters,
   onDecide,
 }: Readonly<DeckStageProps>) {
@@ -264,7 +293,7 @@ function DeckStage({
       data-total={data?.total ?? 0}
       sx={{
         position: 'relative',
-        height: 'clamp(360px, calc(100dvh - 280px), 620px)',
+        height: stageHeight(hasBanner, hasFlash),
         width: '100%',
         maxWidth: { sm: 420 },
         mx: { sm: 'auto' },
@@ -318,7 +347,7 @@ export function DeckPage() {
   const navigate = useSafeNavigate();
   const { setHealthBanner } = useLayoutContext();
   const { showToast } = useToast();
-  const { enqueue } = useOfflineQueue();
+  const { online, enqueue } = useOfflineQueue();
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<FlashState | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -353,16 +382,6 @@ export function DeckPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!flash) return;
-    const timer = window.setTimeout(() => {
-      setFlash(null);
-    }, 6000);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [flash]);
-
   const removeTopCard = useCallback(
     (cardId: number) => {
       generationRef.current++;
@@ -373,6 +392,23 @@ export function DeckPage() {
       setData(next);
     },
     [dataRef, generationRef, setData],
+  );
+
+  const undo = useCallback(
+    async (decided: number) => {
+      try {
+        let startedAt = Date.now();
+        await runListingMutation(decided, () => {
+          startedAt = Date.now();
+          return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
+        });
+        discardQueuedDecisions(decided, startedAt);
+        notifyListingMutated(decided);
+      } catch (err) {
+        showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
+      }
+    },
+    [showToast],
   );
 
   const decide = useCallback(
@@ -392,8 +428,8 @@ export function DeckPage() {
         });
         discardQueuedDecisions(card.id, startedAt);
         removeTopCard(card.id);
-        setFlash({ tone: decision, decidedId: card.id });
         notifyListingMutated(card.id);
+        setFlash({ tone: decision, decidedId: card.id });
       } catch (err) {
         if (el) clearDragState(el);
         if (!isConnectionFailure(err)) {
@@ -413,22 +449,17 @@ export function DeckPage() {
     [dataRef, enqueue, removeTopCard, showToast],
   );
 
-  const undo = useCallback(async () => {
-    const decided = flash?.decidedId;
-    if (!decided) return;
-    try {
-      let startedAt = Date.now();
-      await runListingMutation(decided, () => {
-        startedAt = Date.now();
-        return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
-      });
-      discardQueuedDecisions(decided, startedAt);
-      notifyListingMutated(decided);
-      setFlash((current) => (current?.decidedId === decided ? null : current));
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
-    }
-  }, [flash?.decidedId, showToast]);
+  const bannerVisible = !online || Boolean(data?.health_banner);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => {
+      setFlash(null);
+    }, 6000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [flash]);
 
   useEffect(() => {
     const deck = deckRef.current;
@@ -567,21 +598,18 @@ export function DeckPage() {
         query={data?.query ?? ''}
         total={data?.total ?? 0}
         filterCount={data ? activeFilterCount(data.filters) : 0}
+        flash={flash}
         onOpenFilters={() => {
           setFiltersOpen(true);
         }}
         onClearFilters={() => {
           navigate('/deck');
         }}
+        onUndo={() => {
+          const decided = flash?.decidedId;
+          if (decided) void undo(decided);
+        }}
       />
-      {flash && (
-        <DeckFlash
-          flash={flash}
-          onUndo={() => {
-            void undo();
-          }}
-        />
-      )}
       {error && (
         <Alert
           severity="warning"
@@ -607,6 +635,8 @@ export function DeckPage() {
         busy={busy}
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}
+        hasBanner={bannerVisible}
+        hasFlash={Boolean(flash)}
         onClearFilters={() => {
           navigate('/deck');
         }}
