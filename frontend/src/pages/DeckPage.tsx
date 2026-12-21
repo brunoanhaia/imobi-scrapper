@@ -404,6 +404,7 @@ export function DeckPage() {
         });
         discardQueuedDecisions(decided, startedAt);
         notifyListingMutated(decided);
+        setFlash((current) => (current?.decidedId === decided ? null : current));
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
       }

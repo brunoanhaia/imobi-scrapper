@@ -148,6 +148,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
                 to={`${tab.to}${carried}`}
                 size="small"
                 color={activeTab === tab.to ? 'primary' : 'inherit'}
+                aria-current={activeTab === tab.to ? 'page' : undefined}
                 sx={{
                   px: 1.5,
                   bgcolor: activeTab === tab.to ? 'action.selected' : 'transparent',
@@ -176,7 +177,12 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         </Toolbar>
       </AppBar>
 
-      <Drawer anchor="right" open={menuOpen} onClose={closeMenu}>
+      <Drawer
+        anchor="right"
+        open={menuOpen}
+        onClose={closeMenu}
+        slotProps={{ paper: { 'aria-label': 'Menu' } }}
+      >
         <Box role="presentation" sx={{ width: 280 }}>
           <List sx={{ p: 1 }}>
             {session?.authenticated ? (

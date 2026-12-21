@@ -1964,7 +1964,8 @@ def test_layout_and_backup_keep_safe_area_and_visible_errors():
     root = Path(__file__).resolve().parents[1] / "frontend/src"
     layout = (root / "components/Layout.tsx").read_text()
     assert layout.count("env(safe-area-inset-bottom)") >= 2
-    assert "aria-current={activeTab === tab.to ? 'page' : undefined}" in layout
+    assert layout.count("aria-current={activeTab === tab.to ? 'page' : undefined}") == 2
+    assert "'aria-label': 'Menu'" in layout
     backup = (root / "pages/BackupPage.tsx").read_text()
     assert 'aria-label="Arquivo .dump"' in backup
     assert "fileError" in backup
@@ -2011,10 +2012,16 @@ def test_filter_drawer_and_detail_forms_fit_narrow_screens():
     assert "flex: 1" in filters
     assert "useMediaQuery('(pointer: fine)')" in filters
     assert "autoFocus={finePointer}" in filters
+    assert "'aria-labelledby': 'filter-drawer-title'" in filters
+    assert 'id="filter-drawer-title"' in filters
     detail = (root / "components/DetailParts.tsx").read_text()
     assert 'name="mesclar_busca"' in detail
     assert "fullWidth" in detail
     assert "alignItems: 'flex-start'" in detail
+    sections = (root / "pages/DetailSections.tsx").read_text()
+    assert 'label="Nota"\n        fullWidth' in sections
+    deck_page = (root / "pages/DeckPage.tsx").read_text()
+    assert "setFlash((current) => (current?.decidedId === decided ? null : current));" in deck_page
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):

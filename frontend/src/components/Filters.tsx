@@ -559,7 +559,12 @@ export function FilterDrawer({
   showSavedSearches = false,
 }: Readonly<FilterDrawerProps>) {
   return (
-    <Drawer anchor="right" open={open} onClose={onClose}>
+    <Drawer
+      anchor="right"
+      open={open}
+      onClose={onClose}
+      slotProps={{ paper: { 'aria-labelledby': 'filter-drawer-title' } }}
+    >
       <Box
         role="presentation"
         sx={{
@@ -575,7 +580,7 @@ export function FilterDrawer({
           spacing={1}
           sx={{ alignItems: 'center', justifyContent: 'space-between', p: 2, pb: 1 }}
         >
-          <Typography variant="h6" component="h2">
+          <Typography id="filter-drawer-title" variant="h6" component="h2">
             Buscar e filtrar
           </Typography>
           <Tooltip title="Fechar filtros">

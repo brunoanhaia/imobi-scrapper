@@ -82,6 +82,7 @@ export function NoteForm({
         id="notes"
         name="notes"
         label="Nota"
+        fullWidth
         multiline
         minRows={3}
         maxRows={8}
