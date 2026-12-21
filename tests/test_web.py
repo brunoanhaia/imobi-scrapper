@@ -2007,7 +2007,7 @@ def test_deck_layout_accounts_for_chrome_and_inline_flash():
     card = (root / "components/DeckCard.tsx").read_text()
     assert "minHeight: { xs: 96, sm: 120 }" in card
     assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in card
-    listing_card = (root / "components/Card.tsx").read_text()
+    listing_card = (root / "components/ListingCard.tsx").read_text()
     assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in listing_card
     layout = (root / "components/Layout.tsx").read_text()
     assert "Sem conexão — decisões serão enviadas depois." in layout
@@ -2018,21 +2018,34 @@ def test_deck_layout_accounts_for_chrome_and_inline_flash():
 def test_filter_drawer_and_detail_forms_fit_narrow_screens():
     """Drawer footer respects safe area; search autofocus waits for fine pointers."""
     root = Path(__file__).resolve().parents[1] / "frontend/src"
-    filters = (root / "components/Filters.tsx").read_text()
-    assert "pb: 'calc(16px + env(safe-area-inset-bottom))'" in filters
-    assert "flex: 1" in filters
-    assert "useMediaQuery('(pointer: fine)')" in filters
-    assert "autoFocus={finePointer}" in filters
-    assert "'aria-labelledby': 'filter-drawer-title'" in filters
-    assert 'id="filter-drawer-title"' in filters
-    detail = (root / "components/DetailParts.tsx").read_text()
+    filter_form = (root / "components/FilterForm.tsx").read_text()
+    assert "useMediaQuery('(pointer: fine)')" in filter_form
+    assert "autoFocus={finePointer}" in filter_form
+    filter_drawer = (root / "components/FilterDrawer.tsx").read_text()
+    assert "pb: 'calc(16px + env(safe-area-inset-bottom))'" in filter_drawer
+    assert "flex: 1" in filter_drawer
+    assert "'aria-labelledby': 'filter-drawer-title'" in filter_drawer
+    assert 'id="filter-drawer-title"' in filter_drawer
+    detail = (root / "components/GroupCorrection.tsx").read_text()
     assert 'name="mesclar_busca"' in detail
     assert "fullWidth" in detail
     assert "alignItems: 'flex-start'" in detail
-    sections = (root / "pages/DetailSections.tsx").read_text()
+    sections = (root / "pages/NoteForm.tsx").read_text()
     assert 'label="Nota"\n        fullWidth' in sections
     deck_page = (root / "pages/DeckPage.tsx").read_text()
     assert "setFlash((current) => (current?.decidedId === decided ? null : current));" in deck_page
+
+
+def test_tsx_files_export_single_component_named_after_file():
+    """Every .tsx exports one PascalCase component named after its file."""
+    src = Path(__file__).resolve().parents[1] / "frontend/src"
+    exempt = {"main.tsx", "state.tsx"}
+    pattern = re.compile(r"^export (?:function|const) ([A-Z][a-z][A-Za-z0-9]*)", re.MULTILINE)
+    for path in sorted(src.rglob("*.tsx")):
+        if path.name in exempt:
+            continue
+        exported = pattern.findall(path.read_text())
+        assert exported == [path.stem], f"{path}: {exported}"
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):

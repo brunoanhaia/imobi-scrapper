@@ -17,10 +17,13 @@ files under `frontend/src/` before editing.
    shared theme in `frontend/src/theme.ts` (`ThemeProvider`/`CssBaseline`, IBM Plex Sans, 12px
    radius, light/dark color schemes via CSS variables). Keep styling in the theme/`sx`, use MUI
    variants/severity props, and do not reintroduce legacy CSS files or ESLint disables. Use the
-   shared `AppButton`, `AppIconButton` and `AppToggleButton` from `components/controls.tsx` (40px
+   shared `AppButton`, `AppIconButton` and `AppToggleButton` from `components/AppButton.tsx`,
+   `components/AppIconButton.tsx` and `components/AppToggleButton.tsx` (40px
    high, including icon buttons) instead of raw `Button`/`IconButton`/`ToggleButton`. Note that
    MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`, `flexWrap`, `gap`) rather
-   than direct component props.
+   than direct component props. Keep one exported component per `.tsx` file, named exactly after
+   the file (e.g. `ListingCard.tsx` exports `ListingCard`); private helpers stay in that file and
+   shared non-component helpers live in `.ts` modules.
 3. Build and lint locally before running the Python suite or starting the server:
 
    ```bash
