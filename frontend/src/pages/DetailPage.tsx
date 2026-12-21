@@ -2,8 +2,12 @@ import { Alert, Box, CircularProgress, Stack } from '@mui/material';
 import { useParams } from 'react-router-dom';
 import { useSafeNavigate } from '../navigation';
 import { useSession } from '../state';
-import { BackLink } from '../components/DetailParts';
-import { DetailBase, DetailEnriched, DetailHeader, DetailSiteLink, NoteForm } from './DetailSections';
+import { BackLink } from '../components/BackLink';
+import { DetailBase } from './DetailBase';
+import { DetailEnriched } from './DetailEnriched';
+import { DetailHeader } from './DetailHeader';
+import { DetailSiteLink } from './DetailSiteLink';
+import { NoteForm } from './NoteForm';
 import {
   useDetailData,
   useGroupActions,

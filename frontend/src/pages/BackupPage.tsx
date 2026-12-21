@@ -14,7 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { AppButton as Button } from '../components/controls';
+import { AppButton as Button } from '../components/AppButton';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { api, ApiError, downloadFile } from '../api';
 import { formatBytes, formatDateTime } from '../format';

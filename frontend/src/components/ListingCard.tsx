@@ -1,4 +1,3 @@
-import type { SyntheticEvent } from 'react';
 import {
   Box,
   Card,
@@ -10,24 +9,17 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { AppButton as Button } from './controls';
+import { AppButton as Button } from './AppButton';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
 import { Link as RouterLink } from 'react-router-dom';
-import type { DomImage } from '../dom';
+import { handleImageFallback } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card as CardData, Interested, TriageDecision } from '../types';
 import type { Callback } from '../callbacks';
 
 const DECISIONS = ['no', 'maybe', 'yes'] as const;
-
-export function handleImageFallback(event: SyntheticEvent<DomImage>): void {
-  const image = event.currentTarget;
-  if (!image.src.endsWith('/static/placeholder.svg')) {
-    image.src = '/static/placeholder.svg';
-  }
-}
 
 function pickedLabel(interested: Interested): string {
   if (interested === 'yes') return 'interessa';

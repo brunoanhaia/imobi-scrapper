@@ -18,7 +18,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { AppButton as Button, AppIconButton as IconButton } from './controls';
+import { AppButton as Button } from './AppButton';
+import { AppIconButton as IconButton } from './AppIconButton';
 import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSettingsRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';

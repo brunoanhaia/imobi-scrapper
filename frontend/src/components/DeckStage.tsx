@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 import { Box, CircularProgress, Paper, Stack, Typography } from '@mui/material';
-import { AppButton as Button } from './controls';
+import { AppButton as Button } from './AppButton';
 import { Link as RouterLink } from 'react-router-dom';
 import { DeckCard } from './DeckCard';
 import type { TriageDecision } from '../deck';

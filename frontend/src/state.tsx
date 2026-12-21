@@ -1,5 +1,5 @@
 import { Alert, Snackbar } from '@mui/material';
-import { AppButton as Button } from './components/controls';
+import { AppButton as Button } from './components/AppButton';
 import {
   createContext,
   useCallback,

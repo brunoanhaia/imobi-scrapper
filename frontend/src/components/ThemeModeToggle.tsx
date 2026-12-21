@@ -7,7 +7,7 @@ import {
   MenuItem,
   Tooltip,
 } from '@mui/material';
-import { AppIconButton as IconButton } from './controls';
+import { AppIconButton as IconButton } from './AppIconButton';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';

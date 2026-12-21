@@ -16,7 +16,7 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { AppButton as Button } from '../components/controls';
+import { AppButton as Button } from '../components/AppButton';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import { api, ApiError } from '../api';

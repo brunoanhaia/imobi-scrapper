@@ -9,16 +9,15 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { AppButton as Button } from './controls';
+import { AppButton as Button } from './AppButton';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import type { TriageDecision } from '../deck';
-import type { DomForm } from '../dom';
+import { handleImageFallback, type DomForm } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card } from '../types';
-import { handleImageFallback } from './Card';
 import type { Callback } from '../callbacks';
 
 const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
