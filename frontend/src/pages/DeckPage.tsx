@@ -51,6 +51,11 @@ function savedLabel(tone: TriageDecision): string {
   return 'Não';
 }
 
+function filterCountLabel(filterCount: number): string {
+  const noun = filterCount === 1 ? 'filtro ativo' : 'filtros ativos';
+  return `${filterCount} ${noun}`;
+}
+
 interface FlashState {
   tone: TriageDecision | 'error';
   decidedId?: number;
@@ -166,7 +171,7 @@ function DeckHeader({
         {filterCount > 0 && (
           <Chip
             size="small"
-            label={`${filterCount} ${filterCount === 1 ? 'filtro ativo' : 'filtros ativos'}`}
+            label={filterCountLabel(filterCount)}
             onClick={onOpenFilters}
             onDelete={onClearFilters}
           />
@@ -210,12 +215,11 @@ function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () =
   return (
     <Alert
       severity={severity}
-      className={`flash flash-${flash.tone}`}
       aria-live="polite"
       role={flash.tone === 'error' ? 'alert' : undefined}
       action={
         flash.tone !== 'error' && flash.decidedId ? (
-          <Button color="inherit" size="small" className="flash-undo" onClick={onUndo}>
+          <Button color="inherit" size="small" onClick={onUndo}>
             Desfazer
           </Button>
         ) : undefined
@@ -235,7 +239,6 @@ interface DeckStageProps {
   deckRef: RefObject<DomDiv | null>;
   data: DeckResponse | null;
   loading: boolean;
-  flash: FlashState | null;
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
@@ -247,7 +250,6 @@ function DeckStage({
   deckRef,
   data,
   loading,
-  flash,
   busy,
   activeCardRef,
   suppressClickRef,
@@ -258,23 +260,19 @@ function DeckStage({
   return (
     <Box
       id="deck"
-      className="deck"
       ref={deckRef}
       data-total={data?.total ?? 0}
       sx={{
         position: 'relative',
-        flex: 1,
-        minHeight: 0,
+        height: 'clamp(360px, calc(100dvh - 280px), 620px)',
         width: '100%',
         maxWidth: { sm: 420 },
-        maxHeight: { sm: 620 },
         mx: { sm: 'auto' },
         perspective: '1200px',
       }}
     >
       {data?.cards.map((card, index) => {
         const active = index === 0;
-        const failed = flash?.tone === 'error' && active;
         return (
           <DeckCard
             key={card.id}
@@ -282,7 +280,6 @@ function DeckStage({
             index={index}
             total={data.total}
             active={active}
-            failed={failed}
             busy={busy}
             activeCardRef={activeCardRef}
             suppressClickRef={suppressClickRef}
@@ -292,7 +289,7 @@ function DeckStage({
       })}
       {loading && !data && (
         <Stack sx={{ alignItems: 'center', justifyContent: 'center', position: 'absolute', inset: 0 }}>
-          <CircularProgress />
+          <CircularProgress aria-label="Carregando…" />
         </Stack>
       )}
       {!loading && data?.cards.length === 0 && (
@@ -563,8 +560,6 @@ export function DeckPage() {
         display: 'flex',
         flexDirection: 'column',
         gap: 2,
-        height: { xs: 'calc(100dvh - 148px)', sm: 'calc(100dvh - 156px)' },
-        minHeight: 360,
       }}
     >
       <DeckHeader
@@ -608,7 +603,6 @@ export function DeckPage() {
         deckRef={deckRef}
         data={data}
         loading={loading}
-        flash={flash}
         busy={busy}
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}

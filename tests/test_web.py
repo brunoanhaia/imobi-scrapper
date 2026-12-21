@@ -1949,6 +1949,24 @@ def test_deck_cards_use_stacked_styles_and_allow_vertical_swipes():
     assert "touchAction: 'pan-y'" in source
 
 
+def test_deck_shortcuts_ignore_mui_select_roles():
+    """Deck keyboard shortcuts yield to MUI select controls and their listbox portal."""
+    source = (Path(__file__).resolve().parents[1] / "frontend/src/deck.ts").read_text()
+    for role in ("combobox", "listbox", "option"):
+        assert f'[role="{role}"]' in source
+
+
+def test_layout_and_backup_keep_safe_area_and_visible_errors():
+    """Fixed chrome offsets include the safe area and backup restores visible file feedback."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    layout = (root / "components/Layout.tsx").read_text()
+    assert layout.count("env(safe-area-inset-bottom)") >= 2
+    assert "aria-current={activeTab === tab.to ? 'page' : undefined}" in layout
+    backup = (root / "pages/BackupPage.tsx").read_text()
+    assert 'aria-label="Arquivo .dump"' in backup
+    assert "fileError" in backup
+
+
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
     """Recent pagination returns a keyset cursor."""
     from imovel.web.queries import card_payload

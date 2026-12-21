@@ -31,7 +31,7 @@ function DecisionIcon({ decision }: Readonly<{ decision: TriageDecision }>) {
 
 function DeckCardBody({ card }: Readonly<{ card: Card }>) {
   return (
-    <Box className="deck-body" sx={{ flex: '0 0 auto', p: 2 }}>
+    <Box sx={{ flex: '0 0 auto', p: 2 }}>
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
         <Chip label={card.source_id} size="small" />
         {card.sources_count > 1 && <Chip label={`${card.sources_count} sites`} size="small" />}
@@ -109,7 +109,6 @@ interface DeckCardProps {
   index: number;
   total: number;
   active: boolean;
-  failed: boolean;
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
@@ -121,7 +120,6 @@ export function DeckCard({
   index,
   total,
   active,
-  failed,
   busy,
   activeCardRef,
   suppressClickRef,
@@ -134,7 +132,7 @@ export function DeckCard({
       component="form"
       variant="outlined"
       ref={active ? activeCardRef : undefined}
-      className={`deck-card${active ? ' is-active' : ''}${failed ? ' card-failed' : ''}`}
+      className={`deck-card${active ? ' is-active' : ''}`}
       data-id={card.id}
       data-href={`/imovel/${card.id}`}
       data-remaining={remaining}
@@ -174,7 +172,6 @@ export function DeckCard({
       }}
     >
       <MuiLink
-        className="deck-main"
         component={RouterLink}
         to={`/imovel/${card.id}`}
         underline="none"
@@ -190,7 +187,6 @@ export function DeckCard({
         }}
       >
         <Box
-          className="media"
           sx={{
             flex: '1 1 auto',
             position: 'relative',
@@ -200,7 +196,6 @@ export function DeckCard({
         >
           <Box
             component="img"
-            className="deck-photo"
             draggable={false}
             src={card.photo_large_url || '/static/placeholder.svg'}
             alt=""

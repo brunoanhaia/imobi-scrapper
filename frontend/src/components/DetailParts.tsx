@@ -59,7 +59,6 @@ interface BackLinkProps {
 export function BackLink({ onBack }: Readonly<BackLinkProps>) {
   return (
     <Button
-      className="back"
       href="/novos"
       startIcon={<ArrowBackRoundedIcon />}
       onClick={(event) => {
@@ -84,7 +83,6 @@ export function TriageButtons({ listingId, interested, busy, onDecide }: Readonl
   return (
     <Box
       id="triage-buttons"
-      className="detail-actions"
       sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, mb: 2 }}
     >
       {DECISIONS.map((decision) => (
@@ -144,7 +142,6 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
       </Stack>
       {count === 0 ? (
         <Box
-          className="gallery"
           sx={{
             display: 'flex',
             gap: 1,
@@ -163,7 +160,6 @@ export function Gallery({ photos }: Readonly<{ photos: string[] }>) {
         </Box>
       ) : (
         <Box
-          className="gallery"
           onScroll={handleScroll}
           sx={{
             display: 'flex',
@@ -220,7 +216,6 @@ export function Facts({ listing, triage, detail, tz }: Readonly<FactsProps>) {
   return (
     <Box
       component="ul"
-      className="facts"
       sx={{
         listStyle: 'none',
         m: 0,
@@ -304,10 +299,10 @@ export function HistorySection({ history, tz }: Readonly<{ history: PricePoint[]
         Histórico de preço
       </Typography>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {history.map((point, index) => (
+        {history.map((point) => (
           <Stack
             component="li"
-            key={`${point.seen_at ?? ''}-${index}`}
+            key={`${point.seen_at ?? 'sem-data'}-${point.price ?? 'sem-preco'}`}
             direction="row"
             spacing={1}
             sx={{ alignItems: 'center', justifyContent: 'space-between' }}
@@ -391,6 +386,7 @@ export function GroupCorrection({
             select
             name="target_id"
             label="Anúncio para mesclar"
+            fullWidth
             required
             value={mergeTargetId}
             onChange={(event) => {

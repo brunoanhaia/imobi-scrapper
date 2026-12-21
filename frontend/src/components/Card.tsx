@@ -177,7 +177,6 @@ export function ListingCard({ card, busy, onDecide }: Readonly<ListingCardProps>
   return (
     <Card
       variant="outlined"
-      className="card"
       id={`card-${card.id}`}
       data-href={`/imovel/${card.id}`}
       sx={{

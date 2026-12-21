@@ -22,12 +22,14 @@ files under `frontend/src/` before editing.
    MUI v9 requires layout/system styles inside `sx` (e.g. `alignItems`, `flexWrap`, `gap`) rather
    than direct component props.
 3. Build and lint locally before running the Python suite or starting the server:
+
    ```bash
    cd frontend
    npm ci --ignore-scripts
    npm run lint
    npm run build
    ```
+
    The Dockerfile’s `frontend` stage performs the same build before `pip wheel`.
 4. Preserve API/auth contracts:
    - `/api/session` returns `authenticated`, `require_login`, `login_required`, `csrf`, and app
