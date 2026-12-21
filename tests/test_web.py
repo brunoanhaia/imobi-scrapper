@@ -1990,18 +1990,26 @@ def test_theme_keeps_focus_rings_and_stronger_borders():
 
 
 def test_deck_layout_accounts_for_chrome_and_inline_flash():
-    """Deck stage height follows the real chrome and flash stays off the layout flow."""
+    """Deck stage height follows the measured header, and flash stays off the layout flow."""
     root = Path(__file__).resolve().parents[1] / "frontend/src"
     deck_page = (root / "pages/DeckPage.tsx").read_text()
-    assert "function stageHeight(hasBanner: boolean, hasFlash: boolean)" in deck_page
-    assert "calc(100dvh - 212px${bannerOffset}${flashOffset}" in deck_page
+    assert "function stageHeight(hasBanner: boolean, headerHeight: number)" in deck_page
+    assert "new ResizeObserver(update)" in deck_page
+    assert "calc(100dvh - 57px - 24px - ${headerPx}px - 16px - 57px${bannerOffset}" in deck_page
     assert "clamp(300px" in deck_page
     assert "✓ ${savedLabel(flash.tone)} salvo" in deck_page
     assert "DeckFlash" not in deck_page
+    assert "total === 1 ? 'restante' : 'restantes'" in deck_page
+    assert "Badge" in deck_page
     card = (root / "components/DeckCard.tsx").read_text()
     assert "minHeight: { xs: 96, sm: 120 }" in card
+    assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in card
+    listing_card = (root / "components/Card.tsx").read_text()
+    assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in listing_card
     layout = (root / "components/Layout.tsx").read_text()
     assert "Sem conexão — decisões serão enviadas depois." in layout
+    backup = (root / "pages/BackupPage.tsx").read_text()
+    assert "1 estado anterior à última restauração" in backup
 
 
 def test_filter_drawer_and_detail_forms_fit_narrow_screens():

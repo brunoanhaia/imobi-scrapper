@@ -51,7 +51,7 @@ function DeckCardBody({ card }: Readonly<{ card: Card }>) {
       </Typography>
       <Typography variant="body2">
         {intOrDash(card.bedrooms)} q · {intOrDash(card.bathrooms)} ban · {intOrDash(card.parking)}{' '}
-        vaga · {intOrDash(card.area_usable)} m²
+        {card.parking === 1 ? 'vaga' : 'vagas'} · {intOrDash(card.area_usable)} m²
         {card.area_land ? ` · terreno ${intOrDash(card.area_land)} m²` : ''}
       </Typography>
     </Box>

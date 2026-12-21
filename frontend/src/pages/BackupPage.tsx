@@ -366,8 +366,9 @@ export function BackupPage() {
             </Typography>
             <Divider sx={{ my: 1 }} />
             <Typography variant="body2" sx={{ mb: 1.5 }}>
-              Os {info.safety.length} estados anteriores à última restauração, disponíveis para
-              download.
+              {info.safety.length === 1
+                ? '1 estado anterior à última restauração, disponível para download.'
+                : `Os ${info.safety.length} estados anteriores à última restauração, disponíveis para download.`}
             </Typography>
             <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
               {info.safety.map((item) => (

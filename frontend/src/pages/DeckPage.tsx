@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
-
   Alert,
+  Badge,
   Box,
   Chip,
   CircularProgress,
@@ -122,6 +122,7 @@ function DeckHeader({
   total,
   filterCount,
   flash,
+  headerRef,
   onOpenFilters,
   onClearFilters,
   onUndo,
@@ -130,6 +131,7 @@ function DeckHeader({
   total: number;
   filterCount: number;
   flash: FlashState | null;
+  headerRef: RefObject<DomDiv | null>;
   onOpenFilters: () => void;
   onClearFilters: () => void;
   onUndo: () => void;
@@ -137,6 +139,7 @@ function DeckHeader({
   const suffix = query ? `?${query}` : '';
   return (
     <Stack
+      ref={headerRef}
       direction="row"
       spacing={1}
       sx={{
@@ -183,7 +186,7 @@ function DeckHeader({
               <Box component="span" id="deck-progress">
                 {total}
               </Box>{' '}
-              restantes
+              {total === 1 ? 'restante' : 'restantes'}
             </>
           )}
         </Typography>
@@ -199,13 +202,24 @@ function DeckHeader({
         }}
       >
         <Tooltip title="Buscar e filtrar">
-          <IconButton
-            aria-label="Buscar e filtrar"
-            onClick={onOpenFilters}
-            sx={{ display: { xs: 'inline-flex', sm: 'none' }, border: 1, borderColor: 'divider' }}
+          <Badge
+            badgeContent={filterCount}
+            color="primary"
+            invisible={filterCount === 0}
+            sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
           >
-            <SearchRoundedIcon />
-          </IconButton>
+            <IconButton
+              aria-label={
+                filterCount > 0
+                  ? `Buscar e filtrar (${filterCountLabel(filterCount)})`
+                  : 'Buscar e filtrar'
+              }
+              onClick={onOpenFilters}
+              sx={{ border: 1, borderColor: 'divider' }}
+            >
+              <SearchRoundedIcon />
+            </IconButton>
+          </Badge>
         </Tooltip>
         <Button
           variant="outlined"
@@ -222,6 +236,7 @@ function DeckHeader({
             label={filterCountLabel(filterCount)}
             onClick={onOpenFilters}
             onDelete={onClearFilters}
+            sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
           />
         )}
         <ToggleButtonGroup exclusive value="deck">
@@ -259,17 +274,19 @@ interface DeckStageProps {
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
   hasBanner: boolean;
-  hasFlash: boolean;
+  headerHeight: number;
   onClearFilters: () => void;
   onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
 }
 
-function stageHeight(hasBanner: boolean, hasFlash: boolean): { xs: string; sm: string } {
+function stageHeight(hasBanner: boolean, headerHeight: number): { xs: string; sm: string; md: string } {
+  const headerPx = Math.max(0, Math.ceil(headerHeight));
   const bannerOffset = hasBanner ? ' - 56px' : '';
-  const flashOffset = hasFlash ? ' - 21px' : '';
+  const safeArea = 'env(safe-area-inset-bottom)';
   return {
-    xs: `clamp(300px, calc(100dvh - 212px${bannerOffset}${flashOffset} - env(safe-area-inset-bottom)), 620px)`,
-    sm: `clamp(300px, calc(100dvh - 220px${bannerOffset} - env(safe-area-inset-bottom)), 620px)`,
+    xs: `clamp(300px, calc(100dvh - 57px - 24px - ${headerPx}px - 16px - 57px${bannerOffset} - 4px - ${safeArea}), 620px)`,
+    sm: `clamp(300px, calc(100dvh - 65px - 24px - ${headerPx}px - 16px - 57px${bannerOffset} - 4px - ${safeArea}), 620px)`,
+    md: `clamp(300px, calc(100dvh - 65px - 24px - ${headerPx}px - 16px${bannerOffset} - 4px - ${safeArea}), 620px)`,
   };
 }
 
@@ -281,7 +298,7 @@ function DeckStage({
   activeCardRef,
   suppressClickRef,
   hasBanner,
-  hasFlash,
+  headerHeight,
   onClearFilters,
   onDecide,
 }: Readonly<DeckStageProps>) {
@@ -293,7 +310,7 @@ function DeckStage({
       data-total={data?.total ?? 0}
       sx={{
         position: 'relative',
-        height: stageHeight(hasBanner, hasFlash),
+        height: stageHeight(hasBanner, headerHeight),
         width: '100%',
         maxWidth: { sm: 420 },
         mx: { sm: 'auto' },
@@ -352,6 +369,8 @@ export function DeckPage() {
   const [flash, setFlash] = useState<FlashState | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(52);
+  const headerRef = useRef<DomDiv | null>(null);
   const deckRef = useRef<DomDiv | null>(null);
   const activeCardRef = useRef<DomForm | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -451,6 +470,32 @@ export function DeckPage() {
   );
 
   const bannerVisible = !online || Boolean(data?.health_banner);
+  const filterCount = data ? activeFilterCount(data.filters) : 0;
+  const query = data?.query ?? '';
+  const total = data?.total ?? 0;
+
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measured = Math.ceil(el.getBoundingClientRect().height);
+    setHeaderHeight((current) => (current === measured ? current : measured));
+  }, [flash, filterCount, query, total]);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const update = () => {
+      setHeaderHeight(Math.ceil(el.getBoundingClientRect().height));
+    };
+    update();
+    window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, []);
 
   useEffect(() => {
     if (!flash) return;
@@ -596,10 +641,11 @@ export function DeckPage() {
       }}
     >
       <DeckHeader
-        query={data?.query ?? ''}
-        total={data?.total ?? 0}
-        filterCount={data ? activeFilterCount(data.filters) : 0}
+        query={query}
+        total={total}
+        filterCount={filterCount}
         flash={flash}
+        headerRef={headerRef}
         onOpenFilters={() => {
           setFiltersOpen(true);
         }}
@@ -637,7 +683,7 @@ export function DeckPage() {
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}
         hasBanner={bannerVisible}
-        hasFlash={Boolean(flash)}
+        headerHeight={headerHeight}
         onClearFilters={() => {
           navigate('/deck');
         }}
