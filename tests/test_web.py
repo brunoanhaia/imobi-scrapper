@@ -1993,14 +1993,17 @@ def test_deck_layout_accounts_for_chrome_and_inline_flash():
     """Deck stage height follows the measured header, and flash stays off the layout flow."""
     root = Path(__file__).resolve().parents[1] / "frontend/src"
     deck_page = (root / "pages/DeckPage.tsx").read_text()
-    assert "function stageHeight(hasBanner: boolean, headerHeight: number)" in deck_page
+    deck_header = (root / "components/DeckHeader.tsx").read_text()
+    deck_stage = (root / "components/DeckStage.tsx").read_text()
     assert "new ResizeObserver(update)" in deck_page
-    assert "calc(100dvh - 57px - 24px - ${headerPx}px - 16px - 57px${bannerOffset}" in deck_page
-    assert "clamp(300px" in deck_page
-    assert "✓ ${savedLabel(flash.tone)} salvo" in deck_page
+    assert "function stageHeight(hasBanner: boolean, headerHeight: number)" in deck_stage
+    assert "calc(100dvh - 57px - 24px - ${headerPx}px - 16px - 57px${bannerOffset}" in deck_stage
+    assert "clamp(300px" in deck_stage
+    assert "✓ ${savedLabel(flash.tone)} salvo" in deck_header
     assert "DeckFlash" not in deck_page
-    assert "total === 1 ? 'restante' : 'restantes'" in deck_page
-    assert "Badge" in deck_page
+    assert "DeckFlash" not in deck_header
+    assert "total === 1 ? 'restante' : 'restantes'" in deck_header
+    assert "Badge" in deck_header
     card = (root / "components/DeckCard.tsx").read_text()
     assert "minHeight: { xs: 96, sm: 120 }" in card
     assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in card
