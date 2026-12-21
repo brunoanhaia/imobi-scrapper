@@ -1,5 +1,15 @@
 import { createTheme, type PaletteOptions } from '@mui/material/styles';
 
+declare module '@mui/material/styles' {
+  interface Palette {
+    borderStrong: string;
+  }
+
+  interface PaletteOptions {
+    borderStrong?: string;
+  }
+}
+
 const fontFamily = [
   '"IBM Plex Sans Variable"',
   '"IBM Plex Sans"',
@@ -23,7 +33,7 @@ interface TokenPair {
 }
 
 const tokens = {
-  primaryMain: { light: 'hsl(210, 100%, 45%)', dark: 'hsl(210, 100%, 60%)' },
+  primaryMain: { light: 'hsl(212, 100%, 38%)', dark: 'hsl(210, 100%, 60%)' },
   primaryLight: { light: 'hsl(210, 100%, 70%)', dark: 'hsl(210, 100%, 70%)' },
   primaryDark: { light: 'hsl(210, 100%, 38%)', dark: 'hsl(210, 100%, 45%)' },
   primaryContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
@@ -36,7 +46,8 @@ const tokens = {
   textPrimary: { light: 'hsl(215, 15%, 12%)', dark: '#fff' },
   textSecondary: { light: 'hsl(215, 15%, 40%)', dark: 'hsl(215, 15%, 75%)' },
   divider: { light: 'hsl(215, 15%, 92%)', dark: 'hsla(210, 14%, 35%, 0.45)' },
-  successMain: { light: 'hsl(144, 72%, 37%)', dark: 'hsl(144, 72%, 41%)' },
+  borderStrong: { light: 'hsl(215, 15%, 55%)', dark: 'hsl(210, 14%, 40%)' },
+  successMain: { light: 'hsl(144, 70%, 28%)', dark: 'hsl(144, 72%, 41%)' },
   successLight: { light: 'hsl(144, 72%, 45%)', dark: 'hsl(144, 72%, 52%)' },
   successDark: { light: 'hsl(144, 72%, 29%)', dark: 'hsl(144, 72%, 31%)' },
   successContrast: { light: '#fff', dark: '#fff' },
@@ -48,7 +59,7 @@ const tokens = {
   errorLight: { light: 'hsl(355, 98%, 66%)', dark: 'hsl(355, 98%, 76%)' },
   errorDark: { light: 'hsl(355, 98%, 39%)', dark: 'hsl(355, 98%, 50%)' },
   errorContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
-  infoMain: { light: '#0288d1', dark: '#29b6f6' },
+  infoMain: { light: '#0277bd', dark: '#29b6f6' },
   infoLight: { light: '#4fc3f7', dark: '#4fc3f7' },
   infoDark: { light: '#01579b', dark: '#0288d1' },
   infoContrast: { light: '#fff', dark: 'rgba(0, 0, 0, 0.87)' },
@@ -79,6 +90,7 @@ function buildPalette(mode: SchemeName): PaletteOptions {
       secondary: pick(tokens.textSecondary),
     },
     divider: pick(tokens.divider),
+    borderStrong: pick(tokens.borderStrong),
     success: {
       main: pick(tokens.successMain),
       light: pick(tokens.successLight),
@@ -197,6 +209,20 @@ const theme = createTheme({
         body: {
           fontFamily,
         },
+        '*:focus-visible': {
+          outline: '2px solid var(--mui-palette-primary-main)',
+          outlineOffset: 2,
+        },
+      },
+    },
+    MuiButtonBase: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focusVisible': {
+            outline: '2px solid var(--mui-palette-primary-main)',
+            outlineOffset: 2,
+          },
+        },
       },
     },
     MuiButton: {
@@ -271,12 +297,17 @@ const theme = createTheme({
     },
     MuiCard: {
       styleOverrides: {
-        root: {
-          borderRadius: 12,
-          border: '1px solid var(--mui-palette-divider)',
-          backgroundImage: 'none',
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)',
-        },
+        root: ({ theme }) => [
+          {
+            borderRadius: 12,
+            border: '1px solid var(--mui-palette-divider)',
+            backgroundImage: 'none',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)',
+          },
+          theme.applyStyles('dark', {
+            borderColor: 'var(--mui-palette-borderStrong)',
+          }),
+        ],
       },
     },
     MuiAppBar: {
@@ -303,9 +334,9 @@ const theme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: 12,
-          backgroundColor: 'var(--mui-palette-background-paper)',
+          backgroundColor: 'transparent',
           '& .MuiOutlinedInput-notchedOutline': {
-            borderColor: 'var(--mui-palette-divider)',
+            borderColor: 'var(--mui-palette-borderStrong)',
           },
           '&:hover .MuiOutlinedInput-notchedOutline': {
             borderColor: 'var(--mui-palette-text-secondary)',
@@ -363,7 +394,7 @@ const theme = createTheme({
     MuiListItemButton: {
       styleOverrides: {
         root: {
-          borderRadius: 10,
+          borderRadius: 12,
         },
       },
     },

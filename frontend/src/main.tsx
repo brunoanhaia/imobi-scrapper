@@ -13,7 +13,12 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <ThemeProvider theme={theme} defaultMode="system" disableTransitionOnChange>
+    <ThemeProvider
+      theme={theme}
+      defaultMode="system"
+      modeStorageKey="imovel.tema"
+      disableTransitionOnChange
+    >
       <CssBaseline />
       <App />
     </ThemeProvider>

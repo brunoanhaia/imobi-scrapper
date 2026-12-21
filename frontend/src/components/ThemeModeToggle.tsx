@@ -37,7 +37,7 @@ export function ThemeModeToggle() {
       <Tooltip title={`Tema: ${currentLabel}`}>
         <IconButton
           color="inherit"
-          aria-label="Tema"
+          aria-label={`Tema: ${currentLabel}`}
           onClick={(event) => {
             setAnchor(event.currentTarget);
           }}
