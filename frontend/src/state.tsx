@@ -197,7 +197,12 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
         open={Boolean(message)}
         onClose={hideToast}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        sx={{ bottom: { xs: '72px !important', sm: '24px !important' } }}
+        sx={{
+          bottom: {
+            xs: 'calc(72px + env(safe-area-inset-bottom)) !important',
+            md: 'calc(24px + env(safe-area-inset-bottom)) !important',
+          },
+        }}
       >
         <Alert
           id="toast"
@@ -209,7 +214,6 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
               <Button
                 color="inherit"
                 size="small"
-                className="undo"
                 onClick={() => {
                   void onUndo();
                 }}

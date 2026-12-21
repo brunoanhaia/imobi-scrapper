@@ -261,13 +261,22 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
         </Container>
       )}
 
-      <Container component="main" maxWidth="lg" sx={{ pt: 3, pb: { xs: 12, md: 6 } }}>
+      <Container
+        component="main"
+        maxWidth="lg"
+        sx={{
+          pt: 3,
+          pb: {
+            xs: 'calc(96px + env(safe-area-inset-bottom))',
+            md: 'calc(48px + env(safe-area-inset-bottom))',
+          },
+        }}
+      >
         <Outlet context={{ setHealthBanner } satisfies LayoutContext} />
       </Container>
 
       <Box
         component="nav"
-        className="tabbar"
         aria-label="Navegação principal"
         sx={{
           display: { xs: 'block', md: 'none' },
@@ -279,6 +288,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
           borderTop: 1,
           borderColor: 'divider',
           bgcolor: 'background.paper',
+          pb: 'env(safe-area-inset-bottom)',
         }}
       >
         <BottomNavigation value={activeTab} showLabels>
@@ -290,6 +300,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
               value={tab.to}
               label={tab.label}
               icon={tab.icon}
+              aria-current={activeTab === tab.to ? 'page' : undefined}
             />
           ))}
         </BottomNavigation>
