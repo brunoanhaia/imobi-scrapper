@@ -529,6 +529,7 @@ export function DeckPage() {
   }, [dataRef, decide]);
 
   useEffect(() => {
+    if (filtersOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const active = dataRef.current?.cards.at(0);
@@ -552,7 +553,7 @@ export function DeckPage() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [dataRef, decide]);
+  }, [dataRef, decide, filtersOpen]);
 
   return (
     <Box

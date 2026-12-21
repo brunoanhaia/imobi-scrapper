@@ -1950,10 +1950,13 @@ def test_deck_cards_use_stacked_styles_and_allow_vertical_swipes():
 
 
 def test_deck_shortcuts_ignore_mui_select_roles():
-    """Deck keyboard shortcuts yield to MUI select controls and their listbox portal."""
-    source = (Path(__file__).resolve().parents[1] / "frontend/src/deck.ts").read_text()
-    for role in ("combobox", "listbox", "option"):
+    """Deck keyboard shortcuts yield to MUI select controls, menus and modal overlays."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    source = (root / "deck.ts").read_text()
+    for role in ("combobox", "listbox", "option", "menu", "menuitem", "dialog", "presentation"):
         assert f'[role="{role}"]' in source
+    deck_page = (root / "pages/DeckPage.tsx").read_text()
+    assert "if (filtersOpen) return;" in deck_page
 
 
 def test_layout_and_backup_keep_safe_area_and_visible_errors():

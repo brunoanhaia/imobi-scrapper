@@ -17,7 +17,9 @@ export function eventElement(target: EventTarget | null): Element | null {
 }
 
 const EDITABLE_SELECTOR =
-  'input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"], [role="option"]';
+  'input, textarea, select, [contenteditable], ' +
+  '[role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], ' +
+  '[role="dialog"], [role="presentation"]';
 
 const INTERACTIVE_SELECTOR = `${EDITABLE_SELECTOR}, button, a`;
 
