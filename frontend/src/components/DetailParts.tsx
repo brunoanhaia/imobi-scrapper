@@ -364,11 +364,16 @@ export function GroupCorrection({
           </Button>
         )}
       </Stack>
-      <Box component="form" onSubmit={onSearch}>
+      <Box
+        component="form"
+        onSubmit={onSearch}
+        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}
+      >
         <TextField
           name="mesclar_busca"
           label="Buscar anúncio para mesclar"
           placeholder="Título ou endereço"
+          fullWidth
           value={mergeInput}
           required
           slotProps={{ htmlInput: { maxLength: 120 } }}

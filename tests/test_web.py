@@ -1970,6 +1970,53 @@ def test_layout_and_backup_keep_safe_area_and_visible_errors():
     assert "fileError" in backup
 
 
+def test_theme_keeps_focus_rings_and_stronger_borders():
+    """Theme overrides restore focus-visible outlines, contrast tokens and field borders."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    theme = (root / "theme.ts").read_text()
+    assert "'&.Mui-focusVisible'" in theme
+    assert "'*:focus-visible'" in theme
+    assert "primaryMain: { light: 'hsl(212, 100%, 38%)'" in theme
+    assert "successMain: { light: 'hsl(144, 70%, 28%)'" in theme
+    assert "infoMain: { light: '#0277bd'" in theme
+    assert "borderStrong: { light: 'hsl(215, 15%, 55%)', dark: 'hsl(210, 14%, 40%)' }" in theme
+    assert "borderColor: 'var(--mui-palette-borderStrong)'" in theme
+    assert "backgroundColor: 'transparent'" in theme
+    assert "borderRadius: 12,\n        },\n      },\n    },\n    MuiToggleButton" in theme
+    assert "modeStorageKey=\"imovel.tema\"" in (root / "main.tsx").read_text()
+    toggle = (root / "components/ThemeModeToggle.tsx").read_text()
+    assert "aria-label={`Tema: ${currentLabel}`}" in toggle
+
+
+def test_deck_layout_accounts_for_chrome_and_inline_flash():
+    """Deck stage height follows the real chrome and flash stays off the layout flow."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    deck_page = (root / "pages/DeckPage.tsx").read_text()
+    assert "function stageHeight(hasBanner: boolean, hasFlash: boolean)" in deck_page
+    assert "calc(100dvh - 212px${bannerOffset}${flashOffset}" in deck_page
+    assert "clamp(300px" in deck_page
+    assert "✓ ${savedLabel(flash.tone)} salvo" in deck_page
+    assert "DeckFlash" not in deck_page
+    card = (root / "components/DeckCard.tsx").read_text()
+    assert "minHeight: { xs: 96, sm: 120 }" in card
+    layout = (root / "components/Layout.tsx").read_text()
+    assert "Sem conexão — decisões serão enviadas depois." in layout
+
+
+def test_filter_drawer_and_detail_forms_fit_narrow_screens():
+    """Drawer footer respects safe area; search autofocus waits for fine pointers."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    filters = (root / "components/Filters.tsx").read_text()
+    assert "pb: 'calc(16px + env(safe-area-inset-bottom))'" in filters
+    assert "flex: 1" in filters
+    assert "useMediaQuery('(pointer: fine)')" in filters
+    assert "autoFocus={finePointer}" in filters
+    detail = (root / "components/DetailParts.tsx").read_text()
+    assert 'name="mesclar_busca"' in detail
+    assert "fullWidth" in detail
+    assert "alignItems: 'flex-start'" in detail
+
+
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):
     """Recent pagination returns a keyset cursor."""
     from imovel.web.queries import card_payload

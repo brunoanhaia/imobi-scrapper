@@ -17,6 +17,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { AppButton as Button, AppIconButton as IconButton } from './controls';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
@@ -111,6 +112,8 @@ function FilterFields({
   options: Options;
   singleColumn?: boolean;
 }>) {
+  const finePointer = useMediaQuery('(pointer: fine)');
+
   function update<K extends keyof FilterFormState>(field: K, value: FilterFormState[K]): void {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
@@ -129,7 +132,7 @@ function FilterFields({
         name="q"
         label="Buscar"
         placeholder="título, endereço, bairro…"
-        autoFocus
+        autoFocus={finePointer}
         value={form.q}
         onChange={(event) => {
           update('q', event.target.value);
@@ -605,9 +608,15 @@ export function FilterDrawer({
         <Stack
           direction="row"
           spacing={1}
-          sx={{ p: 2, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
+          sx={{
+            p: 2,
+            pb: 'calc(16px + env(safe-area-inset-bottom))',
+            borderTop: 1,
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+          }}
         >
-          <Button variant="contained" type="submit" form="filter-form">
+          <Button variant="contained" type="submit" form="filter-form" sx={{ flex: 1 }}>
             Aplicar
           </Button>
           <Button variant="outlined" onClick={onClear}>
