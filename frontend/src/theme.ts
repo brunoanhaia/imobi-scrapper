@@ -225,38 +225,6 @@ const theme = createTheme({
         },
       },
     },
-    MuiButton: {
-      defaultProps: {
-        disableElevation: true,
-        size: 'medium',
-      },
-      styleOverrides: {
-        root: {
-          height: 40,
-          minHeight: 40,
-          borderRadius: 12,
-          textTransform: 'none',
-          fontWeight: 600,
-          fontSize: '0.875rem',
-          paddingBlock: 0,
-          paddingInline: 16,
-        },
-        sizeSmall: {
-          height: 40,
-          minHeight: 40,
-          borderRadius: 12,
-          fontSize: '0.875rem',
-          paddingInline: 16,
-        },
-        sizeLarge: {
-          height: 40,
-          minHeight: 40,
-          borderRadius: 12,
-          fontSize: '0.875rem',
-          paddingInline: 16,
-        },
-      },
-    },
     MuiIconButton: {
       defaultProps: {
         size: 'medium',
@@ -279,6 +247,45 @@ const theme = createTheme({
           height: 40,
           padding: 0,
           borderRadius: 12,
+        },
+      },
+    },
+    MuiButton: {
+      defaultProps: {
+        disableElevation: true,
+        size: 'medium',
+      },
+      styleOverrides: {
+        root: {
+          height: 40,
+          minHeight: 40,
+          borderRadius: 12,
+          textTransform: 'none',
+          fontWeight: 600,
+          fontSize: '0.875rem',
+          paddingBlock: 0,
+          paddingInline: 16,
+          '&.MuiButton-containedPrimary:hover': {
+            backgroundColor: 'var(--mui-palette-primary-dark)',
+            '@media (prefers-color-scheme: dark)': {
+              backgroundColor: 'var(--mui-palette-primary-main)',
+              color: 'var(--mui-palette-primary-contrastText)',
+            },
+          },
+        },
+        sizeSmall: {
+          height: 40,
+          minHeight: 40,
+          borderRadius: 12,
+          fontSize: '0.875rem',
+          paddingInline: 16,
+        },
+        sizeLarge: {
+          height: 40,
+          minHeight: 40,
+          borderRadius: 12,
+          fontSize: '0.875rem',
+          paddingInline: 16,
         },
       },
     },

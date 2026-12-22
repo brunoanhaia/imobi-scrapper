@@ -49,7 +49,7 @@ export function DeckHeader({
   filterCount: number;
   flash: FlashState | null;
   headerRef: RefObject<DomDiv | null>;
-  onOpenFilters: () => void;
+  onOpenFilters: (() => void) | undefined;
   onClearFilters: () => void;
   onUndo: () => void;
 }>) {

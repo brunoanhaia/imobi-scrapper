@@ -376,9 +376,7 @@ export function DeckPage() {
         filterCount={filterCount}
         flash={flash}
         headerRef={headerRef}
-        onOpenFilters={() => {
-          setFiltersOpen(true);
-        }}
+        onOpenFilters={data ? () => { setFiltersOpen(true); } : undefined}
         onClearFilters={() => {
           navigate('/deck');
         }}

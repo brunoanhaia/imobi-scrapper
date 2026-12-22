@@ -154,11 +154,15 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
     }
   }, []);
 
-  const hideToast = useCallback(() => {
-    clearTimer();
-    setMessage(null);
-    setUndo(null);
-  }, [clearTimer]);
+  const hideToast = useCallback(
+    (_event?: React.SyntheticEvent | Event | null, reason?: string) => {
+      if (reason === 'clickaway') return;
+      clearTimer();
+      setMessage(null);
+      setUndo(null);
+    },
+    [clearTimer],
+  );
 
   const showToast = useCallback(
     (text: string, options: ToastOptions = {}) => {

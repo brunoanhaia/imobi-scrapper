@@ -118,9 +118,7 @@ export function ListPage({ mode }: Readonly<{ mode: ListMode }>) {
           searchParams={searchParams}
           sort={sort}
           filterCount={listings.data ? activeFilterCount(listings.data.filters) : 0}
-          onOpenFilters={() => {
-            setFiltersOpen(true);
-          }}
+          onOpenFilters={listings.data ? () => { setFiltersOpen(true); } : undefined}
           onClearFilters={clearFilters}
         />
         <BulkArea mode={mode} data={listings.data} bulk={bulk} />

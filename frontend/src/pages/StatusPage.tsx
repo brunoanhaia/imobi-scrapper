@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
 
   Alert,
@@ -204,7 +204,8 @@ function DigestSummaryChip({ digest }: Readonly<{ digest: DigestInfo | null }>) 
   if (!digest) {
     return <Chip size="small" label="Digest: não executado" />;
   }
-  const color = digest.status === 'ok' ? 'success' : 'warning';
+  const isSuccess = digest.status === 'ok' || digest.status === 'sent';
+  const color = isSuccess ? 'success' : 'warning';
   return <Chip size="small" color={color} label={`Digest: ${digest.status ?? 'sem status'}`} />;
 }
 
@@ -226,10 +227,21 @@ export function StatusPage() {
   const [clearing, setClearing] = useState(false);
   const tz = session?.tz ?? 'America/Sao_Paulo';
 
-  const load = useCallback(async () => {
-    const response = await api<StatusResponse>('/api/status');
-    setData(response);
+  const loadWithCounter = useCallback(async () => {
+    const requestId = ++loadCounter.current;
+    try {
+      const response = await api<StatusResponse>('/api/status');
+      if (requestId === loadCounter.current) {
+        setData(response);
+      }
+    } catch (err) {
+      if (requestId === loadCounter.current) {
+        throw err;
+      }
+    }
   }, []);
+
+  const loadCounter = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -252,7 +264,7 @@ export function StatusPage() {
   const refresh = async () => {
     setLoading(true);
     try {
-      await load();
+      await loadWithCounter();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Não foi possível carregar o status.');
     } finally {
@@ -270,7 +282,7 @@ export function StatusPage() {
       showToast(
         ok ? 'Falhas de imagem limpas' : 'Não foi possível limpar todas as falhas de imagem.',
       );
-      await load().catch(() => undefined);
+      await loadWithCounter().catch(() => undefined);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Não foi possível limpar.');
     } finally {

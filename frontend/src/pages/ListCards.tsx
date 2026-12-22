@@ -57,9 +57,10 @@ export function ListCards({
   const cards = data?.cards ?? [];
   const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
   const filtersEmpty = data?.filters.is_empty ?? false;
+  const initialLoading = loading && cards.length === 0;
   return (
     <Stack id="cards" spacing={2}>
-      {loading ? (
+      {initialLoading ? (
         <Box sx={cardsGridSx}>
           <CardSkeleton />
           <CardSkeleton />

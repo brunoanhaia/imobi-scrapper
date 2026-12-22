@@ -35,7 +35,7 @@ export function ListHeader({
   searchParams: URLSearchParams;
   sort: SortKey;
   filterCount: number;
-  onOpenFilters: () => void;
+  onOpenFilters: (() => void) | undefined;
   onClearFilters: () => void;
 }>) {
   const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
