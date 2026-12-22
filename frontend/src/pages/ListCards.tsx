@@ -92,10 +92,26 @@ export function ListCards({
   const filtersEmpty = data?.filters.is_empty ?? false;
   const initialLoading = loading && cards.length === 0;
 
+  if (initialLoading) {
+    return (
+      <Stack id="cards" spacing={2}>
+        <SkeletonGrid />
+        <PaginationFooter
+          data={data}
+          loading={loading}
+          loadingMore={loadingMore}
+          moreFailed={moreFailed}
+          canPaginate={canPaginate}
+          sentinelRef={sentinelRef}
+          onRetryMore={onRetryMore}
+        />
+      </Stack>
+    );
+  }
+
   return (
     <Stack id="cards" spacing={2}>
-      {initialLoading && <SkeletonGrid />}
-      {!initialLoading && <CardsGridWrapper cards={cards} busyIds={busyIds} onDecide={onDecide} />}
+      <CardsGridWrapper cards={cards} busyIds={busyIds} onDecide={onDecide} />
       <PaginationFooter
         data={data}
         loading={loading}
