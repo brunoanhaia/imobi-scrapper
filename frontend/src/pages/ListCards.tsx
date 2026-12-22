@@ -35,6 +35,39 @@ function CardSkeleton() {
   );
 }
 
+function SkeletonGrid() {
+  return (
+    <Box sx={cardsGridSx}>
+      <CardSkeleton />
+      <CardSkeleton />
+    </Box>
+  );
+}
+
+function CardsGridWrapper({ cards, busyIds, onDecide }: { cards: Card[]; busyIds: Set<number>; onDecide: Callback<[Card, TriageDecision]> }) {
+  return (
+    <Box sx={cardsGridSx}>
+      <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
+    </Box>
+  );
+}
+
+function EmptyState({ filtersEmpty, onClearFilters }: { filtersEmpty: boolean; onClearFilters: () => void }) {
+  const action = filtersEmpty ? (
+    <Button variant="contained" component={RouterLink} to="/deck">Ir para o deck</Button>
+  ) : (
+    <Button variant="contained" onClick={onClearFilters}>Limpar filtros</Button>
+  );
+  return (
+    <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
+      <Stack spacing={2} sx={{ alignItems: 'center' }}>
+        <Typography variant="h6" component="h2">Nenhum imóvel com esses filtros.</Typography>
+        {action}
+      </Stack>
+    </Paper>
+  );
+}
+
 const cardsGridSx = {
   display: 'grid',
   gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' },
@@ -58,28 +91,11 @@ export function ListCards({
   const empty = !loading && canPaginate && data !== null && cards.length === 0 && !data.has_next;
   const filtersEmpty = data?.filters.is_empty ?? false;
   const initialLoading = loading && cards.length === 0;
-  const showCards = !initialLoading;
-  const showEmpty = empty;
-  const showSkeleton = initialLoading;
-  const emptyAction = filtersEmpty ? (
-    <Button variant="contained" component={RouterLink} to="/deck">Ir para o deck</Button>
-  ) : (
-    <Button variant="contained" onClick={onClearFilters}>Limpar filtros</Button>
-  );
 
   return (
     <Stack id="cards" spacing={2}>
-      {showSkeleton && (
-        <Box sx={cardsGridSx}>
-          <CardSkeleton />
-          <CardSkeleton />
-        </Box>
-      )}
-      {showCards && (
-        <Box sx={cardsGridSx}>
-          <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
-        </Box>
-      )}
+      {initialLoading && <SkeletonGrid />}
+      {!initialLoading && <CardsGridWrapper cards={cards} busyIds={busyIds} onDecide={onDecide} />}
       <PaginationFooter
         data={data}
         loading={loading}
@@ -89,16 +105,7 @@ export function ListCards({
         sentinelRef={sentinelRef}
         onRetryMore={onRetryMore}
       />
-      {showEmpty && (
-        <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
-          <Stack spacing={2} sx={{ alignItems: 'center' }}>
-            <Typography variant="h6" component="h2">
-              Nenhum imóvel com esses filtros.
-            </Typography>
-            {emptyAction}
-          </Stack>
-        </Paper>
-      )}
+      {empty && <EmptyState filtersEmpty={filtersEmpty} onClearFilters={onClearFilters} />}
     </Stack>
   );
 }
