@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_WAIT_MS = 1500
 # Cards come from the DOM; downloading images, media and fonts only burns CPU in the container.
 BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
+# Cap the HTML we read back from the browser; a listing page larger than this is either
+# a mistake or an attempted resource exhaustion. The value mirrors the HTTP detail cap.
+BROWSER_MAX_BYTES = 5 * 1024 * 1024
 
 
 def _block_heavy_assets(route: Route) -> None:
@@ -92,6 +95,13 @@ class BrowserClient:
 
     def _new_context(self) -> None:
         """Fresh cookies/profile. WAF-protected portals 403 on a reused session."""
+        # Close any existing context/page before creating a new one
+        if self._page is not None:
+            try:
+                self._page.close()
+            except Exception:  # noqa: BLE001
+                logger.debug("error closing browser page", exc_info=True)
+            self._page = None
         if self._context is not None:
             try:
                 self._context.close()
@@ -132,15 +142,32 @@ class BrowserClient:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        """Close the page, the browser and Playwright itself."""
-        for closer in (self._context, self._browser):
+        """Close the page, the context, the browser and Playwright itself."""
+        # Close in reverse order: page -> context -> browser -> playwright
+        if self._page is not None:
             try:
-                if closer is not None:
-                    closer.close()
+                self._page.close()
+            except Exception:  # noqa: BLE001
+                logger.debug("error closing browser page", exc_info=True)
+            self._page = None
+        if self._context is not None:
+            try:
+                self._context.close()
             except Exception:  # noqa: BLE001 - closing must never mask the real error
-                logger.debug("error closing browser resource", exc_info=True)
+                logger.debug("error closing browser context", exc_info=True)
+            self._context = None
+        if self._browser is not None:
+            try:
+                self._browser.close()
+            except Exception:  # noqa: BLE001
+                logger.debug("error closing browser", exc_info=True)
+            self._browser = None
         if self._playwright is not None:
-            self._playwright.stop()
+            try:
+                self._playwright.stop()
+            except Exception:  # noqa: BLE001
+                logger.debug("error stopping playwright", exc_info=True)
+            self._playwright = None
 
     def html(
         self,
@@ -182,7 +209,11 @@ class BrowserClient:
                 if wait_ms is not None
                 else getattr(self.settings, "browser_settle_ms", DEFAULT_WAIT_MS)
             )
-            return self._page.content()
+            html = self._page.content()
+            if len(html.encode("utf-8")) > BROWSER_MAX_BYTES:
+                self.failed += 1
+                raise HttpError(f"browser response exceeds {BROWSER_MAX_BYTES} bytes for {url}")
+            return html
         except HttpError:
             raise
         except Exception as exc:  # noqa: BLE001 - surface as HttpError for the pipeline

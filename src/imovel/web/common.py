@@ -49,7 +49,19 @@ def ensure_auth(request: Request) -> None:
         request.headers.get("sec-fetch-mode") == "navigate"
         or "text/html" in request.headers.get("accept", "")
     ):
+        # HTMX clients: return 303 with HX-Redirect header
+        if request.headers.get("HX-Request"):
+            raise HTTPException(
+                status_code=303,
+                headers={"HX-Redirect": "/login"},
+            )
         raise HTTPException(status_code=303, headers={"Location": "/login"})
+    # HTMX clients on other endpoints: return 303 with HX-Redirect
+    if request.headers.get("HX-Request"):
+        raise HTTPException(
+            status_code=303,
+            headers={"HX-Redirect": "/login"},
+        )
     raise HTTPException(status_code=401, detail="não autenticado")
 
 

@@ -22,12 +22,19 @@ BULK_TOO_MANY = "muitos imóveis ({limit}+); refine os filtros antes de aplicar 
 
 def safe_next(value: str) -> str:
     """Only allow plain relative in-app paths (no open redirect, no header tricks)."""
-    if not value or not value.startswith("/") or value.startswith("//"):
+    if not value:
+        return ""
+    if not value.startswith("/") or value.startswith("//"):
         return ""
     if "\\" in value or any(ord(char) < 0x20 for char in value):
         return ""
     parts = urlsplit(value)
     if parts.scheme or parts.netloc:
+        return ""
+    # Additional safety: reject paths that look like they contain a netloc
+    # (e.g., "/evil.com" or "/sub.example.com/path")
+    path_segments = [seg for seg in parts.path.split("/") if seg]
+    if path_segments and "." in path_segments[0] and not path_segments[0].startswith("."):
         return ""
     return value
 
