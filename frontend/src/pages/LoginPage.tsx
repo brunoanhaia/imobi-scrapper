@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Alert, Box, Stack, TextField } from '@mui/material';
+import { AppButton as Button } from '../components/AppButton';
+import { Navigate, useLocation } from 'react-router-dom';
 import { ApiError } from '../api';
+import { AuthLayout } from '../components/AuthLayout';
 import { useSession } from '../state';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,53 +58,40 @@ export function LoginPage() {
   };
 
   return (
-    <>
-      <header className="topbar">
-        <Link className="brand" to="/novos">
-          Imóveis Rio Claro{' '}
-          <small className="brand-version">v{session?.version ?? ''}</small>
-        </Link>
-      </header>
-      <main className="page">
-        <div className="login">
-          <h1>Entrar</h1>
-          <form onSubmit={handleSubmit}>
-            <label>
-              Usuário{' '}
-              <input
-                name="username"
-                autoComplete="username"
-                required
-                value={username}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Senha{' '}
-              <input
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                }}
-              />
-            </label>
-            {error && (
-              <p className="warn" role="alert">
-                {error}
-              </p>
-            )}
-            <button className="btn yes" type="submit" disabled={busy}>
-              Entrar
-            </button>
-          </form>
-        </div>
-      </main>
-    </>
+    <AuthLayout
+      version={session?.version}
+      title="Entrar"
+      subtitle="Acesse os imóveis e a sua triagem."
+    >
+      <Box component="form" onSubmit={handleSubmit}>
+        <Stack spacing={2}>
+          <TextField
+            name="username"
+            label="Usuário"
+            autoComplete="username"
+            required
+            value={username}
+            onChange={(event) => {
+              setUsername(event.target.value);
+            }}
+          />
+          <TextField
+            name="password"
+            label="Senha"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+            }}
+          />
+          {error && <Alert severity="warning">{error}</Alert>}
+          <Button variant="contained" size="large" type="submit" disabled={busy}>
+            Entrar
+          </Button>
+        </Stack>
+      </Box>
+    </AuthLayout>
   );
 }

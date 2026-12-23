@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Alert, Box } from '@mui/material';
+import { AppButton as Button } from '../components/AppButton';
+import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { Filters } from '../components/Filters';
-import { Icon } from '../components/Icon';
-import { DeckCard } from '../components/DeckCard';
+import { FilterDrawer } from '../components/FilterDrawer';
+import { activeFilterCount } from '../filters';
+import { DeckHeader, type FlashState } from '../components/DeckHeader';
+import { DeckStage } from '../components/DeckStage';
 import { useLayoutContext } from '../components/Layout';
 import {
   applyDragFeedback,
@@ -29,17 +32,6 @@ import {
 import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type { Card, DeckResponse } from '../types';
 import type { Callback } from '../callbacks';
-
-function savedLabel(tone: TriageDecision): string {
-  if (tone === 'yes') return 'Interessa';
-  if (tone === 'maybe') return 'Talvez';
-  return 'Não';
-}
-
-interface FlashState {
-  tone: TriageDecision | 'error';
-  decidedId?: number;
-}
 
 function isConnectionFailure(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);
@@ -97,112 +89,18 @@ function useDeckRequest(
   return { data, setData, dataRef, generationRef, loading, error };
 }
 
-function DeckHeader({ query, total }: Readonly<{ query: string; total: number }>) {
-  const suffix = query ? `?${query}` : '';
-  return (
-    <div className="page-head deck-head">
-      <div>
-        <h1>Descobrir</h1>
-        <p className="deck-progress">
-          <span id="deck-progress">{total}</span> restantes
-        </p>
-      </div>
-      <div className="deck-head-actions">
-        <Link className="icon-btn" to={`/novos${suffix}`} title="Ver em lista" aria-label="Ver em lista">
-          <Icon name="list" />
-        </Link>
-        <Link className="icon-btn active" to={`/deck${suffix}`} title="Modo deck" aria-label="Modo deck">
-          <Icon name="deck" />
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function DeckFlash({ flash, onUndo }: Readonly<{ flash: FlashState; onUndo: () => void }>) {
-  return (
-    <div
-      className={`flash flash-${flash.tone}`}
-      aria-live="polite"
-      role={flash.tone === 'error' ? 'alert' : undefined}
-    >
-      {flash.tone === 'error' ? (
-        <span>Não deu para salvar. Tente de novo.</span>
-      ) : (
-        <>
-          <span>✓ {savedLabel(flash.tone)} salvo</span>
-          {flash.decidedId && (
-            <button type="button" className="flash-undo" onClick={onUndo}>
-              Desfazer
-            </button>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-interface DeckStageProps {
-  deckRef: RefObject<DomDiv | null>;
-  data: DeckResponse | null;
-  loading: boolean;
-  flash: FlashState | null;
-  busy: boolean;
-  activeCardRef: RefObject<DomForm | null>;
-  suppressClickRef: RefObject<number>;
-  onUndo: () => void;
-  onDecide: Callback<[Card, TriageDecision, DomForm | null]>;
-}
-
-function DeckStage({
-  deckRef,
-  data,
-  loading,
-  flash,
-  busy,
-  activeCardRef,
-  suppressClickRef,
-  onUndo,
-  onDecide,
-}: Readonly<DeckStageProps>) {
-  return (
-    <div id="deck" className="deck" ref={deckRef} data-total={data?.total ?? 0}>
-      {flash && <DeckFlash flash={flash} onUndo={onUndo} />}
-      {data?.cards.map((card, index) => {
-        const active = index === 0;
-        const failed = flash?.tone === 'error' && active;
-        return (
-          <DeckCard
-            key={card.id}
-            card={card}
-            index={index}
-            total={data.total}
-            active={active}
-            failed={failed}
-            busy={busy}
-            activeCardRef={activeCardRef}
-            suppressClickRef={suppressClickRef}
-            onDecide={onDecide}
-          />
-        );
-      })}
-      {loading && !data && <p className="deck-empty">Carregando…</p>}
-      {!loading && data?.cards.length === 0 && (
-        <p className="deck-empty">Nenhum imóvel novo com esses filtros.</p>
-      )}
-    </div>
-  );
-}
-
 export function DeckPage() {
   const [searchParams] = useSearchParams();
   const navigate = useSafeNavigate();
   const { setHealthBanner } = useLayoutContext();
   const { showToast } = useToast();
-  const { enqueue } = useOfflineQueue();
+  const { online, enqueue } = useOfflineQueue();
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<FlashState | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(52);
+  const headerRef = useRef<DomDiv | null>(null);
   const deckRef = useRef<DomDiv | null>(null);
   const activeCardRef = useRef<DomForm | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -233,16 +131,6 @@ export function DeckPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!flash) return;
-    const timer = window.setTimeout(() => {
-      setFlash(null);
-    }, 6000);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [flash]);
-
   const removeTopCard = useCallback(
     (cardId: number) => {
       generationRef.current++;
@@ -253,6 +141,24 @@ export function DeckPage() {
       setData(next);
     },
     [dataRef, generationRef, setData],
+  );
+
+  const undo = useCallback(
+    async (decided: number) => {
+      try {
+        let startedAt = Date.now();
+        await runListingMutation(decided, () => {
+          startedAt = Date.now();
+          return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
+        });
+        discardQueuedDecisions(decided, startedAt);
+        notifyListingMutated(decided);
+        setFlash((current) => (current?.decidedId === decided ? null : current));
+      } catch (err) {
+        showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
+      }
+    },
+    [showToast],
   );
 
   const decide = useCallback(
@@ -272,8 +178,8 @@ export function DeckPage() {
         });
         discardQueuedDecisions(card.id, startedAt);
         removeTopCard(card.id);
-        setFlash({ tone: decision, decidedId: card.id });
         notifyListingMutated(card.id);
+        setFlash({ tone: decision, decidedId: card.id });
       } catch (err) {
         if (el) clearDragState(el);
         if (!isConnectionFailure(err)) {
@@ -293,22 +199,43 @@ export function DeckPage() {
     [dataRef, enqueue, removeTopCard, showToast],
   );
 
-  const undo = useCallback(async () => {
-    const decided = flash?.decidedId;
-    if (!decided) return;
-    try {
-      let startedAt = Date.now();
-      await runListingMutation(decided, () => {
-        startedAt = Date.now();
-        return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
-      });
-      discardQueuedDecisions(decided, startedAt);
-      notifyListingMutated(decided);
-      setFlash((current) => (current?.decidedId === decided ? null : current));
-    } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
-    }
-  }, [flash?.decidedId, showToast]);
+  const bannerVisible = !online || Boolean(data?.health_banner);
+  const filterCount = data ? activeFilterCount(data.filters) : 0;
+  const query = data?.query ?? '';
+  const total = data?.total ?? 0;
+
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measured = Math.ceil(el.getBoundingClientRect().height);
+    setHeaderHeight((current) => (current === measured ? current : measured));
+  }, [flash, filterCount, query, total]);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const update = () => {
+      setHeaderHeight(Math.ceil(el.getBoundingClientRect().height));
+    };
+    update();
+    window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => {
+      setFlash(null);
+    }, 6000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [flash]);
 
   useEffect(() => {
     const deck = deckRef.current;
@@ -409,6 +336,7 @@ export function DeckPage() {
   }, [dataRef, decide]);
 
   useEffect(() => {
+    if (filtersOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const active = dataRef.current?.cards.at(0);
@@ -432,62 +360,86 @@ export function DeckPage() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [dataRef, decide]);
-
-  const applyFilters = (params: URLSearchParams) => {
-    const query = params.toString();
-    navigate(query ? `/deck?${query}` : '/deck');
-  };
+  }, [dataRef, decide, filtersOpen]);
 
   return (
-    <>
-      <DeckHeader query={data?.query ?? ''} total={data?.total ?? 0} />
-      {data && (
-        <Filters
-          key={data.query || 'empty'}
-          filters={data.filters}
-          options={data.options}
-          savedFilters={[]}
-          query={data.query}
-          sort=""
-          onApply={applyFilters}
-          onClear={() => {
-            navigate('/deck');
-          }}
-          onSavedChange={() => {
-            setReloadTick((tick) => tick + 1);
-          }}
-        />
-      )}
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+      }}
+    >
+      <DeckHeader
+        query={query}
+        total={total}
+        filterCount={filterCount}
+        flash={flash}
+        headerRef={headerRef}
+        onOpenFilters={data ? () => { setFiltersOpen(true); } : undefined}
+        onClearFilters={() => {
+          navigate('/deck');
+        }}
+        onUndo={() => {
+          const decided = flash?.decidedId;
+          if (decided) void undo(decided);
+        }}
+      />
       {error && (
-        <p className="warn" role="alert">
-          {error}{' '}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => {
-              setReloadTick((tick) => tick + 1);
-            }}
-          >
-            Tentar novamente
-          </button>
-        </p>
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              size="small"
+              color="inherit"
+              onClick={() => {
+                setReloadTick((tick) => tick + 1);
+              }}
+            >
+              Tentar novamente
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       )}
       <DeckStage
         deckRef={deckRef}
         data={data}
         loading={loading}
-        flash={flash}
         busy={busy}
         activeCardRef={activeCardRef}
         suppressClickRef={suppressClickRef}
-        onUndo={() => {
-          void undo();
+        hasBanner={bannerVisible}
+        headerHeight={headerHeight}
+        onClearFilters={() => {
+          navigate('/deck');
         }}
         onDecide={(chosen, decision, el) => {
           void decide(chosen, decision, el);
         }}
       />
-    </>
+      {data && (
+        <FilterDrawer
+          open={filtersOpen}
+          onClose={() => {
+            setFiltersOpen(false);
+          }}
+          filters={data.filters}
+          options={data.options}
+          query={data.query}
+          sort=""
+          onApply={(params) => {
+            const query = params.toString();
+            setFiltersOpen(false);
+            navigate(query ? `/deck?${query}` : '/deck');
+          }}
+          onClear={() => {
+            setFiltersOpen(false);
+            navigate('/deck');
+          }}
+        />
+      )}
+    </Box>
   );
 }

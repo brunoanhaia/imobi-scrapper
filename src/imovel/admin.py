@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqladmin import Admin, ModelView
@@ -25,6 +26,9 @@ from .models import AppSetting, Criteria, Listing, Run, Source, Triage
 from .sessions import SessionEpoch, session_active
 
 DEFAULT_COLUMNS = ("id",)
+TEMPLATES_DIR = Path(__file__).resolve().parent / "web" / "templates"
+
+
 @lru_cache(maxsize=1)
 def _tz() -> ZoneInfo:
     return ZoneInfo(get_settings().tz)
@@ -348,6 +352,7 @@ def build_admin(
         authentication_backend=AdminAuth(settings, limiter, session_epoch),
         title="Imovel Scrapper",
         base_url="/admin",
+        templates_dir=str(TEMPLATES_DIR),
     )
     for view in MODEL_VIEWS:
         admin.add_view(view)

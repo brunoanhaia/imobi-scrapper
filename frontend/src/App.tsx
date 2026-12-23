@@ -1,5 +1,15 @@
 import { useState, type ReactNode } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import {
+
+  Box,
+  CircularProgress,
+  Link as MuiLink,
+  Paper,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { AppButton as Button } from './components/AppButton';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, Link as RouterLink } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { BackupPage } from './pages/BackupPage';
 import { DeckPage } from './pages/DeckPage';
@@ -11,13 +21,21 @@ import { StatusPage } from './pages/StatusPage';
 import { TelegramPage } from './pages/TelegramPage';
 import { OfflineProvider, SessionProvider, ToastProvider, useSession } from './state';
 
+function Loading() {
+  return (
+    <Stack sx={{ alignItems: 'center', py: 4 }}>
+      <CircularProgress aria-label="Carregando…" />
+    </Stack>
+  );
+}
+
 function ProtectedRoutes() {
   const { session, loading } = useSession();
   const location = useLocation();
   const [healthBanner, setHealthBanner] = useState('');
 
   if (loading) {
-    return <p className="empty">Carregando…</p>;
+    return <Loading />;
   }
   if (!session) {
     return <Navigate to="/login" replace />;
@@ -38,22 +56,31 @@ function ProtectedRoutes() {
 function AdminOnly({ children }: Readonly<{ children: ReactNode }>) {
   const { session, loading } = useSession();
   if (loading) {
-    return <p className="empty">Carregando…</p>;
+    return <Loading />;
   }
   if (!session?.authenticated) {
     return (
-      <div className="login">
-        <h1>Acesso administrativo</h1>
-        <p>Entre na página administrativa para acessar esta área.</p>
-        <p>
-          <a className="btn yes" href="/admin/login">
-            Entrar no admin
-          </a>
-        </p>
-        <Link className="link-button" to="/novos">
-          Voltar para os imóveis
-        </Link>
-      </div>
+      <Box sx={{ maxWidth: 440, mx: 'auto', mt: { xs: 4, sm: 8 } }}>
+        <Paper
+          variant="outlined"
+          sx={{ p: { xs: 3, sm: 4 }, boxShadow: '0 4px 12px rgba(0, 0, 0, 0.06)' }}
+        >
+          <Stack spacing={2}>
+            <Typography variant="h4" component="h1">
+              Acesso administrativo
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Entre na página administrativa para acessar esta área.
+            </Typography>
+            <Button component="a" href="/admin/login" variant="contained">
+              Entrar no admin
+            </Button>
+            <MuiLink component={RouterLink} to="/novos">
+              Voltar para os imóveis
+            </MuiLink>
+          </Stack>
+        </Paper>
+      </Box>
     );
   }
   return <>{children}</>;

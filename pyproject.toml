@@ -49,6 +49,7 @@ imovel = [
     "web/dist/index.html",
     "web/dist/assets/*",
     "web/static/*",
+    "web/templates/sqladmin/*.html",
 ]
 
 [tool.pytest.ini_options]

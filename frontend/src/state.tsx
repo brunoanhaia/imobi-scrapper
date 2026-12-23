@@ -1,3 +1,5 @@
+import { Alert, Snackbar } from '@mui/material';
+import { AppButton as Button } from './components/AppButton';
 import {
   createContext,
   useCallback,
@@ -152,11 +154,15 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
     }
   }, []);
 
-  const hideToast = useCallback(() => {
-    clearTimer();
-    setMessage(null);
-    setUndo(null);
-  }, [clearTimer]);
+  const hideToast = useCallback(
+    (_event?: React.SyntheticEvent | Event | null, reason?: string) => {
+      if (reason === 'clickaway') return;
+      clearTimer();
+      setMessage(null);
+      setUndo(null);
+    },
+    [clearTimer],
+  );
 
   const showToast = useCallback(
     (text: string, options: ToastOptions = {}) => {
@@ -191,28 +197,39 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <output
-        id="toast"
-        className={`toast${message ? ' show' : ''}${tone === 'offline' ? ' offline' : ''}`}
-        aria-live="polite"
+      <Snackbar
+        open={Boolean(message)}
+        onClose={hideToast}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        sx={{
+          bottom: {
+            xs: 'calc(72px + env(safe-area-inset-bottom)) !important',
+            md: 'calc(24px + env(safe-area-inset-bottom)) !important',
+          },
+        }}
       >
-        {message && (
-          <>
-            <span>{message}</span>
-            {undo && (
-              <button
-                type="button"
-                className="undo"
+        <Alert
+          id="toast"
+          severity={tone === 'offline' ? 'warning' : 'info'}
+          variant="filled"
+          aria-live="polite"
+          action={
+            undo ? (
+              <Button
+                color="inherit"
+                size="small"
                 onClick={() => {
                   void onUndo();
                 }}
               >
                 Desfazer
-              </button>
-            )}
-          </>
-        )}
-      </output>
+              </Button>
+            ) : undefined
+          }
+        >
+          {message}
+        </Alert>
+      </Snackbar>
     </ToastContext.Provider>
   );
 }

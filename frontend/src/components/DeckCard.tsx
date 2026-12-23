@@ -1,33 +1,59 @@
 import type { RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import {
+
+  Box,
+  Chip,
+  Link as MuiLink,
+  Paper,
+  Stack,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { AppButton as Button } from './AppButton';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded';
+import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
+import { Link as RouterLink } from 'react-router-dom';
 import type { TriageDecision } from '../deck';
-import type { DomForm } from '../dom';
+import { handleImageFallback, type DomForm } from '../dom';
 import { brl, intOrDash, typeLabel } from '../format';
 import type { Card } from '../types';
-import { handleImageFallback } from './Card';
-import { Icon } from './Icon';
 import type { Callback } from '../callbacks';
 
 const DECISIONS: readonly TriageDecision[] = ['no', 'maybe', 'yes'];
 
+function DecisionIcon({ decision }: Readonly<{ decision: TriageDecision }>) {
+  if (decision === 'no') return <CloseRoundedIcon />;
+  if (decision === 'maybe') return <StarBorderRoundedIcon />;
+  return <FavoriteBorderRoundedIcon />;
+}
+
 function DeckCardBody({ card }: Readonly<{ card: Card }>) {
   return (
-    <div className="deck-body">
-      <div className="row">
-        <strong className="price">R$ {brl(card.price)}</strong>
+    <Box sx={{ flex: '0 0 auto', p: 2 }}>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 1 }}>
+        <Chip label={card.source_id} size="small" />
+        {card.sources_count > 1 && <Chip label={`${card.sources_count} sites`} size="small" />}
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <Typography variant="h6" component="strong">
+          R$ {brl(card.price)}
+        </Typography>
         {card.price_per_sqm !== null && (
-          <span className="ppm2">R$ {brl(card.price_per_sqm)}/m²</span>
+          <Typography variant="body2">
+            R$ {brl(card.price_per_sqm)}/m²
+          </Typography>
         )}
-      </div>
-      <p className="meta strong">
+      </Stack>
+      <Typography variant="body2">
         {card.neighborhood} · {typeLabel(card.property_type)}
-      </p>
-      <p className="meta">
+      </Typography>
+      <Typography variant="body2">
         {intOrDash(card.bedrooms)} q · {intOrDash(card.bathrooms)} ban · {intOrDash(card.parking)}{' '}
-        vaga · {intOrDash(card.area_usable)} m²
+        {card.parking === 1 ? 'vaga' : 'vagas'} · {intOrDash(card.area_usable)} m²
         {card.area_land ? ` · terreno ${intOrDash(card.area_land)} m²` : ''}
-      </p>
-    </div>
+      </Typography>
+    </Box>
   );
 }
 
@@ -44,27 +70,36 @@ function decisionText(decision: TriageDecision): { label: string; title: string 
 
 function DeckCardActions({ busy, onDecide }: Readonly<DeckCardActionsProps>) {
   return (
-    <div className="deck-actions">
+    <Box
+      className="deck-actions"
+      sx={{
+        flex: '0 0 auto',
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, 1fr)',
+        gap: 1,
+        p: 2,
+      }}
+    >
       {DECISIONS.map((decision) => {
         const text = decisionText(decision);
         return (
-          <button
-            key={decision}
-            type="button"
-            className={`btn ${decision}`}
-            data-decision={decision}
-            disabled={busy}
-            aria-label={text.label}
-            title={text.title}
-            onClick={() => {
-              onDecide(decision);
-            }}
-          >
-            <Icon name={decision} />
-          </button>
+          <Tooltip key={decision} title={text.title}>
+            <Button
+              variant="outlined"
+              data-decision={decision}
+              disabled={busy}
+              aria-label={text.label}
+              onClick={() => {
+                onDecide(decision);
+              }}
+              sx={{ minWidth: 0 }}
+            >
+              <DecisionIcon decision={decision} />
+            </Button>
+          </Tooltip>
         );
       })}
-    </div>
+    </Box>
   );
 }
 
@@ -73,7 +108,6 @@ interface DeckCardProps {
   index: number;
   total: number;
   active: boolean;
-  failed: boolean;
   busy: boolean;
   activeCardRef: RefObject<DomForm | null>;
   suppressClickRef: RefObject<number>;
@@ -85,7 +119,6 @@ export function DeckCard({
   index,
   total,
   active,
-  failed,
   busy,
   activeCardRef,
   suppressClickRef,
@@ -94,23 +127,74 @@ export function DeckCard({
   const remaining = total - index;
 
   return (
-    <form
+    <Paper
+      component="form"
+      variant="outlined"
       ref={active ? activeCardRef : undefined}
-      className={`deck-card${active ? ' is-active' : ''}${failed ? ' card-failed' : ''}`}
+      className={`deck-card${active ? ' is-active' : ''}`}
       data-id={card.id}
       data-href={`/imovel/${card.id}`}
       data-remaining={remaining}
+      sx={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        transform: 'translate3d(0, 20px, 0) scale(.92)',
+        transformOrigin: '50% 100%',
+        pointerEvents: 'none',
+        touchAction: 'pan-y',
+        userSelect: 'none',
+        willChange: 'transform',
+        '&:nth-of-type(3)': {
+          zIndex: 1,
+          transform: 'translate3d(0, 20px, 0) scale(.92)',
+        },
+        '&:nth-of-type(2)': {
+          zIndex: 2,
+          transform: 'translate3d(0, 10px, 0) scale(.96)',
+        },
+        '&.is-active': {
+          zIndex: 10,
+          touchAction: 'none',
+          transform: 'translate3d(0, 0, 0) scale(1)',
+          cursor: 'grab',
+          pointerEvents: 'auto',
+        },
+        '&.dragging': { cursor: 'grabbing', transition: 'none' },
+        '&.flying': { transition: 'transform 240ms ease-in, opacity 240ms ease-in' },
+        '&.fly-right': { transform: 'translate3d(120%, 0, 0) rotate(12deg)', opacity: 0 },
+        '&.fly-left': { transform: 'translate3d(-120%, 0, 0) rotate(-12deg)', opacity: 0 },
+        '&.fly-up': { transform: 'translate3d(0, -120%, 0) rotate(0)', opacity: 0 },
+        '&.snap-back': { transition: 'transform 220ms cubic-bezier(.2, .8, .2, 1)' },
+      }}
     >
-      <Link
-        className="deck-main"
+      <MuiLink
+        component={RouterLink}
         to={`/imovel/${card.id}`}
+        underline="none"
+        color="inherit"
         onClick={(event) => {
           if (Date.now() < suppressClickRef.current) event.preventDefault();
         }}
+        sx={{
+          display: 'flex',
+          flex: '1 1 auto',
+          flexDirection: 'column',
+          minHeight: 0,
+        }}
       >
-        <div className="media">
-          <img
-            className="deck-photo"
+        <Box
+          sx={{
+            flex: '1 1 auto',
+            position: 'relative',
+            minHeight: { xs: 96, sm: 120 },
+            overflow: 'hidden',
+          }}
+        >
+          <Box
+            component="img"
             draggable={false}
             src={card.photo_large_url || '/static/placeholder.svg'}
             alt=""
@@ -119,20 +203,17 @@ export function DeckCard({
               event.preventDefault();
             }}
             onError={handleImageFallback}
+            sx={{ width: '100%', height: '100%', minHeight: 0, objectFit: 'cover' }}
           />
-          <span className="badge source">{card.source_id}</span>
-          {card.sources_count > 1 && (
-            <span className="badge multi">{card.sources_count} sites</span>
-          )}
-        </div>
+        </Box>
         <DeckCardBody card={card} />
-      </Link>
+      </MuiLink>
       <DeckCardActions
         busy={busy}
         onDecide={(decision) => {
           onDecide(card, decision, active ? activeCardRef.current : null);
         }}
       />
-    </form>
+    </Paper>
   );
 }

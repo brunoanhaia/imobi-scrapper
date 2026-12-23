@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import { Alert, Box, Stack, TextField } from '@mui/material';
+import { AppButton as Button } from '../components/AppButton';
 import { Navigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { AuthLayout } from '../components/AuthLayout';
 import { useSafeNavigate } from '../navigation';
 import { useSession } from '../state';
 
@@ -48,89 +51,65 @@ export function SetupPage() {
   };
 
   return (
-    <>
-      <header className="topbar">
-        <span className="brand">Imóveis Rio Claro</span>
-      </header>
-      <main className="page">
-        <div className="login">
-          <h1>Configuração inicial</h1>
-          <p>
-            Crie a conta de administrador. Este formulário fica disponível apenas até a primeira
-            conta ser criada.
-          </p>
-          <form onSubmit={handleSubmit} autoComplete="off">
-            <label>
-              Usuário{' '}
-              <input
-                name="username"
-                required
-                minLength={3}
-                maxLength={64}
-                pattern="[A-Za-z0-9_.\-]+"
-                value={username}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Senha{' '}
-              <input
-                name="password"
-                type="password"
-                required
-                minLength={session?.min_password ?? 12}
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Confirme a senha{' '}
-              <input
-                name="confirmation"
-                type="password"
-                required
-                minLength={session?.min_password ?? 12}
-                autoComplete="new-password"
-                value={confirmation}
-                onChange={(event) => {
-                  setConfirmation(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Token de configuração{' '}
-              <input
-                name="token"
-                type="password"
-                required
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                onChange={(event) => {
-                  setToken(event.target.value);
-                }}
-              />
-            </label>
-            <p className="bulk-hint">
-              O token fica em <code>/app/data/setup_token</code> no volume de estado. No container:{' '}
-              <code>docker compose exec app cat /app/data/setup_token</code>.
-            </p>
-            {error && (
-              <p className="warn" role="alert">
-                {error}
-              </p>
-            )}
-            <button className="btn yes" type="submit" disabled={busy}>
-              Criar administrador
-            </button>
-          </form>
-        </div>
-      </main>
-    </>
+    <AuthLayout
+      title="Configuração inicial"
+      subtitle="Crie a conta de administrador. Este formulário fica disponível apenas até a primeira conta ser criada."
+    >
+      <Box component="form" onSubmit={handleSubmit} autoComplete="off">
+        <Stack spacing={2}>
+          <TextField
+            name="username"
+            label="Usuário"
+            required
+            value={username}
+            slotProps={{ htmlInput: { minLength: 3, maxLength: 64, pattern: '[A-Za-z0-9_.\\-]+' } }}
+            onChange={(event) => {
+              setUsername(event.target.value);
+            }}
+          />
+          <TextField
+            name="password"
+            label="Senha"
+            type="password"
+            required
+            autoComplete="new-password"
+            value={password}
+            slotProps={{ htmlInput: { minLength: session?.min_password ?? 12 } }}
+            onChange={(event) => {
+              setPassword(event.target.value);
+            }}
+          />
+          <TextField
+            name="confirmation"
+            label="Confirme a senha"
+            type="password"
+            required
+            autoComplete="new-password"
+            value={confirmation}
+            slotProps={{ htmlInput: { minLength: session?.min_password ?? 12 } }}
+            onChange={(event) => {
+              setConfirmation(event.target.value);
+            }}
+          />
+          <TextField
+            name="token"
+            label="Token de configuração"
+            type="password"
+            required
+            autoComplete="off"
+            value={token}
+            slotProps={{ htmlInput: { spellCheck: false } }}
+            onChange={(event) => {
+              setToken(event.target.value);
+            }}
+            helperText="O token fica em /app/data/setup_token no volume de estado. No container: docker compose exec app cat /app/data/setup_token."
+          />
+          {error && <Alert severity="warning">{error}</Alert>}
+          <Button variant="contained" size="large" type="submit" disabled={busy}>
+            Criar administrador
+          </Button>
+        </Stack>
+      </Box>
+    </AuthLayout>
   );
 }

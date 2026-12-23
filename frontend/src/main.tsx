@@ -1,9 +1,10 @@
+import '@fontsource-variable/ibm-plex-sans';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { CssBaseline } from '@mui/material';
+import { ThemeProvider } from '@mui/material/styles';
 import { App } from './App';
-import './styles/app.css';
-import './styles/deck.css';
-import './styles/extra.css';
+import theme from './theme';
 
 const container = document.getElementById('root');
 if (!container) {
@@ -12,6 +13,14 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ThemeProvider
+      theme={theme}
+      defaultMode="system"
+      modeStorageKey="imovel.tema"
+      disableTransitionOnChange
+    >
+      <CssBaseline />
+      <App />
+    </ThemeProvider>
   </StrictMode>,
 );

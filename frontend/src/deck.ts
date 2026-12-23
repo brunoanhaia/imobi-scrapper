@@ -16,14 +16,19 @@ export function eventElement(target: EventTarget | null): Element | null {
   return target instanceof Element ? target : null;
 }
 
+const EDITABLE_SELECTOR =
+  'input, textarea, select, [contenteditable], ' +
+  '[role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], ' +
+  '[role="dialog"], [role="presentation"]';
+
+const INTERACTIVE_SELECTOR = `${EDITABLE_SELECTOR}, button, a`;
+
 export function isEditableTarget(target: EventTarget | null): boolean {
-  return Boolean(eventElement(target)?.closest('input, textarea, select, [contenteditable]'));
+  return Boolean(eventElement(target)?.closest(EDITABLE_SELECTOR));
 }
 
 export function isInteractiveTarget(target: EventTarget | null): boolean {
-  return Boolean(
-    eventElement(target)?.closest('input, textarea, select, button, a, [contenteditable]'),
-  );
+  return Boolean(eventElement(target)?.closest(INTERACTIVE_SELECTOR));
 }
 
 export function dragFeedback(dx: number, dy: number, width: number, height: number): string | null {

@@ -1479,6 +1479,16 @@ def test_admin_page_injects_the_csrf_token(client):
     assert any("admin_csrf=" in cookie for cookie in response.headers.get_list("set-cookie"))
 
 
+def test_admin_login_uses_the_app_login_layout(client):
+    """Admin login matches the SPA login card and labels."""
+    response = client.get("/admin/login")
+    assert response.status_code == 200
+    assert "Acesso administrativo" in response.text
+    assert "Usuário" in response.text
+    assert "Entrar" in response.text
+    assert "tabler.min.css" not in response.text
+
+
 def test_oversized_chunked_form_is_rejected(client):
     """Oversized chunked form is rejected."""
 
@@ -1928,13 +1938,114 @@ def test_deck_payload_has_the_expected_actions(client):
         assert key in card
 
 
-def test_deck_css_uses_nth_of_type_and_allows_vertical_swipes():
-    """Deck css uses nth of type and allows vertical swipes."""
-    css = (Path(__file__).resolve().parents[1] / "frontend/src/styles/deck.css").read_text()
-    assert ".deck-card:nth-of-type(2)" in css
-    assert ".deck-card:nth-of-type(3)" in css
-    assert "touch-action: none;" in css
-    assert "touch-action: pan-y;" in css
+def test_deck_cards_use_stacked_styles_and_allow_vertical_swipes():
+    """Deck cards use MUI sx stacking and allow vertical swipes."""
+    source = (
+        Path(__file__).resolve().parents[1] / "frontend/src/components/DeckCard.tsx"
+    ).read_text()
+    assert "'&:nth-of-type(2)'" in source
+    assert "'&:nth-of-type(3)'" in source
+    assert "touchAction: 'none'" in source
+    assert "touchAction: 'pan-y'" in source
+
+
+def test_deck_shortcuts_ignore_mui_select_roles():
+    """Deck keyboard shortcuts yield to MUI select controls, menus and modal overlays."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    source = (root / "deck.ts").read_text()
+    for role in ("combobox", "listbox", "option", "menu", "menuitem", "dialog", "presentation"):
+        assert f'[role="{role}"]' in source
+    deck_page = (root / "pages/DeckPage.tsx").read_text()
+    assert "if (filtersOpen) return;" in deck_page
+
+
+def test_layout_and_backup_keep_safe_area_and_visible_errors():
+    """Fixed chrome offsets include the safe area and backup restores visible file feedback."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    layout = (root / "components/Layout.tsx").read_text()
+    assert layout.count("env(safe-area-inset-bottom)") >= 2
+    assert layout.count("aria-current={activeTab === tab.to ? 'page' : undefined}") == 2
+    assert "'aria-label': 'Menu'" in layout
+    backup = (root / "pages/BackupPage.tsx").read_text()
+    assert 'aria-label="Arquivo .dump"' in backup
+    assert "fileError" in backup
+
+
+def test_theme_keeps_focus_rings_and_stronger_borders():
+    """Theme overrides restore focus-visible outlines, contrast tokens and field borders."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    theme = (root / "theme.ts").read_text()
+    assert "'&.Mui-focusVisible'" in theme
+    assert "'*:focus-visible'" in theme
+    assert "primaryMain: { light: 'hsl(212, 100%, 38%)'" in theme
+    assert "successMain: { light: 'hsl(144, 70%, 28%)'" in theme
+    assert "infoMain: { light: '#0277bd'" in theme
+    assert "borderStrong: { light: 'hsl(215, 15%, 55%)', dark: 'hsl(210, 14%, 40%)' }" in theme
+    assert "borderColor: 'var(--mui-palette-borderStrong)'" in theme
+    assert "backgroundColor: 'transparent'" in theme
+    assert "borderRadius: 12,\n        },\n      },\n    },\n    MuiToggleButton" in theme
+    assert "modeStorageKey=\"imovel.tema\"" in (root / "main.tsx").read_text()
+    toggle = (root / "components/ThemeModeToggle.tsx").read_text()
+    assert "aria-label={`Tema: ${currentLabel}`}" in toggle
+
+
+def test_deck_layout_accounts_for_chrome_and_inline_flash():
+    """Deck stage height follows the measured header, and flash stays off the layout flow."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    deck_page = (root / "pages/DeckPage.tsx").read_text()
+    deck_header = (root / "components/DeckHeader.tsx").read_text()
+    deck_stage = (root / "components/DeckStage.tsx").read_text()
+    assert "new ResizeObserver(update)" in deck_page
+    assert "function stageHeight(hasBanner: boolean, headerHeight: number)" in deck_stage
+    assert "calc(100dvh - 57px - 24px - ${headerPx}px - 16px - 57px${bannerOffset}" in deck_stage
+    assert "clamp(300px" in deck_stage
+    assert "✓ ${savedLabel(flash.tone)} salvo" in deck_header
+    assert "DeckFlash" not in deck_page
+    assert "DeckFlash" not in deck_header
+    assert "total === 1 ? 'restante' : 'restantes'" in deck_header
+    assert "Badge" in deck_header
+    card = (root / "components/DeckCard.tsx").read_text()
+    assert "minHeight: { xs: 96, sm: 120 }" in card
+    assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in card
+    listing_card = (root / "components/ListingCard.tsx").read_text()
+    assert "{card.parking === 1 ? 'vaga' : 'vagas'}" in listing_card
+    layout = (root / "components/Layout.tsx").read_text()
+    assert "Sem conexão — decisões serão enviadas depois." in layout
+    backup = (root / "pages/BackupPage.tsx").read_text()
+    assert "1 estado anterior à última restauração" in backup
+
+
+def test_filter_drawer_and_detail_forms_fit_narrow_screens():
+    """Drawer footer respects safe area; search autofocus waits for fine pointers."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    filter_form = (root / "components/FilterForm.tsx").read_text()
+    assert "useMediaQuery('(pointer: fine)')" in filter_form
+    assert "autoFocus={finePointer}" in filter_form
+    filter_drawer = (root / "components/FilterDrawer.tsx").read_text()
+    assert "pb: 'calc(16px + env(safe-area-inset-bottom))'" in filter_drawer
+    assert "flex: 1" in filter_drawer
+    assert "'aria-labelledby': 'filter-drawer-title'" in filter_drawer
+    assert 'id="filter-drawer-title"' in filter_drawer
+    detail = (root / "components/GroupCorrection.tsx").read_text()
+    assert 'name="mesclar_busca"' in detail
+    assert "fullWidth" in detail
+    assert "alignItems: 'flex-start'" in detail
+    sections = (root / "pages/NoteForm.tsx").read_text()
+    assert 'label="Nota"\n        fullWidth' in sections
+    deck_page = (root / "pages/DeckPage.tsx").read_text()
+    assert "setFlash((current) => (current?.decidedId === decided ? null : current));" in deck_page
+
+
+def test_tsx_files_export_single_component_named_after_file():
+    """Every .tsx exports one PascalCase component named after its file."""
+    src = Path(__file__).resolve().parents[1] / "frontend/src"
+    exempt = {"main.tsx", "state.tsx"}
+    pattern = re.compile(r"^export (?:function|const) ([A-Z][a-z][A-Za-z0-9]*)", re.MULTILINE)
+    for path in sorted(src.rglob("*.tsx")):
+        if path.name in exempt:
+            continue
+        exported = pattern.findall(path.read_text())
+        assert exported == [path.stem], f"{path}: {exported}"
 
 
 def test_recent_pagination_uses_a_keyset_cursor(client, monkeypatch, settings):

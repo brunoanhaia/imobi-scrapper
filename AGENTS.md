@@ -25,7 +25,7 @@ matching skill before changing an area it covers:
 
 - **Repository-specific:** `imovel-add-source` (sources/probe/scrapers/fixtures),
   `imovel-schema-backup` (models/Alembic/seed/backup/restore), `imovel-frontend`
-  (React/Vite UI, API/CSRF/offline, frontend build).
+  (React/Vite/MUI UI, API/CSRF/offline, frontend build).
 - **Optional external skills:** official/third-party skills are not versioned here; see
   `.agents/skills/README.md` for recommended sources and install notes.
 
@@ -101,4 +101,13 @@ directories, secrets, or machine-specific paths.
   - Apply restrictive permissions (`0o700`) on temporary executable scripts and generate test credentials dynamically via `secrets.token_hex`.
   - Keep cognitive complexity low by extracting focused helpers.
 - **Line endings:** Keep Line Feed (LF) endings (`\n`) per `.gitattributes` (critical for `scripts/backup.sh` and `.github/workflows/*.yml`).
+- **Frontend:** Prefer pure MUI components (`@mui/material`, `@mui/icons-material`) with the shared custom MUI theme in `frontend/src/theme.ts` (MUI-docs-inspired palette, IBM Plex Sans, 12px radius, light/dark color schemes); keep styling in the theme/`sx`, use the shared `components/AppButton.tsx`, `components/AppIconButton.tsx` and `components/AppToggleButton.tsx` button wrappers (40px), avoid custom CSS files, do not disable ESLint rules, keep one exported component per `.tsx` file named exactly after the file (e.g. `ListingCard.tsx` exports `ListingCard`; private helpers stay in that file and shared non-component helpers live in `.ts` modules), and keep exact dependency versions in `frontend/package.json`/`frontend/package-lock.json`.
 - **Tests:** Run `pytest -q` for the offline suite before finalizing code changes (mark network tests with `@pytest.mark.live`); if local tooling is unavailable, report the gap clearly.
+
+## 6. Agent Environment & Team Conventions
+
+- **Language:** The user communicates in Brazilian Portuguese; reply in pt-BR unless a file or API requires English.
+- **Ask before installing:** Do not install packages, global CLIs or system tools without explicit user approval. Report the missing dependency instead of installing it.
+- **Shared workstation toolchain:** Node.js v26 / npm 12 are available (run `npm ci` in `frontend/` before building or linting). Python dev tools (`pytest`, `ruff`) and a project venv are not installed, so the Python suite runs in CI; report the local gap instead of installing.
+- **Updating PR descriptions:** `gh pr edit` fails with a Projects (classic) GraphQL deprecation error in this environment; update the PR body via `gh api --method PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>`.
+- **Shared knowledge:** conventions that apply to every agent belong in this file (or `.agents/skills/` for procedures), not in individual agent memories.
