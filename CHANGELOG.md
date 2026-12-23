@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.9.1...v0.10.0) (2026-12-23)
+
+
+### Features
+
+* allow admin to disable app login while keeping admin areas protected ([#83](https://github.com/brunoanhaia/imobi-scrapper/issues/83)) ([8ff40e7](https://github.com/brunoanhaia/imobi-scrapper/commit/8ff40e74fb78ccf441f507627010433694994b29))
+* migrate frontend to MUI ([#87](https://github.com/brunoanhaia/imobi-scrapper/issues/87)) ([5dc6cda](https://github.com/brunoanhaia/imobi-scrapper/commit/5dc6cda9250c52306606ffb86939d6e66933c969))
+
+
+### Bug Fixes
+
+* P1 security and browser fixes ([#95](https://github.com/brunoanhaia/imobi-scrapper/issues/95)) ([992964f](https://github.com/brunoanhaia/imobi-scrapper/commit/992964f37bfb974bd4110f65fbfb50c335b7aab0))
+
 ## [0.9.1](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.9.0...v0.9.1) (2026-12-20)
 
 
