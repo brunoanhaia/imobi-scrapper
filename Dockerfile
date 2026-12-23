@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build the SPA in a separate stage; the runtime images keep Node out. The generated
 # src/imovel/web/dist bundle is not versioned and is copied into the Python image below.
-FROM docker.io/library/node:22-trixie-slim AS frontend
+FROM docker.io/library/node:25-trixie-slim AS frontend
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts
