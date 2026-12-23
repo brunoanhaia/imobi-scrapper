@@ -162,8 +162,15 @@ def test_throttle_first_request_does_not_sleep(monkeypatch):
     from imovel.http import Throttle
 
     slept: list[float] = []
-    monkeypatch.setattr("imovel.http.time.sleep", lambda seconds: slept.append(seconds))
-    monkeypatch.setattr("imovel.http.time.monotonic", lambda: 1.0)
+
+    def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    def fake_monotonic() -> float:
+        return 1.0
+
+    monkeypatch.setattr("imovel.http.time.sleep", fake_sleep)
+    monkeypatch.setattr("imovel.http.time.monotonic", fake_monotonic)
     throttle = Throttle(30.0)
 
     throttle.wait("https://example.com/a")

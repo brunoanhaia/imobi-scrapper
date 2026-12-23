@@ -60,6 +60,18 @@ def resolve_outbound_address(host: str, port: int) -> str:
     return resolve_outbound_addresses(host, port)[0]
 
 
+def _outbound_port(url_parts, scheme: str, allowed_ports: frozenset[int] | None) -> int:
+    """Return the validated port for ``url_parts`` or reject it."""
+    try:
+        port = url_parts.port or DEFAULT_PORTS[scheme]
+    except ValueError as error:
+        raise OutboundURLRejected("URL has an invalid port") from error
+    permitted = ALLOWED_PORTS if allowed_ports is None else allowed_ports
+    if port not in permitted:
+        raise OutboundURLRejected(f"port {port} is not allowed for outbound requests")
+    return port
+
+
 def validate_outbound_url(
     url: str, allowed_ports: frozenset[int] | None = None
 ) -> str:
@@ -82,13 +94,7 @@ def validate_outbound_url(
     host = parts.hostname
     if not host:
         raise OutboundURLRejected("URL has no host")
-    try:
-        port = parts.port or DEFAULT_PORTS[scheme]
-    except ValueError as error:
-        raise OutboundURLRejected("URL has an invalid port") from error
-    permitted = ALLOWED_PORTS if allowed_ports is None else allowed_ports
-    if port not in permitted:
-        raise OutboundURLRejected(f"port {port} is not allowed for outbound requests")
+    port = _outbound_port(parts, scheme, allowed_ports)
     resolve_outbound_address(host, port)
     return url
 

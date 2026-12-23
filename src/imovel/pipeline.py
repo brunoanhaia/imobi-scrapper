@@ -105,6 +105,15 @@ def run_all(
     return results
 
 
+def _saved_price_bounds(settings: Settings) -> tuple[Decimal, Decimal]:
+    """Return the persisted criteria price range (or the deployment defaults)."""
+    with session_scope(settings) as session:
+        criteria = session.get(Criteria, 1)
+        if criteria is None:
+            return settings.default_min_price, settings.default_max_price
+        return Decimal(criteria.min_price), Decimal(criteria.max_price)
+
+
 def _validate_price_overrides(
     settings: Settings, min_price: int | None, max_price: int | None
 ) -> None:
@@ -117,12 +126,9 @@ def _validate_price_overrides(
         return
     if min_price is not None and max_price is not None and min_price > max_price:
         raise ValueError("min_price must be <= max_price")
-    with session_scope(settings) as session:
-        criteria = session.get(Criteria, 1)
-        saved_min = criteria.min_price if criteria is not None else settings.default_min_price
-        saved_max = criteria.max_price if criteria is not None else settings.default_max_price
-    effective_min = Decimal(min_price) if min_price is not None else Decimal(saved_min)
-    effective_max = Decimal(max_price) if max_price is not None else Decimal(saved_max)
+    saved_min, saved_max = _saved_price_bounds(settings)
+    effective_min = Decimal(min_price) if min_price is not None else saved_min
+    effective_max = Decimal(max_price) if max_price is not None else saved_max
     if effective_min > effective_max:
         raise ValueError("effective min_price must be <= effective max_price")
 

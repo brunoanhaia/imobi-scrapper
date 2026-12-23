@@ -539,20 +539,19 @@ def test_price_override_does_not_deactivate_missing(session, criteria, settings,
         def fetch(self):
             return iter(())
 
-    monkeypatch.setattr(
-        pipeline,
-        "get_scraper",
-        lambda _type_name: (
-            lambda spec, crit, cfg, client: EmptyScraper(spec, crit, cfg, client)
-        ),
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "build_spec",
-        lambda *_args, **_kwargs: SourceSpec(
+    def make_scraper(_type_name: str):
+        def factory(spec, crit, cfg, client):
+            return EmptyScraper(spec, crit, cfg, client)
+
+        return factory
+
+    def make_spec(*_args, **_kwargs):
+        return SourceSpec(
             id="test", name="Test", type="fake", config=SourceConfig(host="https://example.com")
-        ),
-    )
+        )
+
+    monkeypatch.setattr(pipeline, "get_scraper", make_scraper)
+    monkeypatch.setattr(pipeline, "build_spec", make_spec)
 
     run = pipeline.run_source(
         settings,
