@@ -15,5 +15,5 @@ selectolax==1.0.2
 sqladmin==0.33.0
 sqlalchemy[asyncio]==2.1.10
 tenacity==9.2.1
-typer==0.29.3
+typer==0.29.5
 uvicorn[standard]==0.58.0
