@@ -53,7 +53,7 @@ RUN apt-get update \
         psycopg[binary]==3.3.10 \
         pydantic-settings==2.16.4 \
         pydantic==2.14.4 \
-        python-multipart==0.0.34 \
+        python-multipart==0.0.37 \
         selectolax==1.0.2 \
         sqladmin==0.33.0 \
         sqlalchemy[asyncio]==2.1.10 \
