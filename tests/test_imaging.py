@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ import pytest
 from imovel.imaging import ImageProxy, ImageUnavailable, ImageURLRejected
 
 PAYLOAD = b"\x89PNG\r\n\x1a\nfake-image-bytes"
+WEBP_PAYLOAD = b"RIFF\x00\x00\x00\x00WEBPfake-image-bytes"
 IMAGE_HEADERS = {"Content-Type": "image/png; charset=binary"}
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
@@ -197,7 +200,7 @@ def test_existing_dimension_is_upscaled(tmp_path: Path) -> None:
     proxy = ImageProxy(
         make_settings(images_allowed_hosts=("resizedimgs.zapimoveis.com.br",)),
         cache_dir=tmp_path,
-        transport=make_image_transport(calls, content=b"img", content_type="image/webp"),
+        transport=make_image_transport(calls, content=WEBP_PAYLOAD, content_type="image/webp"),
     )
 
     proxy.fetch(
@@ -216,7 +219,7 @@ def test_url_is_not_rewritten(tmp_path: Path) -> None:
     proxy = ImageProxy(
         make_settings(images_allowed_hosts=("img.olx.com.br",)),
         cache_dir=tmp_path,
-        transport=make_image_transport(calls, content=b"img", content_type="image/webp"),
+        transport=make_image_transport(calls, content=WEBP_PAYLOAD, content_type="image/webp"),
     )
 
     proxy.fetch("https://img.olx.com.br/thumbs700x500/37/1.webp", width=400)
@@ -463,3 +466,66 @@ def test_content_length_above_the_cap_is_rejected_before_reading(tmp_path: Path)
     ) as proxy:
         with pytest.raises(ImageUnavailable):
             proxy.fetch("https://cdn.example.com/big.png")
+
+
+def test_rejects_disallowed_content_type_and_mismatched_magic_bytes(tmp_path: Path) -> None:
+    """Only raster MIME types are proxied and the bytes must match the declared type."""
+    png_transport = make_image_transport(content=b"GIF89a-not-a-png", content_type="image/png")
+    with pytest.raises(ImageUnavailable):
+        ImageProxy(
+            make_settings(),
+            cache_dir=tmp_path / "magic-cache",
+            transport=png_transport,
+        ).fetch("https://cdn.example.com/a.png")
+
+    svg_transport = make_image_transport(content=b"<svg/>", content_type="image/svg+xml")
+    with pytest.raises(ImageUnavailable):
+        ImageProxy(
+            make_settings(),
+            cache_dir=tmp_path / "svg-cache",
+            transport=svg_transport,
+        ).fetch("https://cdn.example.com/a.svg")
+
+    assert not list((tmp_path / "magic-cache").glob("*.bin"))
+    assert not list((tmp_path / "svg-cache").glob("*.bin"))
+
+
+def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
+    """Two simultaneous requests for the same key share a single upstream download."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        started.set()
+        release.wait(2)
+        return httpx2.Response(200, headers={"Content-Type": "image/png"}, content=PAYLOAD)
+
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=httpx2.MockTransport(handler),
+    )
+    results: list[tuple[bytes, str]] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            results.append(proxy.fetch("https://cdn.example.com/same.png"))
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    first = threading.Thread(target=worker)
+    first.start()
+    assert started.wait(2)
+    second = threading.Thread(target=worker)
+    second.start()
+    time.sleep(0.05)
+    release.set()
+    first.join(2)
+    second.join(2)
+
+    assert errors == []
+    assert len(results) == 2
+    assert len(calls) == 1

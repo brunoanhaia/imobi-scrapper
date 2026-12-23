@@ -488,3 +488,78 @@ def test_failed_run_only_counts_surviving_writes(settings, monkeypatch, failed_f
     assert ("IntegrityError" if failed_flush else "parser stopped") in run.error
     with session_scope(settings) as session:
         assert session.query(Listing).count() == run.kept == run.created == (1 if failed_flush else 2)
+
+
+def test_run_all_rejects_negative_and_inverted_price_overrides(settings):
+    """run_all rejects negative prices and an effective range inverted against saved criteria."""
+    import imovel.pipeline as pipeline
+    from imovel.db import session_scope
+    from imovel.models import Criteria
+
+    with session_scope(settings) as db:
+        db.merge(
+            Criteria(
+                id=1,
+                min_price=Decimal("100000"),
+                max_price=Decimal("600000"),
+                property_types=["house", "apartment"],
+                neighborhoods=[],
+                max_pages_per_source=5,
+                max_items_per_run=100,
+            )
+        )
+
+    with pytest.raises(ValueError, match=">= 0"):
+        pipeline.run_all(settings, min_price=-1)
+    with pytest.raises(ValueError, match=">= 0"):
+        pipeline.run_all(settings, max_price=-1)
+    with pytest.raises(ValueError, match="effective"):
+        pipeline.run_all(settings, max_price=50000)
+
+
+def test_price_override_does_not_deactivate_missing(session, criteria, settings, monkeypatch):
+    """A temporary price override must not deactivate listings outside the window."""
+    import imovel.pipeline as pipeline
+    from imovel.db import session_scope
+
+    listing = Listing(
+        source_id="test",
+        external_id="old",
+        url="https://example.com/old",
+        is_active=True,
+    )
+    session.add(listing)
+    session.flush()
+    old_id = listing.id
+    session.commit()
+
+    class EmptyScraper(Scraper):
+        type_name = "fake"
+
+        def fetch(self):
+            return iter(())
+
+    monkeypatch.setattr(
+        pipeline,
+        "get_scraper",
+        lambda _type_name: (
+            lambda spec, crit, cfg, client: EmptyScraper(spec, crit, cfg, client)
+        ),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "build_spec",
+        lambda *_args, **_kwargs: SourceSpec(
+            id="test", name="Test", type="fake", config=SourceConfig(host="https://example.com")
+        ),
+    )
+
+    run = pipeline.run_source(
+        settings,
+        ("test", "Test", "fake", {"host": "https://example.com"}, True),
+        min_price=200_000,
+    )
+
+    assert run.deactivated == 0
+    with session_scope(settings) as db:
+        assert db.get(Listing, old_id).is_active is True

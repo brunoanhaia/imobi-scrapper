@@ -52,7 +52,10 @@ def _number_before(text: str, *needles: str) -> int | None:
 
 
 def _area(text: str) -> Decimal | None:
-    position = text.lower().find("m²")
+    lowered = text.lower()
+    position = lowered.find("m²")
+    if position <= 0:
+        position = lowered.find("m2")
     if position <= 0:
         return None
     index = position - 1
@@ -61,7 +64,7 @@ def _area(text: str) -> Decimal | None:
     end = index
     while index >= 0 and (text[index].isdigit() or text[index] in ".,"):
         index -= 1
-    return parse_decimal(text[index + 1 : end + 1])
+    return parse_decimal(text[index + 1 : end + 1], area=True)
 
 
 ID_PATTERN = re.compile(r"-(\d+)\.html")
@@ -80,7 +83,11 @@ def _card_of(price_node) -> object | None:
         node = node.parent
         if node is None:
             return None
-        if node.css_first(DESCRIPTION_SELECTOR) and node.css_first(GALLERY_SELECTOR):
+        if (
+            node.css_first(DESCRIPTION_SELECTOR)
+            and node.css_first(GALLERY_SELECTOR)
+            and len(node.css(PRICE_SELECTOR)) == 1
+        ):
             return node
     return None
 

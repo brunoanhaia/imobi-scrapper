@@ -130,6 +130,7 @@ def client(settings, monkeypatch):
 
 
 def _login(client: TestClient) -> str:
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
     assert response.status_code == 200
     csrf = response.json()["csrf"]
@@ -246,6 +247,7 @@ def test_requires_login(client):
 
 def test_login_rejects_wrong_password(client):
     """Login rejects wrong password."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})  # nosec B105
     assert response.status_code == 401
 
@@ -260,6 +262,7 @@ def test_login_accepts_admin_credentials(client):
 
 def test_login_is_rate_limited(client):
     """Too many failures lock the IP even for the right password."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     for _ in range(5):
         response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})  # nosec B105
         assert response.status_code == 401
@@ -1179,7 +1182,9 @@ def test_allowed_hosts_rejects_unknown_domains(settings):
 
 def test_triage_requires_a_csrf_token(client):
     """A logged-in write without the session token is rejected."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    client.headers.pop("X-CSRF-Token", None)
     response = _triage(client, 1, "yes")
     assert response.status_code == 400
 
@@ -1193,6 +1198,7 @@ def test_triage_rejects_a_wrong_csrf_token(client):
 
 def test_login_rejects_non_ascii_credentials_without_crashing(client):
     """Login rejects non ascii credentials without crashing."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post("/api/login", json={"username": "usuário", "password": "x"})  # nosec B105
     assert response.status_code == 401
 
@@ -1293,6 +1299,7 @@ def test_cross_site_fetch_metadata_is_rejected(client):
 
 def test_same_origin_post_is_allowed(client):
     """Same origin post is allowed."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post(
         "/api/login",
         json={"username": "admin", "password": ADMIN_PASSWORD},
@@ -1347,6 +1354,7 @@ def test_https_sessions_use_the_host_cookie_prefix(settings):
     secure = settings.model_copy(update={"session_https_only": True})
     app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
+        secure_client.headers["X-CSRF-Token"] = secure_client.get("/api/session").json()["csrf"]
         response = secure_client.post(
             "/api/login",
             json={"username": "admin", "password": ADMIN_PASSWORD},
@@ -1413,6 +1421,7 @@ def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
 
 def test_null_origin_from_a_same_origin_form_is_allowed(client):
     """Chromium sends Origin: null with some referrer policies; Fetch Metadata disambiguates."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post(
         "/api/login",
         json={"username": "admin", "password": ADMIN_PASSWORD},
@@ -2270,3 +2279,37 @@ def test_legacy_undo_reset_is_not_replayed_as_stack_pop(client, settings):
         row = session.get(Triage, 1)
         assert row.seen is False
         assert row.interested is None
+
+
+def test_login_requires_the_session_csrf_token(client):
+    """GET /api/session issues the token cookie and POST /api/login requires the header."""
+    session = client.get("/api/session")
+    assert session.status_code == 200
+    token = session.json()["csrf"]
+    assert token
+    assert "session" in session.cookies
+
+    missing = client.post(
+        "/api/login", json={"username": "admin", "password": ADMIN_PASSWORD}
+    )
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "sessão expirada; recarregue a página"
+
+    ok = client.post(
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
+        headers={"X-CSRF-Token": token},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["authenticated"] is True
+
+
+def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
+    """Queued decisions treat 4xx as permanent and refresh CSRF before one retry."""
+    source = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "CSRF_EXPIRED_MESSAGE = 'sessão expirada; recarregue a página'" in source
+    assert "async function refreshSession" in source
+    assert "[400, 403, 404, 409, 422].includes(error.status)" in source
+    assert "return await sendQueuedDecision(item, info.database_epoch, 1)" in source

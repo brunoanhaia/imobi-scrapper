@@ -278,7 +278,13 @@ def extract_detail(html: str, url: str) -> ListingDetail:
 
 
 def _ordered_nodes(nodes: list[dict]) -> list[dict]:
-    listing = next((node for node in nodes if node.get("@type") == "RealEstateListing"), None)
+    def is_listing(node: dict) -> bool:
+        value = node.get("@type")
+        if isinstance(value, list):
+            return "RealEstateListing" in value
+        return value == "RealEstateListing"
+
+    listing = next((node for node in nodes if is_listing(node)), None)
     return ([listing] if listing else []) + nodes
 
 
@@ -332,6 +338,8 @@ def _one_shot_get(
             status = response.status_code
             if status != 200:
                 return httpx2.Response(status, request=response.request, content=b"")
+            if not _textual(response.headers.get("content-type", "")):
+                raise DetailFetchError(f"non-html response for {url}")
             try:
                 body = read_bounded(response, DETAIL_MAX_BYTES)
             except BodyLimitExceeded:

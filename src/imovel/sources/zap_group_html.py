@@ -54,7 +54,10 @@ class ZapGroupScraper(BrowserScraper):
 
     def _page_url(self, page: int) -> str:
         config = self.zap_config
-        base = f"{self.config.host.rstrip('/')}/{config.city_path.strip('/')}/"
+        path = config.city_path.strip("/")
+        base = f"{self.config.host.rstrip('/')}/{path}"
+        if "?" not in path:
+            base += "/"
         if page <= 1:
             return base
         separator = "&" if "?" in base else "?"
@@ -72,7 +75,8 @@ class ZapGroupScraper(BrowserScraper):
                     break
                 cards = HTMLParser(html).css(CARD_SELECTOR)
                 if not cards:
-                    self.complete = False
+                    if page == 1:
+                        self.complete = False
                     self.log.warning("no cards at %s (page %s)", url, page)
                     break
 

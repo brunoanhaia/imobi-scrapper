@@ -58,7 +58,8 @@ class OlxScraper(BrowserScraper):
                     break
                 cards = HTMLParser(html).css(CARD_SELECTOR)
                 if not cards:
-                    self.complete = False
+                    if page == 1:
+                        self.complete = False
                     self.log.warning("no cards at %s (page %s)", url, page)
                     break
 
@@ -112,7 +113,7 @@ class OlxScraper(BrowserScraper):
         for detail in card.css(".olx-adcard__detail"):
             label = (detail.attributes.get("aria-label") or "").lower()
             parsed = self._detail_field(label)
-            if parsed is not None:
+            if parsed is not None and parsed[1] is not None:
                 found[parsed[0]] = parsed[1]
         return found
 

@@ -197,7 +197,9 @@ class BrowserClient:
             )
             if response is not None and response.status >= 400:
                 self.failed += 1
-                raise HttpError(f"GET {url} -> HTTP {response.status}")
+                raise HttpError(
+                    f"GET {url} -> HTTP {response.status}", status=response.status
+                )
 
             if wait_for:
                 try:

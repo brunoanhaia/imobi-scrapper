@@ -279,3 +279,54 @@ def test_sandbox_fallback_is_remembered_for_the_process(settings, monkeypatch, c
 
     assert calls == [True, False, False]
     assert sum("sandbox" in record.message.lower() for record in caplog.records) == 1
+
+
+def test_navent_card_of_rejects_a_shared_multi_price_container():
+    """Climbing must not stop at a grid container holding several card prices."""
+    html = (
+        '<div id="grid">'
+        '<div data-qa="POSTING_CARD_DESCRIPTION"></div>'
+        '<div data-qa="POSTING_CARD_GALLERY"></div>'
+        '<div data-qa="POSTING_CARD_PRICE">1</div>'
+        '<div data-qa="POSTING_CARD_PRICE">2</div>'
+        "</div>"
+    )
+    prices = HTMLParser(html).css('[data-qa="POSTING_CARD_PRICE"]')
+    assert _card_of(prices[0]) is None
+
+
+def test_navent_area_supports_m2_and_decimal_comma():
+    """m2 is accepted and ``120,500`` is read as a decimal area, not 120500."""
+    from imovel.sources.navent_html import _area
+
+    assert _area("120,500 m2") == Decimal("120.5")
+    assert _area("42m²") == Decimal("42")
+
+
+def test_olx_details_do_not_overwrite_with_none(olx_scraper):
+    """A later detail without a number must not clear a value already found."""
+    html = (
+        '<section class="olx-adcard">'
+        '<div class="olx-adcard__detail" aria-label="2 quartos"></div>'
+        '<div class="olx-adcard__detail" aria-label="quartos"></div>'
+        "</section>"
+    )
+    card = HTMLParser(html).css_first("section.olx-adcard")
+    assert olx_scraper._details(card) == {"bedrooms": 2}
+
+
+def test_browser_html_error_keeps_the_http_status(settings):
+    """A >=400 navigation surfaces the HTTP status on the raised HttpError."""
+    from imovel.browser import HttpError
+
+    client = BrowserClient(settings)
+
+    class FakePage:
+        def goto(self, *_args, **_kwargs):
+            return SimpleNamespace(status=403)
+
+    client._page = FakePage()
+    client._throttle = SimpleNamespace(wait=lambda url: None)
+    with pytest.raises(HttpError) as info:
+        client.html("https://example.com/imoveis")
+    assert info.value.status == 403

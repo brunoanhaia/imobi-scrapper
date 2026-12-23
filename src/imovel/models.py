@@ -168,7 +168,7 @@ class Listing(Base):
     def _validate_external_id(self, _key: str, value: object) -> str | None:
         return validate_external_id(value)
 
-    @validates("property_type", "city", "neighborhood", "advertiser")
+    @validates("property_type", "purpose", "city", "neighborhood", "advertiser")
     def _truncate_columns(self, key: str, value: object) -> object:
         """Keep every writer (scraper, admin, import) inside the Postgres column widths."""
         return truncate(value, STRING_LIMITS[key])
@@ -191,7 +191,7 @@ class Listing(Base):
     @property
     def price_per_sqm(self) -> Decimal | None:
         area = self.area_usable or self.area_land or self.area_total
-        if not self.price or not area or area <= 0:
+        if not self.price or self.price <= 0 or not area or area <= 0:
             return None
         return (Decimal(self.price) / Decimal(area)).quantize(Decimal("0.01"))
 

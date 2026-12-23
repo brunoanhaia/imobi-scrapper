@@ -10,6 +10,7 @@ import httpcore2
 import httpx2
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
+ALLOWED_PORTS = frozenset(DEFAULT_PORTS.values())
 
 
 class OutboundURLRejected(ValueError):
@@ -59,11 +60,14 @@ def resolve_outbound_address(host: str, port: int) -> str:
     return resolve_outbound_addresses(host, port)[0]
 
 
-def validate_outbound_url(url: str) -> str:
+def validate_outbound_url(
+    url: str, allowed_ports: frozenset[int] | None = None
+) -> str:
     """Reject URLs that would make the server fetch a private or reserved address.
 
     The check is applied before every request driven by a listing URL. It also runs on each
     redirect hop when the HTTP client is created through :func:`guarded_event_hooks`.
+    By default only ports 80 and 443 are allowed; pass ``allowed_ports`` to add an exception.
     """
     try:
         parts = urlsplit(url)
@@ -82,6 +86,9 @@ def validate_outbound_url(url: str) -> str:
         port = parts.port or DEFAULT_PORTS[scheme]
     except ValueError as error:
         raise OutboundURLRejected("URL has an invalid port") from error
+    permitted = ALLOWED_PORTS if allowed_ports is None else allowed_ports
+    if port not in permitted:
+        raise OutboundURLRejected(f"port {port} is not allowed for outbound requests")
     resolve_outbound_address(host, port)
     return url
 

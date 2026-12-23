@@ -305,9 +305,19 @@ function queueContainsDecision(item: QueuedDecision): boolean {
   return readQueue().some((entry) => isSameQueuedDecision(entry, item));
 }
 
+const CSRF_EXPIRED_MESSAGE = 'sessão expirada; recarregue a página';
+
+async function refreshSession(): Promise<SessionInfo> {
+  const info = await api<SessionInfo>('/api/session');
+  setCsrfToken(info.csrf);
+  setDatabaseEpoch(info.database_epoch);
+  return info;
+}
+
 async function sendQueuedDecision(
   item: QueuedDecision,
   databaseEpoch: string,
+  attempt = 0,
 ): Promise<'sent' | 'rejected' | 'retry' | 'skipped' | 'stale'> {
   try {
     return await runListingMutation(
@@ -324,13 +334,18 @@ async function sendQueuedDecision(
     );
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 422) return 'rejected';
-      if (error.status === 404 && error.message === 'imóvel não encontrado') {
-        return 'rejected';
+      if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE && attempt === 0) {
+        try {
+          const info = await refreshSession();
+          return await sendQueuedDecision(item, info.database_epoch, 1);
+        } catch {
+          return 'retry';
+        }
       }
       if (error.status === 409 && error.message === 'banco de dados restaurado') {
         return 'stale';
       }
+      if ([400, 403, 404, 409, 422].includes(error.status)) return 'rejected';
     }
     return 'retry';
   }

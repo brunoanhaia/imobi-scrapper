@@ -89,8 +89,7 @@ def run_all(
     ensure_schema(settings)
     load_all()
 
-    if min_price is not None and max_price is not None and min_price > max_price:
-        raise ValueError("min_price must be <= max_price")
+    _validate_price_overrides(settings, min_price, max_price)
     selected, skipped = _select_sources(_snapshot(settings), only)
     for source_id in skipped:
         logger.info("skipping source %s (disabled or not selected)", source_id)
@@ -104,6 +103,28 @@ def run_all(
         except Exception:  # noqa: BLE001 - one broken source must not stop the others
             logger.exception("source %s crashed outside the run recorder", row[0])
     return results
+
+
+def _validate_price_overrides(
+    settings: Settings, min_price: int | None, max_price: int | None
+) -> None:
+    """Reject negative overrides and an inverted effective range after merging with criteria."""
+    if min_price is not None and min_price < 0:
+        raise ValueError("min_price must be >= 0")
+    if max_price is not None and max_price < 0:
+        raise ValueError("max_price must be >= 0")
+    if min_price is None and max_price is None:
+        return
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise ValueError("min_price must be <= max_price")
+    with session_scope(settings) as session:
+        criteria = session.get(Criteria, 1)
+        saved_min = criteria.min_price if criteria is not None else settings.default_min_price
+        saved_max = criteria.max_price if criteria is not None else settings.default_max_price
+    effective_min = Decimal(min_price) if min_price is not None else Decimal(saved_min)
+    effective_max = Decimal(max_price) if max_price is not None else Decimal(saved_max)
+    if effective_min > effective_max:
+        raise ValueError("effective min_price must be <= effective max_price")
 
 
 def _snapshot(settings: Settings) -> list[tuple[str, str, str, dict, bool]]:
@@ -153,6 +174,7 @@ class _RunState:
     scraper: Scraper | None = None
     seen_ids: set[str] = dataclass_field(default_factory=set)
     error: Exception | None = None
+    price_override: bool = False
 
 
 def _copy_client_counters(state: _RunState) -> None:
@@ -167,7 +189,9 @@ def _copy_client_counters(state: _RunState) -> None:
 
 def _finish_successful_run(session: Session, state: _RunState) -> None:
     run = state.run
-    if _should_deactivate(state.scraper, None, run.failed_requests):
+    if not state.price_override and _should_deactivate(
+        state.scraper, None, run.failed_requests
+    ):
         run.deactivated = _deactivate_missing(session, state.source_id, state.seen_ids)
     if state.scraper is not None and not state.scraper.complete:
         logger.info(
@@ -210,6 +234,7 @@ def _new_run_state(
             max_price=criteria.max_price,
         ),
         criteria=criteria,
+        price_override=min_price is not None or max_price is not None,
     )
 
 

@@ -82,3 +82,38 @@ def test_ambiguous_amount_round_trip():
     filters = Filters.from_query_string("preco_min=000900.000&preco_max=900.000")
     assert (filters.min_price, filters.max_price) == (900, 900000)
     assert Filters.from_query_string(filters.as_query()) == filters
+
+
+def test_price_metrics_and_report_use_area_total_fallback():
+    """Card metrics and duplicate descriptions fall back to area_total."""
+    from types import SimpleNamespace
+
+    from imovel.report import DuplicateGroup
+    from imovel.web.queries import _price_metrics
+
+    listing = SimpleNamespace(
+        price=Decimal("350000"),
+        area_usable=None,
+        area_land=None,
+        area_total=Decimal("70"),
+        source_id="s",
+        neighborhood="Centro",
+        property_type="house",
+    )
+    price, ppm2 = _price_metrics(listing)
+    assert price == Decimal("350000")
+    assert ppm2 == Decimal("5000")
+    assert "70 m²" in DuplicateGroup(group_key="g", listings=[listing]).describe()
+
+
+def test_filters_payload_uses_canonical_decimal_encoding():
+    """Filter payload decimals round-trip through the canonical query encoder."""
+    from imovel.api.listings import _filters_payload
+
+    filters = Filters(min_price=Decimal("250000.50"), area_min=Decimal("120.500"))
+    payload = _filters_payload(filters)
+    restored = Filters.from_query_string(
+        f"preco_min={payload['min_price']}&area_min={payload['area_min']}"
+    )
+    assert restored.min_price == filters.min_price
+    assert restored.area_min == filters.area_min

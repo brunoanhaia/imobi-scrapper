@@ -46,12 +46,30 @@ JSON_SUFFIX = ".json"
 MISS_SUFFIX = ".miss"
 CACHE_SUFFIXES = frozenset({BIN_SUFFIX, JSON_SUFFIX, MISS_SUFFIX})
 
+ALLOWED_IMAGE_TYPES = frozenset(
+    {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"}
+)
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 DEFAULT_NEGATIVE_TTL_SECONDS = 86400
 DEFAULT_CACHE_MAX_MB = 2048
 DEFAULT_TIMEOUT = 10.0  # shorter than request_timeout: images are on the page's critical path
 CACHE_TARGET_RATIO = 0.9
 MAX_WIDTH = 4096
+
+
+def _magic_matches(media_type: str, data: bytes) -> bool:
+    """Check that the downloaded bytes match the declared raster media type."""
+    if media_type == "image/jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if media_type == "image/png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if media_type == "image/gif":
+        return data.startswith((b"GIF87a", b"GIF89a"))
+    if media_type == "image/webp":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if media_type == "image/avif":
+        return len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in {b"avif", b"avis"}
+    return False
 
 
 class ImageError(Exception):
@@ -91,6 +109,10 @@ class ImageProxy:
             timeout=getattr(settings, "images_timeout", DEFAULT_TIMEOUT),
         )
         self._cache_lock = threading.Lock()
+        # One in-flight download per cache key: concurrent requests wait for the leader
+        # instead of duplicating upstream work.
+        self._inflight_lock = threading.Lock()
+        self._inflight: dict[str, threading.Event] = {}
         self._cache_cap = int(
             getattr(settings, "images_cache_max_mb", DEFAULT_CACHE_MAX_MB) * 1024 * 1024
         )
@@ -168,11 +190,39 @@ class ImageProxy:
         # create thousands of identical entries for URLs without a dimension parameter.
         key = self._cache_key(effective_url)
 
-        cached = self._read_cache(key)
-        if cached is not None:
-            self._record("success")
-            return cached
+        while True:
+            cached = self._read_cache(key)
+            if cached is not None:
+                self._record("success")
+                return cached
+            flight, leader = self._claim_flight(key)
+            if not leader:
+                flight.wait()
+                continue
+            try:
+                return self._fetch_and_store(url, effective_url, key)
+            finally:
+                self._release_flight(key, flight)
 
+    def _claim_flight(self, key: str) -> tuple[threading.Event, bool]:
+        """Return the in-flight event for ``key`` and whether this caller is the leader."""
+        with self._inflight_lock:
+            flight = self._inflight.get(key)
+            if flight is not None:
+                return flight, False
+            flight = threading.Event()
+            self._inflight[key] = flight
+            return flight, True
+
+    def _release_flight(self, key: str, flight: threading.Event) -> None:
+        """Remove ``key`` from the in-flight map and wake threads waiting on it."""
+        with self._inflight_lock:
+            if self._inflight.get(key) is flight:
+                del self._inflight[key]
+        flight.set()
+
+    def _fetch_and_store(self, url: str, effective_url: str, key: str) -> tuple[bytes, str]:
+        """Download one image (leader of the single-flight group) and persist it."""
         miss_age = self._miss_age(key)
         if miss_age is not None:
             ttl = getattr(self.settings, "images_negative_ttl_seconds", DEFAULT_NEGATIVE_TTL_SECONDS)
@@ -288,19 +338,18 @@ class ImageProxy:
                     raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}")
 
                 media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                if not media_type.startswith("image/"):
+                if media_type not in ALLOWED_IMAGE_TYPES:
                     logger.warning("image request for %s returned content type %r", host, media_type)
-                    raise ImageUnavailable(f"non-image content type for {url}")
-                if media_type.startswith("image/svg"):
-                    # SVG can carry script; serving it from our origin would be same-origin XSS.
-                    logger.warning("image request for %s returned an SVG", host)
-                    raise ImageUnavailable(f"SVG images are not proxied: {url}")
+                    raise ImageUnavailable(f"unsupported image content type for {url}")
 
                 try:
                     data = read_bounded(response, max_bytes)
                 except BodyLimitExceeded:
                     logger.warning("image request for %s exceeded %s bytes", host, max_bytes)
                     raise ImageUnavailable(f"image is larger than {max_bytes} bytes: {url}") from None
+                if not _magic_matches(media_type, data):
+                    logger.warning("image request for %s payload does not match %s", host, media_type)
+                    raise ImageUnavailable(f"image payload does not match {media_type} for {url}")
         except httpx2.HTTPError as exc:
             logger.warning("image request for %s failed: %s", host, exc)
             raise ImageUnavailable(f"failed to fetch image {url}") from exc

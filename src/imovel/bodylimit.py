@@ -18,6 +18,7 @@ import httpx2
 GZIP = frozenset({"gzip", "x-gzip"})
 REDIRECT_STATUS = frozenset({301, 302, 303, 307, 308})
 MAX_REDIRECTS = 10
+BROTLI_SLICE_BYTES = 1024
 
 
 class BodyLimitExceeded(RuntimeError):
@@ -93,6 +94,22 @@ def _inflate(decoder, data: bytes, allowance: int) -> bytes:
     return bytes(output)
 
 
+def _inflate_brotli(decoder: brotli.Decompressor, raw: bytes, allowance: int) -> bytes:
+    """Decompress brotli with a bounded output buffer, checking between drained chunks."""
+    output = bytearray()
+    pending = raw
+    while True:
+        limit = max(1, min(allowance - len(output) + 1, BROTLI_SLICE_BYTES))
+        chunk = decoder.process(pending, limit)
+        pending = b""
+        output.extend(chunk)
+        if len(output) > allowance:
+            raise BodyLimitExceeded
+        if decoder.is_finished() or chunk == b"":
+            break
+    return bytes(output)
+
+
 def _decode_chunk(decoder, raw: bytes, allowance: int) -> bytes:
     """Decode one raw chunk; ``None`` means identity and ``False`` is handled by the caller."""
     if not raw:
@@ -100,7 +117,7 @@ def _decode_chunk(decoder, raw: bytes, allowance: int) -> bytes:
     if decoder is None:
         return raw
     if isinstance(decoder, brotli.Decompressor):
-        return decoder.process(raw)
+        return _inflate_brotli(decoder, raw, allowance)
     return _inflate(decoder, raw, allowance)
 
 

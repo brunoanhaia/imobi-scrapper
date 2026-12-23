@@ -55,16 +55,24 @@ def extract_ld_blocks(html: str) -> list[Any]:
     return blocks
 
 
+def _is_listing_type(node: dict) -> bool:
+    """``@type`` may be a string or a list (e.g. ``["RealEstateListing", "Product"]``)."""
+    value = node.get(SCHEMA_TYPE)
+    if isinstance(value, list):
+        return "RealEstateListing" in value
+    return value == "RealEstateListing"
+
+
 def _find_listing(block: object) -> dict | None:
     """Pull a RealEstateListing out of one JSON-LD block (top level or under @graph)."""
     candidates = block if isinstance(block, list) else [block]
     for candidate in candidates:
         if not isinstance(candidate, dict):
             continue
-        if candidate.get(SCHEMA_TYPE) == "RealEstateListing":
+        if _is_listing_type(candidate):
             return candidate
         for node in candidate.get("@graph") or []:
-            if isinstance(node, dict) and node.get(SCHEMA_TYPE) == "RealEstateListing":
+            if isinstance(node, dict) and _is_listing_type(node):
                 return node
     return None
 
@@ -173,7 +181,10 @@ class JsonLdScraper(Scraper):
         return (items if isinstance(items, list) else []), total
 
     def _page_url(self, path: str, page: int) -> str:
-        base = f"{self.config.host.rstrip('/')}/{path.strip('/')}/"
+        cleaned = path.strip("/")
+        base = f"{self.config.host.rstrip('/')}/{cleaned}"
+        if "?" not in cleaned:
+            base += "/"
         if page <= 1:
             return base
         return f"{base}{'&' if '?' in base else '?'}{self.json_ld_config.page_param}={page}"
