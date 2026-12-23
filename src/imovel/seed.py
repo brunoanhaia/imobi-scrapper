@@ -13,6 +13,7 @@ from .models import Criteria, Source
 logger = logging.getLogger(__name__)
 CITY = "Rio Claro"
 
+
 def _default_criteria(settings: Settings) -> dict[str, object]:
     """Criteria for a brand-new database, using the deployment's configured defaults."""
     return {

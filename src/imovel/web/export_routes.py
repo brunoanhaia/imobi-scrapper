@@ -44,6 +44,8 @@ def export_csv(request: Request) -> Response:
         headers={
             "Content-Disposition": 'attachment; filename="imoveis.csv"',
             "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
         },
     )
 
@@ -60,5 +62,7 @@ def export_json(request: Request) -> Response:
         headers={
             "Content-Disposition": 'attachment; filename="imoveis.json"',
             "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
         },
     )
