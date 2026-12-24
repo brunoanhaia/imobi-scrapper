@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.10.1...v0.10.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* close remaining P2 issues ([#64](https://github.com/brunoanhaia/imobi-scrapper/issues/64)-[#69](https://github.com/brunoanhaia/imobi-scrapper/issues/69)) ([#98](https://github.com/brunoanhaia/imobi-scrapper/issues/98)) ([9f1562a](https://github.com/brunoanhaia/imobi-scrapper/commit/9f1562a092b81ecc35cf391c24833f3a30cb41c6))
+
 ## [0.10.1](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.10.0...v0.10.1) (2026-12-24)
 
 
