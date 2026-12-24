@@ -283,18 +283,14 @@ function parseQueuedDecision(value: unknown): QueuedDecision | null {
   return epoch ? { id, decision, at, epoch } : { id, decision, at };
 }
 
-interface QueueLockManager {
-  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
-}
-
 let localQueueLock: Promise<void> = Promise.resolve();
 
 function withQueueLock<T>(operation: () => T): Promise<T> {
   const run = (): Promise<T> => Promise.resolve().then(operation);
   const locks =
     typeof navigator === 'undefined'
-      ? null
-      : (navigator as Navigator & { locks?: QueueLockManager }).locks ?? null;
+      ? undefined
+      : (navigator as unknown as { locks?: LockManager }).locks;
   if (locks) return locks.request(QUEUE_LOCK_NAME, run);
   const result = localQueueLock.then(run, run);
   localQueueLock = result.then(
