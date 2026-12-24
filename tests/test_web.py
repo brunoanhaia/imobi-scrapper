@@ -2317,6 +2317,7 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
     assert "if (sessionRequestGeneration !== request) return null;" in source
     assert "if (!item.epoch && info.database_epoch !== databaseEpoch) return 'stale';" in source
     assert "const currentEpoch = getDatabaseEpoch() || databaseEpoch;" in source
+    assert "if (!item.epoch && currentEpoch !== databaseEpoch) {" in source
     api = (
         Path(__file__).resolve().parents[1] / "frontend/src/api.ts"
     ).read_text(encoding="utf-8")

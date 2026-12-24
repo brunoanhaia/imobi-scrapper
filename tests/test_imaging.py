@@ -564,8 +564,16 @@ def test_avif_accepts_compatible_brand_and_rejects_unknown_ftyp():
 
     avif = b"\x00\x00\x00\x20ftypMA1B\x00\x00\x00\x00mif1miafMA1Bavif"
     heic = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+    large = (
+        b"\x00\x00\x00\x01ftyp"
+        + (32).to_bytes(8, "big")
+        + b"MA1B\x00\x00\x00\x00mif1avif"
+    )
+    bad_large = b"\x00\x00\x00\x01ftyp" + (12).to_bytes(8, "big") + b"MA1Bavif"
     assert _magic_matches("image/avif", avif) is True
+    assert _magic_matches("image/avif", large) is True
     assert _magic_matches("image/avif", heic) is False
+    assert _magic_matches("image/avif", bad_large) is False
 
 
 def test_singleflight_waiters_get_result_when_cache_write_fails(tmp_path: Path, monkeypatch):

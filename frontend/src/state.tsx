@@ -403,6 +403,12 @@ async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
   while (queue.length > 0) {
     const item = queue[0];
     const currentEpoch = getDatabaseEpoch() || databaseEpoch;
+    if (!item.epoch && currentEpoch !== databaseEpoch) {
+      counts.stale += 1;
+      if (!removeQueuedDecision(item)) break;
+      queue = readQueue();
+      continue;
+    }
     const result = await sendQueuedDecision(item, currentEpoch);
     if (result === 'retry') break;
     if (result === 'sent') counts.sent += 1;

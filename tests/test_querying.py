@@ -106,6 +106,21 @@ def test_price_metrics_and_report_use_area_total_fallback():
     assert "70 m²" in DuplicateGroup(group_key="g", listings=[listing]).describe()
 
 
+def test_price_metrics_rejects_non_positive_price_and_area():
+    """Card metrics return no R$/m² when a restored row has price/area <= 0."""
+    from types import SimpleNamespace
+
+    from imovel.web.queries import _price_metrics
+
+    def listing(price: Decimal, area: Decimal):
+        return SimpleNamespace(price=price, area_usable=area, area_land=None, area_total=None)
+
+    assert _price_metrics(listing(Decimal("-100"), Decimal("70"))) == (Decimal("-100"), None)
+    assert _price_metrics(listing(Decimal("0"), Decimal("70"))) == (Decimal("0"), None)
+    assert _price_metrics(listing(Decimal("350000"), Decimal("0"))) == (Decimal("350000"), None)
+    assert _price_metrics(listing(Decimal("350000"), Decimal("-70"))) == (Decimal("350000"), None)
+
+
 def test_filters_payload_keeps_decimal_text_unescaped_for_forms():
     """Filter payload decimals are raw decimal text; query strings apply URL escaping."""
     from urllib.parse import urlencode

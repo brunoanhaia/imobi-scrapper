@@ -268,7 +268,8 @@ def _image_urls(listing: Listing) -> tuple[str, str]:
 def _price_metrics(listing: Listing) -> tuple[Decimal | None, Decimal | None]:
     price = Decimal(listing.price) if listing.price is not None else None
     area = listing.area_usable or listing.area_land or listing.area_total
-    ppm2 = (price / Decimal(area)).quantize(Decimal("1")) if price and area else None
+    positive = price is not None and price > 0 and area is not None and area > 0
+    ppm2 = (price / Decimal(area)).quantize(Decimal("1")) if positive else None
     return price, ppm2
 
 
