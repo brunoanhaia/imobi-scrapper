@@ -2480,7 +2480,7 @@ def test_link_revalidation_shares_app_client_and_closes_on_shutdown(settings, mo
     monkeypatch.setattr("imovel.api.listings.probe_status", fake_probe)
     closed = []
     monkeypatch.setattr(shared, "close", lambda: closed.append(True))
-    with TestClient(app) as test_client:
+    with TestClient(app):
         with session_scope(settings) as session:
             session.add(
                 Source(id="agency", name="Agência", type="json_ld", config={}, enabled=True)
