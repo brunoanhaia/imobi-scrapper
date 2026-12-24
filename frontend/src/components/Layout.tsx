@@ -32,6 +32,7 @@ import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
 import { useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useOutletContext } from 'react-router-dom';
+import { appName } from '../pageTitle';
 import { useOfflineQueue, useSession, useToast } from '../state';
 import type { Callback } from '../callbacks';
 import { ThemeModeToggle } from './ThemeModeToggle';
@@ -125,7 +126,7 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
             sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0 }}
           >
             <Typography variant="subtitle1" noWrap component="span" sx={{ fontWeight: 700 }}>
-              Imóveis Rio Claro
+              {appName(session?.city)}
             </Typography>
             <Typography
               variant="caption"
@@ -223,6 +224,12 @@ export function Layout({ healthBanner, setHealthBanner }: Readonly<LayoutProps>)
                     <ListItemText primary="Backup" />
                   </ListItemButton>
                 )}
+                <ListItemButton component="a" href="/admin" onClick={closeMenu}>
+                  <ListItemIcon>
+                    <AdminPanelSettingsRoundedIcon />
+                  </ListItemIcon>
+                  <ListItemText primary="Admin" />
+                </ListItemButton>
                 <Divider sx={{ my: 1 }} />
                 <ListItemButton onClick={handleLogout}>
                   <ListItemIcon>

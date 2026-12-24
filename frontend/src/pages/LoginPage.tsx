@@ -60,6 +60,7 @@ export function LoginPage() {
   return (
     <AuthLayout
       version={session?.version}
+      city={session?.city}
       title="Entrar"
       subtitle="Acesse os imóveis e a sua triagem."
     >

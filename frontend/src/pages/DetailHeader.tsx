@@ -2,6 +2,7 @@ import { Stack, Typography } from '@mui/material';
 import { TriageButtons } from '../components/TriageButtons';
 import { brl, typeLabel } from '../format';
 import type { DetailResponse } from '../types';
+import { useSession } from '../state';
 import type { useTriageActions } from './detailHooks';
 
 export function DetailHeader({
@@ -12,10 +13,13 @@ export function DetailHeader({
   actions: ReturnType<typeof useTriageActions>;
 }>) {
   const { listing, triage } = data;
+  const { session } = useSession();
+  const place = listing.neighborhood ?? listing.city ?? session?.city;
   return (
     <>
       <Typography variant="h4" component="h1" sx={{ mt: 1 }}>
-        {typeLabel(listing.property_type)} em {listing.neighborhood ?? 'Rio Claro'}
+        {typeLabel(listing.property_type)}
+        {place ? ` em ${place}` : ''}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mb: 2 }}>
         <Typography variant="h5" component="strong">

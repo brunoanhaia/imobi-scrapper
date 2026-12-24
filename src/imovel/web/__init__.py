@@ -74,13 +74,18 @@ def _listing_lock(listing_id: int):
     return impl(listing_id)
 
 
-def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
+def _revalidate_off_request(
+    settings: Settings,
+    listing_id: int,
+    backup: BackupManager,
+    client=None,
+) -> None:
     """Compatibility wrapper for the background link check."""
     from ..api.listings import (  # pylint: disable=import-outside-toplevel
         _revalidate_off_request as impl,
     )
 
-    return impl(settings, listing_id, backup)
+    return impl(settings, listing_id, backup, client)
 
 
 def _spa(_request: Request) -> Response:

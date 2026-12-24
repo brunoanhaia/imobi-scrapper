@@ -11,6 +11,7 @@ export interface SessionInfo {
   version: string;
   backup_enabled: boolean;
   tz: string;
+  city: string;
   min_password: number;
   login_required: boolean;
   require_login: boolean;
@@ -206,6 +207,7 @@ export interface BulkPreview {
   decision: 'yes' | 'no' | 'maybe';
   decision_label: string;
   q: string;
+  filters: FiltersPayload;
   too_many: boolean;
   limit: number;
   token: string;

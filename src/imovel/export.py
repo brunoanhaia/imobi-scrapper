@@ -190,6 +190,13 @@ def listing_row(
     price = Decimal(listing.price) if listing.price is not None else None
     description = (detail.description if detail and detail.description else None) or listing.description
     photos = list(listing.photos or []) or list(detail.photos or [] if detail else [])
+    condo_fee = listing.condo_fee if listing.condo_fee is not None else (
+        detail.condo_fee if detail else None
+    )
+    iptu = listing.iptu if listing.iptu is not None else (detail.iptu if detail else None)
+    area_land = listing.area_land if listing.area_land is not None else (
+        detail.area_land if detail else None
+    )
     row = {
                 "id": listing.id,
                 "url": listing.url,
@@ -202,11 +209,11 @@ def listing_row(
                 "neighborhood": listing.neighborhood,
                 "address": listing.address,
                 "price": price,
-                "condo_fee": listing.condo_fee,
-                "iptu": listing.iptu,
+                "condo_fee": condo_fee,
+                "iptu": iptu,
                 "price_per_sqm": _price_per_sqm(price, area),
                 "area_usable": listing.area_usable,
-                "area_land": listing.area_land,
+                "area_land": area_land,
                 "area_total": listing.area_total,
                 "bedrooms": listing.bedrooms,
                 "bathrooms": listing.bathrooms,

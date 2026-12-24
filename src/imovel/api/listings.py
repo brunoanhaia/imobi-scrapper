@@ -200,7 +200,13 @@ def deck(request: Request, background: BackgroundTasks) -> dict:
         options = filter_options(session)
         health_banner = banner_message(source_health(session, settings))
     if cards:
-        background.add_task(_revalidate_off_request, settings, cards[0]["id"], request.app.state.backup)
+        background.add_task(
+                _revalidate_off_request,
+                settings,
+                cards[0]["id"],
+                request.app.state.backup,
+                request.app.state.link_client,
+            )
     return {
         "mode": "deck",
         "cards": cards,
@@ -217,7 +223,12 @@ def _listing_lock(listing_id: int):
     return select(Listing).where(Listing.id == listing_id).with_for_update(of=Listing)
 
 
-def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupManager) -> None:
+def _revalidate_off_request(
+    settings: Settings,
+    listing_id: int,
+    backup: BackupManager,
+    client=None,
+) -> None:
     """Re-check the top card's link without holding a database session during the fetch."""
     try:
         with backup.without_restore(), session_scope(settings) as session:
@@ -229,7 +240,7 @@ def _revalidate_off_request(settings: Settings, listing_id: int, backup: BackupM
                 return
             identity = (listing.url, listing.source_id, listing.external_id)
 
-        status = probe_status(identity[0], settings)
+        status = probe_status(identity[0], settings, client=client)
 
         # Hold the restore guard until the result transaction has committed.
         with backup.without_restore(), session_scope(settings) as session:

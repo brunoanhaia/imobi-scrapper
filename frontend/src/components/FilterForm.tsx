@@ -31,6 +31,7 @@ function FilterFields({
 
   return (
     <Box
+      className="filter-grid"
       sx={{
         display: 'grid',
         gridTemplateColumns: singleColumn
@@ -168,6 +169,15 @@ function FilterFields({
         value={form.neighborhoods}
         onChange={(_event, value) => {
           update('neighborhoods', value);
+        }}
+        renderOption={(props, option, { selected }) => {
+          const { key, ...optionProps } = props;
+          return (
+            <li key={key} {...optionProps}>
+              <Checkbox checked={selected} sx={{ mr: 1, p: 0.5 }} />
+              {option}
+            </li>
+          );
         }}
         renderInput={(params) => (
           <TextField {...params} label="Bairros" placeholder="Selecione os bairros" size="small" />

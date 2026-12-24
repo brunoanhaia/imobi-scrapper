@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -23,17 +24,19 @@ class Throttle:
         """Store the per-host interval, in seconds."""
         self.interval = interval_seconds
         self._last_hit: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     def wait(self, url: str) -> None:
-        host = urlparse(url).netloc
-        # Jitter keeps the rhythm from looking like a fixed-interval bot.
-        delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
-        last = self._last_hit.get(host)
-        if last is not None:
-            remaining = delay - (time.monotonic() - last)
-            if remaining > 0:
-                time.sleep(remaining)
-        self._last_hit[host] = time.monotonic()
+        with self._lock:
+            host = urlparse(url).netloc
+            # Jitter keeps the rhythm from looking like a fixed-interval bot.
+            delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
+            last = self._last_hit.get(host)
+            if last is not None:
+                remaining = delay - (time.monotonic() - last)
+                if remaining > 0:
+                    time.sleep(remaining)
+            self._last_hit[host] = time.monotonic()
 
 
 class HttpError(RuntimeError):

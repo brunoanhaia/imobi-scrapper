@@ -52,6 +52,7 @@ export function SetupPage() {
 
   return (
     <AuthLayout
+      city={session?.city}
       title="Configuração inicial"
       subtitle="Crie a conta de administrador. Este formulário fica disponível apenas até a primeira conta ser criada."
     >

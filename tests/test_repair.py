@@ -105,3 +105,36 @@ def test_repair_fixes_the_detail_photo_list(tmp_path):
     with session_scope(settings) as session:
         detail = session.scalar(select(ListingDetail))
         assert detail.photos == ["https://agency.example/detail.jpg"]
+
+
+def test_repair_counts_only_rewritten_photo_urls(tmp_path):
+    """Relative url alone does not count photos; one relative photo counts as one."""
+    settings = _seed(tmp_path)
+    with session_scope(settings) as session:
+        listing = session.scalar(select(Listing))
+        listing.photos = [
+            "https://agency.example/a.jpg",
+            "https://agency.example/b.jpg",
+            "https://agency.example/c.jpg",
+        ]
+        listing.photo_large = listing.photos[0]
+        listing.url = "imovel/1"
+
+    stats = repair_relative_urls(settings)
+
+    assert stats["listings"] == 1
+    assert stats["photos"] == 0
+
+    with session_scope(settings) as session:
+        listing = session.scalar(select(Listing))
+        listing.photos = [
+            "/rel.jpg",
+            "https://agency.example/b.jpg",
+            "https://agency.example/c.jpg",
+        ]
+        listing.photo_large = listing.photos[1]
+
+    stats = repair_relative_urls(settings)
+
+    assert stats["listings"] == 1
+    assert stats["photos"] == 1

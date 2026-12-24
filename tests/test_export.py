@@ -120,6 +120,9 @@ def test_json_export_keeps_photos_as_an_array_and_merges_detail(tmp_path):
                 listing_id=listing.id,
                 description="Descrição enriquecida",
                 photos=["https://x/detail.jpg"],
+                condo_fee=Decimal("450"),
+                iptu=Decimal("120"),
+                area_land=Decimal("250"),
             )
         )
         rows = list(iter_rows(session, Filters()))
@@ -128,3 +131,14 @@ def test_json_export_keeps_photos_as_an_array_and_merges_detail(tmp_path):
     first = next(row for row in payload if row["external_id"] == "1")
     assert first["photos"] == ["https://x/detail.jpg"]
     assert first["description"] == "Descrição enriquecida"
+    assert first["condo_fee"] == 450.0
+    assert first["iptu"] == 120.0
+    assert first["area_land"] == 250.0
+    from imovel.export import to_csv
+
+    with session_scope(settings) as session:
+        csv_body = to_csv(session, Filters())
+    csv_row = next(line for line in csv_body.splitlines() if "https://x/1" in line)
+    assert "450" in csv_row
+    assert "120" in csv_row
+    assert "250" in csv_row

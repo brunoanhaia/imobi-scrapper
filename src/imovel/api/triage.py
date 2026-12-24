@@ -30,6 +30,7 @@ from ..web.state import (
     bulk_token,
 )
 from .common import ensure_auth, require_csrf, settings_of, triage_payload
+from .listings import _filters_payload
 
 router = APIRouter()
 
@@ -203,6 +204,7 @@ def bulk_preview(request: Request, body: BulkPreviewBody) -> dict:
         "decision": body.decision,
         "decision_label": BULK_ACTIONS[body.decision],
         "q": body.q,
+        "filters": _filters_payload(filters),
         "too_many": too_many,
         "limit": MAX_BULK,
         "token": bulk_token(listings),
@@ -256,6 +258,7 @@ def _bulk_conflict(body: BulkApplyBody, listings: list[Listing], error: str, sta
             "decision": body.decision,
             "decision_label": BULK_ACTIONS[body.decision],
             "q": body.q,
+            "filters": _filters_payload(Filters.from_query_string(body.q)),
             "too_many": len(listings) > MAX_BULK,
             "limit": MAX_BULK,
             "token": bulk_token(listings),
@@ -315,19 +318,32 @@ def bulk_undo(batch_id: str, request: Request) -> dict:
                 .order_by(TriageEvent.id)
             )
         )
-        for event in events:
-            row = session.get(Triage, event.listing_id, with_for_update=True)
-            latest = session.scalar(
-                select(TriageEvent)
-                .where(
-                    TriageEvent.listing_id == event.listing_id,
-                    TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo", "undo_stack"}),
-                )
-                .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
-                .limit(1)
+        if not events:
+            return {"ok": True, "reverted": 0}
+        listing_ids = {event.listing_id for event in events}
+        rows = {
+            row.listing_id: row
+            for row in session.scalars(
+                select(Triage)
+                .where(Triage.listing_id.in_(listing_ids))
+                .order_by(Triage.listing_id)
+                .with_for_update()
             )
-            if latest is None or latest.id != event.id:
+        }
+        latest_by_listing: dict[int, int] = {}
+        for item in session.scalars(
+            select(TriageEvent)
+            .where(
+                TriageEvent.listing_id.in_(listing_ids),
+                TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo", "undo_stack"}),
+            )
+            .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
+        ):
+            latest_by_listing.setdefault(item.listing_id, item.id)
+        for event in events:
+            if latest_by_listing.get(event.listing_id) != event.id:
                 continue
+            row = rows.get(event.listing_id)
             if row is not None:
                 row.seen = False
                 row.interested = None
