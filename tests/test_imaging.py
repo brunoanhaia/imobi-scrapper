@@ -492,11 +492,10 @@ def test_rejects_disallowed_content_type_and_mismatched_magic_bytes(tmp_path: Pa
     assert not list((tmp_path / "svg-cache").glob("*.bin"))
 
 
-def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
-    """Two simultaneous requests for the same key share a single upstream download."""
-    calls: list[httpx2.Request] = []
-    started = threading.Event()
-    release = threading.Event()
+def _gated_image_transport(
+    calls: list[httpx2.Request], started: threading.Event, release: threading.Event
+) -> httpx2.MockTransport:
+    """Transport that blocks the first download until ``release`` is set."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
@@ -504,11 +503,13 @@ def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
         release.wait(2)
         return httpx2.Response(200, headers={"Content-Type": "image/png"}, content=PAYLOAD)
 
-    proxy = ImageProxy(
-        make_settings(),
-        cache_dir=tmp_path,
-        transport=httpx2.MockTransport(handler),
-    )
+    return httpx2.MockTransport(handler)
+
+
+def _run_two_concurrent_fetches(
+    proxy: ImageProxy, started: threading.Event, release: threading.Event
+) -> tuple[list[tuple[bytes, str]], list[BaseException]]:
+    """Run two simultaneous fetches for the same key, released after the first starts."""
     results: list[tuple[bytes, str]] = []
     errors: list[BaseException] = []
 
@@ -527,6 +528,21 @@ def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
     release.set()
     first.join(2)
     second.join(2)
+    return results, errors
+
+
+def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
+    """Two simultaneous requests for the same key share a single upstream download."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=_gated_image_transport(calls, started, release),
+    )
+
+    results, errors = _run_two_concurrent_fetches(proxy, started, release)
 
     assert errors == []
     assert len(results) == 2
@@ -548,41 +564,18 @@ def test_singleflight_waiters_get_result_when_cache_write_fails(tmp_path: Path, 
     calls: list[httpx2.Request] = []
     started = threading.Event()
     release = threading.Event()
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        started.set()
-        release.wait(2)
-        return httpx2.Response(200, headers={"Content-Type": "image/png"}, content=PAYLOAD)
-
     proxy = ImageProxy(
         make_settings(),
         cache_dir=tmp_path,
-        transport=httpx2.MockTransport(handler),
+        transport=_gated_image_transport(calls, started, release),
     )
 
     def failing_write(*_args, **_kwargs) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(proxy, "_atomic_write", failing_write)
-    results: list[tuple[bytes, str]] = []
-    errors: list[BaseException] = []
 
-    def worker() -> None:
-        try:
-            results.append(proxy.fetch("https://cdn.example.com/same.png"))
-        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
-            errors.append(exc)
-
-    first = threading.Thread(target=worker)
-    first.start()
-    assert started.wait(2)
-    second = threading.Thread(target=worker)
-    second.start()
-    time.sleep(0.05)
-    release.set()
-    first.join(2)
-    second.join(2)
+    results, errors = _run_two_concurrent_fetches(proxy, started, release)
 
     assert errors == []
     assert results == [(PAYLOAD, "image/png"), (PAYLOAD, "image/png")]
