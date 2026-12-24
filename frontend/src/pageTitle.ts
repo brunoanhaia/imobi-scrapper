@@ -17,8 +17,10 @@ export function appName(city?: string | null): string {
 }
 
 function normalizePath(pathname: string): string {
-  const trimmed = pathname.toLowerCase().replace(/\/+$/, '');
-  return trimmed || '/';
+  const lower = pathname.toLowerCase();
+  let end = lower.length;
+  while (end > 0 && lower[end - 1] === '/') end -= 1;
+  return lower.slice(0, end) || '/';
 }
 
 export function pageTitle(pathname: string, city?: string | null): string {
