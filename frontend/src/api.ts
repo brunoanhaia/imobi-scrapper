@@ -16,6 +16,14 @@ export function getDatabaseEpoch(): string {
   return databaseEpoch;
 }
 
+export function reloadOnEpochChange(epoch: string): boolean {
+  if (databaseEpoch && epoch && databaseEpoch !== epoch) {
+    window.location.reload();
+    return true;
+  }
+  return false;
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;

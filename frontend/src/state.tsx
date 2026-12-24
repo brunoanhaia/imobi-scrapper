@@ -15,6 +15,7 @@ import {
   ApiError,
   DATABASE_RESTORED_EVENT,
   getDatabaseEpoch,
+  reloadOnEpochChange,
   setCsrfToken,
   setDatabaseEpoch,
 } from './api';
@@ -53,6 +54,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
   }, []);
 
   const applySession = useCallback((info: SessionInfo) => {
+    if (reloadOnEpochChange(info.database_epoch)) return;
     setCsrfToken(info.csrf);
     setDatabaseEpoch(info.database_epoch);
     setSession(info);
@@ -319,6 +321,7 @@ async function refreshSession(): Promise<SessionInfo | null> {
   const request = ++sessionRequestGeneration;
   const info = await api<SessionInfo>('/api/session');
   if (sessionRequestGeneration !== request) return null;
+  if (reloadOnEpochChange(info.database_epoch)) return null;
   setCsrfToken(info.csrf);
   setDatabaseEpoch(info.database_epoch);
   window.dispatchEvent(new CustomEvent<SessionInfo>(SESSION_REFRESHED_EVENT, { detail: info }));

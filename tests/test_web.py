@@ -2322,3 +2322,14 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
         Path(__file__).resolve().parents[1] / "frontend/src/api.ts"
     ).read_text(encoding="utf-8")
     assert "export function getDatabaseEpoch(): string" in api
+
+
+def test_epoch_change_reloads_before_publishing_the_new_session():
+    """A restore observed by session refresh must reload stale views before new writes."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    api = (root / "api.ts").read_text(encoding="utf-8")
+    state = (root / "state.tsx").read_text(encoding="utf-8")
+    assert "export function reloadOnEpochChange(epoch: string): boolean" in api
+    assert "window.location.reload();" in api
+    assert "if (reloadOnEpochChange(info.database_epoch)) return;" in state
+    assert "if (reloadOnEpochChange(info.database_epoch)) return null;" in state
