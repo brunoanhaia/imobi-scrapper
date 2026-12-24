@@ -193,7 +193,7 @@ export function useTriageActions(
           method: 'POST',
           json: {},
         });
-        discardQueuedDecisions(listingId, startedAt);
+        await discardQueuedDecisions(listingId, startedAt);
         notifyListingMutated(listingId);
         if (!isActive()) return;
         const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
@@ -207,9 +207,9 @@ export function useTriageActions(
     }
   }, [adjustBusy, isActive, listingId, setData, showToast]);
 
-  const handleDecideError = (err: unknown, decision: TriageDecision) => {
+  const handleDecideError = async (err: unknown, decision: TriageDecision) => {
     if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
-      const saved = enqueue(listingId, decision);
+      const saved = await enqueue(listingId, decision);
       if (saved && isActive()) updateTriage({ seen: true, interested: decision });
       showToast(
         saved
@@ -233,13 +233,13 @@ export function useTriageActions(
           { method: 'POST', json: { decision } },
         );
       });
-      discardQueuedDecisions(listingId, startedAt);
+      await discardQueuedDecisions(listingId, startedAt);
       notifyListingMutated(listingId);
       if (!isActive()) return;
       updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
     } catch (err) {
-      handleDecideError(err, decision);
+      await handleDecideError(err, decision);
     } finally {
       adjustBusy(-1);
     }

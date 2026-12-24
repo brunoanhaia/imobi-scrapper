@@ -245,6 +245,8 @@ export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 const QUEUE_KEY = 'imovel.triage.queue';
+const LEGACY_QUEUE_EPOCH_KEY = 'imovel.triage.queue-legacy-epoch';
+const QUEUE_LOCK_NAME = 'imovel.triage.queue-lock';
 
 interface QueuedDecision {
   id: number;
@@ -281,6 +283,39 @@ function parseQueuedDecision(value: unknown): QueuedDecision | null {
   return epoch ? { id, decision, at, epoch } : { id, decision, at };
 }
 
+interface QueueLockManager {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+let localQueueLock: Promise<void> = Promise.resolve();
+
+function withQueueLock<T>(operation: () => T): Promise<T> {
+  const run = (): Promise<T> => Promise.resolve().then(operation);
+  const locks =
+    typeof navigator === 'undefined'
+      ? null
+      : (navigator as Navigator & { locks?: QueueLockManager }).locks ?? null;
+  if (locks) return locks.request(QUEUE_LOCK_NAME, run);
+  const result = localQueueLock.then(run, run);
+  localQueueLock = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+function legacyQueueEpoch(): string {
+  try {
+    return window.localStorage.getItem(LEGACY_QUEUE_EPOCH_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function queuedDecisionEpoch(item: QueuedDecision): string {
+  return item.epoch ?? legacyQueueEpoch();
+}
+
 function readQueue(): QueuedDecision[] {
   try {
     const raw = window.localStorage.getItem(QUEUE_KEY);
@@ -310,13 +345,8 @@ function writeQueue(items: QueuedDecision[]): boolean {
 function prepareLegacyQueueForEpochChange(): boolean {
   const epoch = getDatabaseEpoch();
   if (!epoch) return true;
-  const queue = readQueue();
-  if (!queue.some((item) => !item.epoch)) return true;
-  const tagged = queue.map((item) => (item.epoch ? item : { ...item, epoch }));
-  if (writeQueue(tagged)) return true;
-  if (writeQueue(queue.filter((item) => item.epoch))) return true;
   try {
-    window.localStorage.removeItem(QUEUE_KEY);
+    window.localStorage.setItem(LEGACY_QUEUE_EPOCH_KEY, epoch);
     return true;
   } catch {
     return false;
@@ -361,11 +391,12 @@ async function postQueuedDecision(
   databaseEpoch: string,
 ): Promise<'sent' | 'skipped' | 'stale'> {
   return runListingMutation(item.id, async () => {
-    if (item.epoch && databaseEpoch && item.epoch !== databaseEpoch) return 'stale';
+    const itemEpoch = queuedDecisionEpoch(item);
+    if (itemEpoch && databaseEpoch && itemEpoch !== databaseEpoch) return 'stale';
     if (!queueContainsDecision(item)) return 'skipped';
     await api(`/api/listings/${item.id}/triage`, {
       method: 'POST',
-      json: { decision: item.decision, database_epoch: item.epoch ?? '' },
+      json: { decision: item.decision, database_epoch: itemEpoch },
     });
     return 'sent';
   });
@@ -408,20 +439,24 @@ async function sendQueuedDecision(
   }
 }
 
-function removeQueuedDecision(item: QueuedDecision): boolean {
-  const queue = readQueue();
-  const index = queue.findIndex((entry) => isSameQueuedDecision(entry, item));
-  if (index === -1) return true;
-  queue.splice(index, 1);
-  return writeQueue(queue);
+function removeQueuedDecision(item: QueuedDecision): Promise<boolean> {
+  return withQueueLock(() => {
+    const queue = readQueue();
+    const index = queue.findIndex((entry) => isSameQueuedDecision(entry, item));
+    if (index === -1) return true;
+    queue.splice(index, 1);
+    return writeQueue(queue);
+  });
 }
 
-export function discardQueuedDecisions(listingId: number, before?: number): void {
-  const queue = readQueue();
-  const remaining = queue.filter(
-    (entry) => !(entry.id === listingId && (before === undefined || entry.at <= before)),
-  );
-  if (remaining.length !== queue.length) writeQueue(remaining);
+export function discardQueuedDecisions(listingId: number, before?: number): Promise<void> {
+  return withQueueLock(() => {
+    const queue = readQueue();
+    const remaining = queue.filter(
+      (entry) => !(entry.id === listingId && (before === undefined || entry.at <= before)),
+    );
+    if (remaining.length !== queue.length) writeQueue(remaining);
+  });
 }
 
 interface FlushCounts {
@@ -438,7 +473,7 @@ async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
     const currentEpoch = getDatabaseEpoch() || databaseEpoch;
     if (!item.epoch && currentEpoch !== databaseEpoch) {
       counts.stale += 1;
-      if (!removeQueuedDecision(item)) break;
+      if (!(await removeQueuedDecision(item))) break;
       queue = readQueue();
       continue;
     }
@@ -447,7 +482,7 @@ async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
     if (result === 'sent') counts.sent += 1;
     else if (result === 'rejected') counts.rejected += 1;
     else if (result === 'stale') counts.stale += 1;
-    if (!removeQueuedDecision(item)) break;
+    if (!(await removeQueuedDecision(item))) break;
     queue = readQueue();
   }
   return counts;
@@ -468,7 +503,7 @@ function announceFlushResult(
 
 interface OfflineContextValue {
   online: boolean;
-  enqueue: Callback<[number, Exclude<Decision, 'seen'>], boolean>;
+  enqueue: Callback<[number, Exclude<Decision, 'seen'>], Promise<boolean>>;
 }
 
 const OfflineContext = createContext<OfflineContextValue | null>(null);
@@ -520,16 +555,18 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
   }, [flush]);
 
   const enqueue = useCallback(
-    (id: number, decision: Exclude<Decision, 'seen'>): boolean => {
-      const queue = readQueue();
+    (id: number, decision: Exclude<Decision, 'seen'>): Promise<boolean> => {
       const entry: QueuedDecision = {
         id,
         decision,
         at: Date.now(),
         ...(databaseEpoch ? { epoch: databaseEpoch } : {}),
       };
-      queue.push(entry);
-      return writeQueue(queue);
+      return withQueueLock(() => {
+        const queue = readQueue();
+        queue.push(entry);
+        return writeQueue(queue);
+      });
     },
     [databaseEpoch],
   );

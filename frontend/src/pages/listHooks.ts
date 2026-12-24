@@ -290,7 +290,7 @@ export function useListActions(
             json: {},
           });
         });
-        discardQueuedDecisions(listingId, startedAt);
+        await discardQueuedDecisions(listingId, startedAt);
         notifyListingMutated(listingId);
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
@@ -313,13 +313,13 @@ export function useListActions(
           json: { decision },
         });
       });
-      discardQueuedDecisions(card.id, startedAt);
+      await discardQueuedDecisions(card.id, startedAt);
       notifyListingMutated(card.id, localOrigin);
       update(response.card);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undo(card.id) });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
-        if (enqueue(card.id, decision)) {
+        if (await enqueue(card.id, decision)) {
           update({ ...card, seen: true, interested: decision });
           showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
         } else {

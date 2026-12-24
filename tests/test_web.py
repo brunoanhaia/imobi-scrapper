@@ -2330,7 +2330,7 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
 
 
 def test_epoch_change_reloads_before_publishing_the_new_session():
-    """A restore reload publishes no new epoch and tags legacy queue entries first."""
+    """A restore reload publishes no new epoch and records the legacy baseline first."""
     root = Path(__file__).resolve().parents[1] / "frontend/src"
     api = (root / "api.ts").read_text(encoding="utf-8")
     state = (root / "state.tsx").read_text(encoding="utf-8")
@@ -2339,8 +2339,23 @@ def test_epoch_change_reloads_before_publishing_the_new_session():
     assert "if (!epochChanged(epoch)) return 'none';" in state
     assert "if (!prepareLegacyQueueForEpochChange()) return 'blocked';" in state
     assert "window.location.reload();" in state
-    assert "if (writeQueue(tagged)) return true;" in state
-    assert "if (writeQueue(queue.filter((item) => item.epoch))) return true;" in state
-    assert "window.localStorage.removeItem(QUEUE_KEY);" in state
+    assert "window.localStorage.setItem(LEGACY_QUEUE_EPOCH_KEY, epoch);" in state
+    assert "window.localStorage.removeItem(QUEUE_KEY)" not in state
+    assert "writeQueue(tagged)" not in state
+    assert "queue.filter((item) => item.epoch)" not in state
+    assert "function queuedDecisionEpoch(item: QueuedDecision): string" in state
+    assert "const itemEpoch = queuedDecisionEpoch(item);" in state
+    assert "if (itemEpoch && databaseEpoch && itemEpoch !== databaseEpoch) return 'stale';" in state
     assert "if (reloadOnEpochChange(info.database_epoch) !== 'none') return;" in state
     assert "if (reloadOnEpochChange(info.database_epoch) !== 'none') return null;" in state
+
+
+def test_queue_read_modify_write_is_serialized_across_tabs():
+    """Every queue mutation runs under a cross-tab Web Lock with a local fallback."""
+    state = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "function withQueueLock<T>(operation: () => T): Promise<T>" in state
+    assert "locks.request(QUEUE_LOCK_NAME, run)" in state
+    assert "localQueueLock = result.then(" in state
+    assert state.count("withQueueLock(() => {") == 3
