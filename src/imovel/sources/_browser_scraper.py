@@ -8,7 +8,7 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from ..browser import BrowserClient
 from ..http import HttpError
-from .base import RawListing, Scraper, empty_results
+from .base import RawListing, Scraper
 
 
 class BrowserScraper(Scraper):
@@ -55,8 +55,7 @@ class BrowserScraper(Scraper):
         cards = tree.css(card_selector)
         if cards:
             return cards
-        if not empty_results(tree):
-            self.complete = False
+        self.complete = False
         self.log.warning("no cards at %s (page %s)", url, page)
         return None
 

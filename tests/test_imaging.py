@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -509,7 +508,17 @@ def _gated_image_transport(
 def _run_two_concurrent_fetches(
     proxy: ImageProxy, started: threading.Event, release: threading.Event
 ) -> tuple[list[tuple[bytes, str]], list[BaseException]]:
-    """Run two simultaneous fetches for the same key, released after the first starts."""
+    """Run two simultaneous fetches; release the leader only after the second joins."""
+    joined = threading.Event()
+    original_claim = proxy._claim_flight
+
+    def tracked_claim(key: str):
+        flight, leader = original_claim(key)
+        if not leader:
+            joined.set()
+        return flight, leader
+
+    proxy._claim_flight = tracked_claim  # type: ignore[method-assign]
     results: list[tuple[bytes, str]] = []
     errors: list[BaseException] = []
 
@@ -524,7 +533,7 @@ def _run_two_concurrent_fetches(
     assert started.wait(2)
     second = threading.Thread(target=worker)
     second.start()
-    time.sleep(0.05)
+    assert joined.wait(2)
     release.set()
     first.join(2)
     second.join(2)

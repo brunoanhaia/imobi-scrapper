@@ -12,6 +12,10 @@ export function setDatabaseEpoch(epoch: string): void {
   databaseEpoch = epoch;
 }
 
+export function getDatabaseEpoch(): string {
+  return databaseEpoch;
+}
+
 export class ApiError extends Error {
   status: number;
   body: unknown;

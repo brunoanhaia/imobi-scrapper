@@ -181,13 +181,13 @@ class JsonLdScraper(Scraper):
         return (items if isinstance(items, list) else []), total
 
     def _page_url(self, path: str, page: int) -> str:
-        cleaned = path.strip("/")
-        base = f"{self.config.host.rstrip('/')}/{cleaned}"
-        if "?" not in cleaned:
-            base += "/"
+        raw_path, separator, query = path.partition("?")
+        normalized = f"{self.config.host.rstrip('/')}/{raw_path.strip('/')}"
+        base = f"{normalized}?{query}" if separator else f"{normalized}/"
         if page <= 1:
             return base
-        return f"{base}{'&' if '?' in base else '?'}{self.json_ld_config.page_param}={page}"
+        joiner = "&" if separator else "?"
+        return f"{base}{joiner}{self.json_ld_config.page_param}={page}"
 
     def _identity(
         self, offer: dict, config: JsonLdConfig

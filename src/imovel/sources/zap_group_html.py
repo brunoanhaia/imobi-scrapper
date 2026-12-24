@@ -52,14 +52,13 @@ class ZapGroupScraper(BrowserScraper):
 
     def _page_url(self, page: int) -> str:
         config = self.zap_config
-        path = config.city_path.strip("/")
-        base = f"{self.config.host.rstrip('/')}/{path}"
-        if "?" not in path:
-            base += "/"
+        raw_path, separator, query = config.city_path.partition("?")
+        normalized = f"{self.config.host.rstrip('/')}/{raw_path.strip('/')}"
+        base = f"{normalized}?{query}" if separator else f"{normalized}/"
         if page <= 1:
             return base
-        separator = "&" if "?" in base else "?"
-        return f"{base}{separator}{config.page_param}={page}"
+        joiner = "&" if separator else "?"
+        return f"{base}{joiner}{config.page_param}={page}"
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.zap_config

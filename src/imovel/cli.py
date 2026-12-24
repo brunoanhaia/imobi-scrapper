@@ -108,7 +108,11 @@ def scrape(
     _setup_logging()
     settings = get_settings()
     only = set(source) if source else None
-    runs = run_all(settings, only=only, min_price=min_price, max_price=max_price)
+    try:
+        runs = run_all(settings, only=only, min_price=min_price, max_price=max_price)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from error
     if not runs:
         typer.secho("no source ran (check `imovel sources`)", fg=typer.colors.YELLOW)
         raise typer.Exit(code=1)

@@ -2314,3 +2314,10 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
     assert "async function refreshSession" in source
     assert "[400, 403, 404, 409, 422].includes(error.status)" in source
     assert "return await sendQueuedDecision(item, info.database_epoch, 1)" in source
+    assert "if (sessionRequestGeneration !== request) return null;" in source
+    assert "if (!item.epoch && info.database_epoch !== databaseEpoch) return 'stale';" in source
+    assert "const currentEpoch = getDatabaseEpoch() || databaseEpoch;" in source
+    api = (
+        Path(__file__).resolve().parents[1] / "frontend/src/api.ts"
+    ).read_text(encoding="utf-8")
+    assert "export function getDatabaseEpoch(): string" in api

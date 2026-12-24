@@ -14,6 +14,7 @@ import {
   api,
   ApiError,
   DATABASE_RESTORED_EVENT,
+  getDatabaseEpoch,
   setCsrfToken,
   setDatabaseEpoch,
 } from './api';
@@ -32,6 +33,7 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 const SESSION_REFRESHED_EVENT = 'imovel:session-refreshed';
+let sessionRequestGeneration = 0;
 
 export function useSession(): SessionContextValue {
   const value = useContext(SessionContext);
@@ -42,11 +44,10 @@ export function useSession(): SessionContextValue {
 export function SessionProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
-  const generation = useRef(0);
   const pendingRefresh = useRef<Promise<SessionInfo> | null>(null);
 
   const markConfigured = useCallback(() => {
-    generation.current++;
+    sessionRequestGeneration += 1;
     setSession((prev) => prev && { ...prev, configured: true });
     setLoading(false);
   }, []);
@@ -58,12 +59,12 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
   }, []);
 
   const refresh = useCallback(async () => {
-    const request = ++generation.current;
+    const request = ++sessionRequestGeneration;
     const promise = api<SessionInfo>('/api/session');
     pendingRefresh.current = promise;
     try {
       const info = await promise;
-      if (generation.current === request) applySession(info);
+      if (sessionRequestGeneration === request) applySession(info);
       return info;
     } finally {
       if (pendingRefresh.current === promise) pendingRefresh.current = null;
@@ -107,7 +108,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
         method: 'POST',
         json: { username, password },
       });
-      generation.current++;
+      sessionRequestGeneration += 1;
       applySession(info);
       setLoading(false);
     },
@@ -314,8 +315,10 @@ function queueContainsDecision(item: QueuedDecision): boolean {
 
 const CSRF_EXPIRED_MESSAGE = 'sessão expirada; recarregue a página';
 
-async function refreshSession(): Promise<SessionInfo> {
+async function refreshSession(): Promise<SessionInfo | null> {
+  const request = ++sessionRequestGeneration;
   const info = await api<SessionInfo>('/api/session');
+  if (sessionRequestGeneration !== request) return null;
   setCsrfToken(info.csrf);
   setDatabaseEpoch(info.database_epoch);
   window.dispatchEvent(new CustomEvent<SessionInfo>(SESSION_REFRESHED_EVENT, { detail: info }));
@@ -360,12 +363,15 @@ async function sendQueuedDecision(
   } catch (error) {
     const failure = classifyDecisionError(error, attempt);
     if (failure !== 'refreshed') return failure;
+    let info: SessionInfo | null = null;
     try {
-      const info = await refreshSession();
-      return await sendQueuedDecision(item, info.database_epoch, 1);
+      info = await refreshSession();
     } catch {
       return 'retry';
     }
+    if (info === null) return 'retry';
+    if (!item.epoch && info.database_epoch !== databaseEpoch) return 'stale';
+    return await sendQueuedDecision(item, info.database_epoch, 1);
   }
 }
 
@@ -396,7 +402,8 @@ async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
   let queue = readQueue();
   while (queue.length > 0) {
     const item = queue[0];
-    const result = await sendQueuedDecision(item, databaseEpoch);
+    const currentEpoch = getDatabaseEpoch() || databaseEpoch;
+    const result = await sendQueuedDecision(item, currentEpoch);
     if (result === 'retry') break;
     if (result === 'sent') counts.sent += 1;
     else if (result === 'rejected') counts.rejected += 1;
