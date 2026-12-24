@@ -1,3 +1,5 @@
+import type { Callback } from './callbacks';
+
 export interface SessionSnapshot {
   database_epoch: string;
   csrf: string;
@@ -5,9 +7,9 @@ export interface SessionSnapshot {
 
 export interface SessionEpochDeps {
   currentEpoch: () => string;
-  markLegacyBaseline: (_epoch: string) => boolean;
+  markLegacyBaseline: Callback<[string], boolean>;
   reload: () => void;
-  publish: (_info: SessionSnapshot) => void;
+  publish: Callback<[SessionSnapshot], void>;
 }
 
 export type SessionEpochOutcome = 'applied' | 'reloading' | 'blocked';

@@ -511,7 +511,9 @@ async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
     const currentEpoch = getDatabaseEpoch() || databaseEpoch;
     const result = await drainOne(item, currentEpoch, databaseEpoch);
     if (result === 'retry') break;
-    if (result !== 'skipped') counts[result] += 1;
+    if (result === 'sent') counts.sent += 1;
+    else if (result === 'rejected') counts.rejected += 1;
+    else if (result === 'stale') counts.stale += 1;
     if (!(await removeQueuedDecision(item))) break;
     queue = readQueue();
   }
