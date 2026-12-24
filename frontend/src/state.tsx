@@ -58,7 +58,9 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
     applySessionEpoch(info, {
       currentEpoch: getDatabaseEpoch,
       markLegacyBaseline,
-      reload: () => window.location.reload(),
+      reload: () => {
+        window.location.reload();
+      },
       publish: (session) => {
         setCsrfToken(session.csrf);
         setDatabaseEpoch(session.database_epoch);
@@ -379,7 +381,9 @@ async function refreshSession(): Promise<SessionInfo | null> {
   const outcome = applySessionEpoch(info, {
     currentEpoch: getDatabaseEpoch,
     markLegacyBaseline,
-    reload: () => window.location.reload(),
+    reload: () => {
+      window.location.reload();
+    },
     publish: (session) => {
       setCsrfToken(session.csrf);
       setDatabaseEpoch(session.database_epoch);
@@ -489,6 +493,15 @@ async function confirmQueueEpoch(queue: QueuedDecision[], databaseEpoch: string)
   return confirmed !== null && confirmed.database_epoch === databaseEpoch;
 }
 
+async function drainOne(
+  item: QueuedDecision,
+  currentEpoch: string,
+  databaseEpoch: string,
+): Promise<QueueOutcome> {
+  if (!item.epoch && currentEpoch !== databaseEpoch) return 'stale';
+  return sendQueuedDecision(item, currentEpoch);
+}
+
 async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
   const counts: FlushCounts = { sent: 0, rejected: 0, stale: 0 };
   if (!(await confirmQueueEpoch(readQueue(), databaseEpoch))) return counts;
@@ -496,17 +509,9 @@ async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
   while (queue.length > 0) {
     const item = queue[0];
     const currentEpoch = getDatabaseEpoch() || databaseEpoch;
-    if (!item.epoch && currentEpoch !== databaseEpoch) {
-      counts.stale += 1;
-      if (!(await removeQueuedDecision(item))) break;
-      queue = readQueue();
-      continue;
-    }
-    const result = await sendQueuedDecision(item, currentEpoch);
+    const result = await drainOne(item, currentEpoch, databaseEpoch);
     if (result === 'retry') break;
-    if (result === 'sent') counts.sent += 1;
-    else if (result === 'rejected') counts.rejected += 1;
-    else if (result === 'stale') counts.stale += 1;
+    if (result !== 'skipped') counts[result] += 1;
     if (!(await removeQueuedDecision(item))) break;
     queue = readQueue();
   }

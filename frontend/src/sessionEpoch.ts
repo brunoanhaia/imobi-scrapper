@@ -5,9 +5,9 @@ export interface SessionSnapshot {
 
 export interface SessionEpochDeps {
   currentEpoch: () => string;
-  markLegacyBaseline: (epoch: string) => boolean;
+  markLegacyBaseline: (_epoch: string) => boolean;
   reload: () => void;
-  publish: (info: SessionSnapshot) => void;
+  publish: (_info: SessionSnapshot) => void;
 }
 
 export type SessionEpochOutcome = 'applied' | 'reloading' | 'blocked';

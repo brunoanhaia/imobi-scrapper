@@ -6,7 +6,7 @@ import json
 import re
 import secrets
 import sqlite3
-import subprocess
+import subprocess  # nosec B404 - fixed local Node test harness
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -2325,7 +2325,7 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
     assert "if (failure !== 'refreshed') return failure;" in source
     assert "if (sessionRequestGeneration !== request) return null;" in source
     assert "const currentEpoch = getDatabaseEpoch() || databaseEpoch;" in source
-    assert "if (!item.epoch && currentEpoch !== databaseEpoch) {" in source
+    assert "if (!item.epoch && currentEpoch !== databaseEpoch) return 'stale';" in source
     api = (
         Path(__file__).resolve().parents[1] / "frontend/src/api.ts"
     ).read_text(encoding="utf-8")
@@ -2373,7 +2373,7 @@ assert.equal(applySessionEpoch({{ database_epoch: 'B', csrf: 'new-token' }}, blo
 assert.deepEqual(calls, []);
 assert.equal(epoch, 'A');
 """
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603, B607 - fixed Node executable and literal script
         ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
         cwd=root,
         capture_output=True,
