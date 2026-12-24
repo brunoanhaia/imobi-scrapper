@@ -33,31 +33,41 @@ function activeFilterLabels(filters?: FiltersPayload): string[] {
   return labels;
 }
 
+function FilterSummary({ preview }: Readonly<{ preview: BulkPreview }>) {
+  if (preview.filters === undefined) {
+    return (
+      <Alert severity="warning" sx={{ mt: 1 }}>
+        Filtros indisponíveis — atualize a página para gerar uma nova prévia.
+      </Alert>
+    );
+  }
+  const filters = activeFilterLabels(preview.filters);
+  if (filters.length === 0) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+        Sem filtros aplicados — todos os imóveis não vistos.
+      </Typography>
+    );
+  }
+  return (
+    <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+      {filters.map((label) => (
+        <Chip key={label} size="small" variant="outlined" label={label} />
+      ))}
+    </Stack>
+  );
+}
+
 export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: Readonly<BulkPreviewPanelProps>) {
   const noun = preview.count === 1 ? 'imóvel' : 'imóveis';
   const message = error ?? preview.error;
   const hasFilters = preview.filters !== undefined;
-  const filters = activeFilterLabels(preview.filters);
   return (
     <Paper variant="outlined" component="section" sx={{ p: 2 }} aria-live="polite">
       <Typography variant="h6" component="h2">
         {preview.decision_label}: {preview.count} {noun}
       </Typography>
-      {!hasFilters ? (
-        <Alert severity="warning" sx={{ mt: 1 }}>
-          Filtros indisponíveis — atualize a página para gerar uma nova prévia.
-        </Alert>
-      ) : filters.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Sem filtros aplicados — todos os imóveis não vistos.
-        </Typography>
-      ) : (
-        <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
-          {filters.map((label) => (
-            <Chip key={label} size="small" variant="outlined" label={label} />
-          ))}
-        </Stack>
-      )}
+      <FilterSummary preview={preview} />
       {message && (
         <Alert severity="warning" sx={{ mt: 1 }}>
           {message}
