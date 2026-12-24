@@ -106,14 +106,30 @@ def test_price_metrics_and_report_use_area_total_fallback():
     assert "70 m²" in DuplicateGroup(group_key="g", listings=[listing]).describe()
 
 
-def test_filters_payload_uses_canonical_decimal_encoding():
-    """Filter payload decimals round-trip through the canonical query encoder."""
+def test_filters_payload_keeps_decimal_text_unescaped_for_forms():
+    """Filter payload decimals are raw decimal text; query strings apply URL escaping."""
+    from urllib.parse import urlencode
+
     from imovel.api.listings import _filters_payload
 
-    filters = Filters(min_price=Decimal("250000.50"), area_min=Decimal("120.500"))
-    payload = _filters_payload(filters)
-    restored = Filters.from_query_string(
-        f"preco_min={payload['min_price']}&area_min={payload['area_min']}"
+    filters = Filters(
+        min_price=Decimal("1e6"),
+        max_price=Decimal("250000.50"),
+        area_min=Decimal("120.500"),
     )
+    payload = _filters_payload(filters)
+    assert payload["min_price"] == "1E+6"
+    assert payload["max_price"] == "250000.50"
+    assert payload["area_min"] == "120.5000"
+    query = urlencode(
+        {
+            "preco_min": payload["min_price"],
+            "preco_max": payload["max_price"],
+            "area_min": payload["area_min"],
+        }
+    )
+    assert "1E%2B6" in query
+    restored = Filters.from_query_string(query)
     assert restored.min_price == filters.min_price
+    assert restored.max_price == filters.max_price
     assert restored.area_min == filters.area_min

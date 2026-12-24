@@ -533,15 +533,15 @@ def test_price_override_does_not_deactivate_missing(session, criteria, settings,
     old_id = listing.id
     session.commit()
 
-    class EmptyScraper(Scraper):
+    class FreshScraper(Scraper):
         type_name = "fake"
 
         def fetch(self):
-            return iter(())
+            yield _raw("fresh", price="250000")
 
     def make_scraper(_type_name: str):
         def factory(spec, crit, cfg, client):
-            return EmptyScraper(spec, crit, cfg, client)
+            return FreshScraper(spec, crit, cfg, client)
 
         return factory
 
@@ -562,3 +562,6 @@ def test_price_override_does_not_deactivate_missing(session, criteria, settings,
     assert run.deactivated == 0
     with session_scope(settings) as db:
         assert db.get(Listing, old_id).is_active is True
+        fresh = db.scalar(select(Listing).where(Listing.external_id == "fresh"))
+        assert fresh is not None
+        assert fresh.is_active is True

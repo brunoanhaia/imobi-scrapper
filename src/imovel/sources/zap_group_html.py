@@ -24,7 +24,7 @@ from ..normalize import (
 )
 from . import register
 from ._browser_scraper import BrowserScraper
-from .base import Capabilities, RawListing, SourceConfig
+from .base import Capabilities, RawListing, SourceConfig, empty_results
 
 CARD_SELECTOR = '[data-cy="rp-property-cd"]'
 CONDO_PATTERN = re.compile(r"(?i)cond\.?\s*(?:R\$\s*)?([\d.]+)")
@@ -63,9 +63,9 @@ class ZapGroupScraper(BrowserScraper):
         separator = "&" if "?" in base else "?"
         return f"{base}{separator}{config.page_param}={page}"
 
-    def _mark_no_cards(self, url: str, page: int) -> None:
-        """Log an empty page; only the first page means the whole source is empty."""
-        if page == 1:
+    def _mark_no_cards(self, tree, url: str, page: int) -> None:
+        """An explicit empty-results marker confirms exhaustion; a bare empty page does not."""
+        if not empty_results(tree):
             self.complete = False
         self.log.warning("no cards at %s (page %s)", url, page)
 
@@ -85,9 +85,10 @@ class ZapGroupScraper(BrowserScraper):
                 html = self.fetch_html(url, wait_for=CARD_SELECTOR)
                 if html is None:
                     return
-                cards = HTMLParser(html).css(CARD_SELECTOR)
+                tree = HTMLParser(html)
+                cards = tree.css(CARD_SELECTOR)
                 if not cards:
-                    self._mark_no_cards(url, page)
+                    self._mark_no_cards(tree, url, page)
                     return
                 yield from self._page_items(cards, config)
                 if len(cards) < config.items_per_page:

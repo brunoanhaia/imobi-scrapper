@@ -222,6 +222,15 @@ def test_streaming_session_applies_sqlite_pragmas_and_engine_cache_is_locked(tmp
     with session_scope(settings) as session:
         assert session.get(Triage, listing_id) is None
 
+    import threading
+
+    race = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'race.db'}")
+    barrier = threading.Barrier(4)
+
+    def start(_i: int):
+        barrier.wait()
+        return init_engine(race)
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        engines = list(pool.map(lambda _i: init_engine(settings), range(8)))
+        engines = list(pool.map(start, range(4)))
     assert len({id(engine) for engine in engines}) == 1

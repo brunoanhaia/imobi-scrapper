@@ -404,44 +404,54 @@ def test_page_url_keeps_existing_query_and_uses_one_separator(settings, criteria
     )
 
 
-def test_empty_second_page_does_not_mark_zap_or_olx_incomplete(settings, criteria):
-    """An empty page after page 1 is the end of the catalog, not a partial run."""
+def test_empty_second_page_requires_exhaustion_evidence(settings, criteria):
+    """A bare empty page marks the run incomplete; explicit empty-results evidence does not."""
     from imovel.sources.olx_html import OlxScraper
     from imovel.sources.zap_group_html import ZapGroupScraper
 
-    zap_spec = make_spec(
-        "zap_group_html",
-        {
-            "host": "https://www.vivareal.com.br",
-            "city_path": "venda/sp/rio-claro",
-            "items_per_page": 1,
-        },
-    )
-    zap = ZapGroupScraper(zap_spec, criteria, settings, client=None)
-    zap.open_browser = lambda: None
-    zap.close_browser = lambda: None
-    zap.fetch_html = lambda url, wait_for=None, fresh=True: (
-        '<div data-cy="rp-property-cd"></div>' if "pagina=" not in url else "<html></html>"
-    )
-    list(zap.fetch())
-    assert zap.complete is True
+    confirmed = "<html><body><p>Nenhum imóvel encontrado</p></body></html>"
+    bare = "<html><body></body></html>"
 
-    olx_spec = make_spec(
-        "olx_html",
-        {
-            "host": "https://www.olx.com.br",
-            "sale_path": "imoveis/venda/estado-sp/rio-claro",
-            "items_per_page": 1,
-        },
-    )
-    olx = OlxScraper(olx_spec, criteria, settings, client=None)
-    olx.open_browser = lambda: None
-    olx.close_browser = lambda: None
-    olx.fetch_html = lambda url, wait_for=None, fresh=True: (
-        '<section class="olx-adcard"></section>' if "o=" not in url else "<html></html>"
-    )
-    list(olx.fetch())
-    assert olx.complete is True
+    def run_zap(page2_html: str) -> bool:
+        spec = make_spec(
+            "zap_group_html",
+            {
+                "host": "https://www.vivareal.com.br",
+                "city_path": "venda/sp/rio-claro",
+                "items_per_page": 1,
+            },
+        )
+        scraper = ZapGroupScraper(spec, criteria, settings, client=None)
+        scraper.open_browser = lambda: None
+        scraper.close_browser = lambda: None
+        scraper.fetch_html = lambda url, wait_for=None, fresh=True: (
+            '<div data-cy="rp-property-cd"></div>' if "pagina=" not in url else page2_html
+        )
+        list(scraper.fetch())
+        return scraper.complete
+
+    def run_olx(page2_html: str) -> bool:
+        spec = make_spec(
+            "olx_html",
+            {
+                "host": "https://www.olx.com.br",
+                "sale_path": "imoveis/venda/estado-sp/rio-claro",
+                "items_per_page": 1,
+            },
+        )
+        scraper = OlxScraper(spec, criteria, settings, client=None)
+        scraper.open_browser = lambda: None
+        scraper.close_browser = lambda: None
+        scraper.fetch_html = lambda url, wait_for=None, fresh=True: (
+            '<section class="olx-adcard"></section>' if "o=" not in url else page2_html
+        )
+        list(scraper.fetch())
+        return scraper.complete
+
+    assert run_zap(confirmed) is True
+    assert run_zap(bare) is False
+    assert run_olx(confirmed) is True
+    assert run_olx(bare) is False
 
 
 def test_generic_html_photo_url_ignores_whitespace_src():

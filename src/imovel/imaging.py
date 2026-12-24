@@ -68,8 +68,23 @@ def _magic_matches(media_type: str, data: bytes) -> bool:
     if media_type == "image/webp":
         return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     if media_type == "image/avif":
-        return len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in {b"avif", b"avis"}
+        return _is_avif(data)
     return False
+
+
+AVIF_BRANDS = frozenset({b"avif", b"avis"})
+
+
+def _is_avif(data: bytes) -> bool:
+    """Check the ``ftyp`` box bounds and look for AVIF brands in major/compatible lists."""
+    if len(data) < 16 or data[4:8] != b"ftyp":
+        return False
+    box_size = int.from_bytes(data[:4], "big")
+    end = len(data) if box_size == 0 else min(box_size, len(data))
+    if end < 16:
+        return False
+    brands = [data[8:12], *(data[i : i + 4] for i in range(16, end - 3, 4))]
+    return any(brand in AVIF_BRANDS for brand in brands)
 
 
 class ImageError(Exception):
@@ -82,6 +97,17 @@ class ImageURLRejected(ImageError):
 
 class ImageUnavailable(ImageError):
     """The upstream could not provide a usable image (network, status, content type or size)."""
+
+
+class _Flight:
+    """Shared outcome of one in-flight cache fill."""
+
+    __slots__ = ("error", "event", "result")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: tuple[bytes, str] | None = None
+        self.error: BaseException | None = None
 
 
 class ImageProxy:
@@ -112,7 +138,7 @@ class ImageProxy:
         # One in-flight download per cache key: concurrent requests wait for the leader
         # instead of duplicating upstream work.
         self._inflight_lock = threading.Lock()
-        self._inflight: dict[str, threading.Event] = {}
+        self._inflight: dict[str, _Flight] = {}
         self._cache_cap = int(
             getattr(settings, "images_cache_max_mb", DEFAULT_CACHE_MAX_MB) * 1024 * 1024
         )
@@ -197,29 +223,39 @@ class ImageProxy:
                 return cached
             flight, leader = self._claim_flight(key)
             if not leader:
-                flight.wait()
+                flight.event.wait()
+                if flight.error is not None:
+                    raise flight.error
+                if flight.result is not None:
+                    self._record("success")
+                    return flight.result
                 continue
             try:
-                return self._fetch_and_store(url, effective_url, key)
+                result = self._fetch_and_store(url, effective_url, key)
+                flight.result = result
+                return result
+            except BaseException as exc:
+                flight.error = exc
+                raise
             finally:
                 self._release_flight(key, flight)
 
-    def _claim_flight(self, key: str) -> tuple[threading.Event, bool]:
-        """Return the in-flight event for ``key`` and whether this caller is the leader."""
+    def _claim_flight(self, key: str) -> tuple[_Flight, bool]:
+        """Return the in-flight record for ``key`` and whether this caller is the leader."""
         with self._inflight_lock:
             flight = self._inflight.get(key)
             if flight is not None:
                 return flight, False
-            flight = threading.Event()
+            flight = _Flight()
             self._inflight[key] = flight
             return flight, True
 
-    def _release_flight(self, key: str, flight: threading.Event) -> None:
+    def _release_flight(self, key: str, flight: _Flight) -> None:
         """Remove ``key`` from the in-flight map and wake threads waiting on it."""
         with self._inflight_lock:
             if self._inflight.get(key) is flight:
                 del self._inflight[key]
-        flight.set()
+        flight.event.set()
 
     def _fetch_and_store(self, url: str, effective_url: str, key: str) -> tuple[bytes, str]:
         """Download one image (leader of the single-flight group) and persist it."""

@@ -31,6 +31,7 @@ interface SessionContextValue {
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
+const SESSION_REFRESHED_EVENT = 'imovel:session-refreshed';
 
 export function useSession(): SessionContextValue {
   const value = useContext(SessionContext);
@@ -83,19 +84,25 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
     const onDatabaseRestored = () => {
       void refresh().catch(() => undefined);
     };
+    const onSessionRefreshed = (event: Event) => {
+      applySession((event as CustomEvent<SessionInfo>).detail);
+    };
     window.addEventListener('imovel:unauthorized', onUnauthorized);
     window.addEventListener(DATABASE_RESTORED_EVENT, onDatabaseRestored);
+    window.addEventListener(SESSION_REFRESHED_EVENT, onSessionRefreshed);
     return () => {
       active = false;
       window.removeEventListener('imovel:unauthorized', onUnauthorized);
       window.removeEventListener(DATABASE_RESTORED_EVENT, onDatabaseRestored);
+      window.removeEventListener(SESSION_REFRESHED_EVENT, onSessionRefreshed);
     };
-  }, [refresh]);
+  }, [applySession, refresh]);
 
   const login = useCallback(
     async (username: string, password: string) => {
       const pending = pendingRefresh.current;
       if (pending) await pending.catch(() => undefined);
+      await refresh().catch(() => undefined);
       const info = await api<SessionInfo>('/api/login', {
         method: 'POST',
         json: { username, password },
@@ -104,7 +111,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
       applySession(info);
       setLoading(false);
     },
-    [applySession],
+    [applySession, refresh],
   );
 
   const logout = useCallback(async () => {
@@ -311,6 +318,7 @@ async function refreshSession(): Promise<SessionInfo> {
   const info = await api<SessionInfo>('/api/session');
   setCsrfToken(info.csrf);
   setDatabaseEpoch(info.database_epoch);
+  window.dispatchEvent(new CustomEvent<SessionInfo>(SESSION_REFRESHED_EVENT, { detail: info }));
   return info;
 }
 
@@ -334,8 +342,8 @@ async function postQueuedDecision(
 
 function classifyDecisionError(error: unknown, attempt: number): DecisionFailure {
   if (!(error instanceof ApiError)) return 'retry';
-  if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE && attempt === 0) {
-    return 'refreshed';
+  if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE) {
+    return attempt === 0 ? 'refreshed' : 'retry';
   }
   if (error.status === 409 && error.message === 'banco de dados restaurado') return 'stale';
   if ([400, 403, 404, 409, 422].includes(error.status)) return 'rejected';

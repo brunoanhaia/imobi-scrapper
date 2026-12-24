@@ -120,6 +120,7 @@ class NaventScraper(BrowserScraper):
         for price_node in prices:
             card = _card_of(price_node)
             if card is None:
+                self.complete = False
                 continue
             raw = self._parse_card(card, price_node, config)
             if raw is not None:

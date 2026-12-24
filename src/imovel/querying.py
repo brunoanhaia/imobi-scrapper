@@ -59,12 +59,17 @@ def _decimal(value: str | None) -> Decimal | None:
     # the database driver (Postgres rejects them and SQLite can overflow).
     return max(-MAX_FILTER_DECIMAL, min(number, MAX_FILTER_DECIMAL))
 
-def _canonical(value: Decimal) -> str:
-    """Keep a three-digit fraction distinct from a localized thousands group."""
+def _decimal_text(value: Decimal) -> str:
+    """Serialize a Decimal for JSON/forms, keeping a three-digit fraction distinct."""
     raw = str(value)
     if len(raw.partition(".")[2]) == 3 and "E" not in raw:
         raw += "0"
-    return quote(raw)
+    return raw
+
+
+def _canonical(value: Decimal) -> str:
+    """URL-encode ``_decimal_text`` for query strings."""
+    return quote(_decimal_text(value))
 
 
 def _bedrooms(value: str | None) -> int | None:

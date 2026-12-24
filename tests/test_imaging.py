@@ -531,3 +531,59 @@ def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
     assert errors == []
     assert len(results) == 2
     assert len(calls) == 1
+
+
+def test_avif_accepts_compatible_brand_and_rejects_unknown_ftyp():
+    """MA1B major brand with avif in compatible brands passes; heic-only fails."""
+    from imovel.imaging import _magic_matches
+
+    avif = b"\x00\x00\x00\x20ftypMA1B\x00\x00\x00\x00mif1miafMA1Bavif"
+    heic = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+    assert _magic_matches("image/avif", avif) is True
+    assert _magic_matches("image/avif", heic) is False
+
+
+def test_singleflight_waiters_get_result_when_cache_write_fails(tmp_path: Path, monkeypatch):
+    """Waiters receive the leader's result even if persisting it to disk failed."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        started.set()
+        release.wait(2)
+        return httpx2.Response(200, headers={"Content-Type": "image/png"}, content=PAYLOAD)
+
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=httpx2.MockTransport(handler),
+    )
+
+    def failing_write(*_args, **_kwargs) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(proxy, "_atomic_write", failing_write)
+    results: list[tuple[bytes, str]] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            results.append(proxy.fetch("https://cdn.example.com/same.png"))
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    first = threading.Thread(target=worker)
+    first.start()
+    assert started.wait(2)
+    second = threading.Thread(target=worker)
+    second.start()
+    time.sleep(0.05)
+    release.set()
+    first.join(2)
+    second.join(2)
+
+    assert errors == []
+    assert results == [(PAYLOAD, "image/png"), (PAYLOAD, "image/png")]
+    assert len(calls) == 1

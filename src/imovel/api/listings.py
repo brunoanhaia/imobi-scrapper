@@ -14,7 +14,7 @@ from ..db import session_scope
 from ..health import banner_message, source_health
 from ..links import PLAIN_HTTP_TYPES, apply_probe, link_is_fresh, probe_status
 from ..models import Listing
-from ..querying import Filters, _canonical
+from ..querying import Filters, _decimal_text
 from ..web.queries import fetch_cards, fetch_deck, filter_options
 from ..web.state import MAX_PAGE
 from .common import ensure_auth, settings_of
@@ -27,13 +27,13 @@ LIST_MODES = {"novos", "yes", "maybe", "no", "todos"}
 
 def _filters_payload(filters: Filters) -> dict:
     return {
-        "min_price": _canonical(filters.min_price) if filters.min_price is not None else None,
-        "max_price": _canonical(filters.max_price) if filters.max_price is not None else None,
+        "min_price": _decimal_text(filters.min_price) if filters.min_price is not None else None,
+        "max_price": _decimal_text(filters.max_price) if filters.max_price is not None else None,
         "bedrooms": filters.bedrooms,
         "parking": filters.parking,
-        "area_min": _canonical(filters.area_min) if filters.area_min is not None else None,
-        "land_min": _canonical(filters.land_min) if filters.land_min is not None else None,
-        "max_ppm2": _canonical(filters.max_ppm2) if filters.max_ppm2 is not None else None,
+        "area_min": _decimal_text(filters.area_min) if filters.area_min is not None else None,
+        "land_min": _decimal_text(filters.land_min) if filters.land_min is not None else None,
+        "max_ppm2": _decimal_text(filters.max_ppm2) if filters.max_ppm2 is not None else None,
         "property_type": filters.property_type,
         "source_id": filters.source_id,
         "q": filters.q,
