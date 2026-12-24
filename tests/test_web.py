@@ -182,7 +182,8 @@ def test_admin_can_disable_app_login_while_admin_areas_stay_protected(client, se
 
     with session_scope(settings) as db:
         row = db.get(AppSetting, 1)
-        assert row is not None and row.require_login is True
+        assert row is not None
+        assert row.require_login is True
         row.require_login = False
 
     session = client.get("/api/session").json()

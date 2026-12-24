@@ -314,40 +314,50 @@ async function refreshSession(): Promise<SessionInfo> {
   return info;
 }
 
+type QueueOutcome = 'sent' | 'rejected' | 'retry' | 'skipped' | 'stale';
+type DecisionFailure = 'refreshed' | 'rejected' | 'stale' | 'retry';
+
+async function postQueuedDecision(
+  item: QueuedDecision,
+  databaseEpoch: string,
+): Promise<'sent' | 'skipped' | 'stale'> {
+  return runListingMutation(item.id, async () => {
+    if (item.epoch && databaseEpoch && item.epoch !== databaseEpoch) return 'stale';
+    if (!queueContainsDecision(item)) return 'skipped';
+    await api(`/api/listings/${item.id}/triage`, {
+      method: 'POST',
+      json: { decision: item.decision, database_epoch: item.epoch ?? '' },
+    });
+    return 'sent';
+  });
+}
+
+function classifyDecisionError(error: unknown, attempt: number): DecisionFailure {
+  if (!(error instanceof ApiError)) return 'retry';
+  if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE && attempt === 0) {
+    return 'refreshed';
+  }
+  if (error.status === 409 && error.message === 'banco de dados restaurado') return 'stale';
+  if ([400, 403, 404, 409, 422].includes(error.status)) return 'rejected';
+  return 'retry';
+}
+
 async function sendQueuedDecision(
   item: QueuedDecision,
   databaseEpoch: string,
   attempt = 0,
-): Promise<'sent' | 'rejected' | 'retry' | 'skipped' | 'stale'> {
+): Promise<QueueOutcome> {
   try {
-    return await runListingMutation(
-      item.id,
-      async (): Promise<'sent' | 'skipped' | 'stale'> => {
-        if (item.epoch && databaseEpoch && item.epoch !== databaseEpoch) return 'stale';
-        if (!queueContainsDecision(item)) return 'skipped';
-        await api(`/api/listings/${item.id}/triage`, {
-          method: 'POST',
-          json: { decision: item.decision, database_epoch: item.epoch ?? '' },
-        });
-        return 'sent';
-      },
-    );
+    return await postQueuedDecision(item, databaseEpoch);
   } catch (error) {
-    if (error instanceof ApiError) {
-      if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE && attempt === 0) {
-        try {
-          const info = await refreshSession();
-          return await sendQueuedDecision(item, info.database_epoch, 1);
-        } catch {
-          return 'retry';
-        }
-      }
-      if (error.status === 409 && error.message === 'banco de dados restaurado') {
-        return 'stale';
-      }
-      if ([400, 403, 404, 409, 422].includes(error.status)) return 'rejected';
+    const failure = classifyDecisionError(error, attempt);
+    if (failure !== 'refreshed') return failure;
+    try {
+      const info = await refreshSession();
+      return await sendQueuedDecision(item, info.database_epoch, 1);
+    } catch {
+      return 'retry';
     }
-    return 'retry';
   }
 }
 

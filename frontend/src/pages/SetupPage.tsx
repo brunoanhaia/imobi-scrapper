@@ -62,7 +62,7 @@ export function SetupPage() {
             label="Usuário"
             required
             value={username}
-            slotProps={{ htmlInput: { minLength: 3, maxLength: 64, pattern: '[A-Za-z0-9_.\\-]+' } }}
+            slotProps={{ htmlInput: { minLength: 3, maxLength: 64, pattern: String.raw`[A-Za-z0-9_.\-]+` } }}
             onChange={(event) => {
               setUsername(event.target.value);
             }}

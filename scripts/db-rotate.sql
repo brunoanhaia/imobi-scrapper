@@ -1,12 +1,13 @@
 -- Applied by scripts/db-entrypoint.sh after the server is ready. The wrapper injects the
 -- bootstrap/app passwords as psql variables, so the secrets never reach the command line.
 ALTER ROLE :"bootstrap_user" WITH PASSWORD :'bootstrap_password';
+\set app_user_sql :'app_user'
 
 SELECT format(
     'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE',
-    :'app_user'
+    :app_user_sql
 )
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :app_user_sql)
 \gexec
 
 ALTER ROLE :"app_user"
@@ -25,7 +26,7 @@ SELECT format(
     END,
     n.nspname,
     c.relname,
-    :'app_user'
+    :app_user_sql
 )
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace

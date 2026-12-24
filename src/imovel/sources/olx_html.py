@@ -46,6 +46,18 @@ class OlxScraper(BrowserScraper):
         separator = "&" if "?" in base else "?"
         return f"{base}{separator}{config.page_param}={page}"
 
+    def _mark_no_cards(self, url: str, page: int) -> None:
+        """Log an empty page; only the first page means the whole source is empty."""
+        if page == 1:
+            self.complete = False
+        self.log.warning("no cards at %s (page %s)", url, page)
+
+    def _page_items(self, cards, config: OlxConfig) -> Iterator[RawListing]:
+        for card in cards:
+            raw = self._parse_card(card, config)
+            if raw is not None:
+                yield raw
+
     def fetch(self) -> Iterator[RawListing]:
         config = self.olx_config
         self.open_browser()
@@ -55,23 +67,15 @@ class OlxScraper(BrowserScraper):
                 self.log.info("fetching %s", url)
                 html = self.fetch_html(url, wait_for=CARD_SELECTOR)
                 if html is None:
-                    break
+                    return
                 cards = HTMLParser(html).css(CARD_SELECTOR)
                 if not cards:
-                    if page == 1:
-                        self.complete = False
-                    self.log.warning("no cards at %s (page %s)", url, page)
-                    break
-
-                for card in cards:
-                    raw = self._parse_card(card, config)
-                    if raw is not None:
-                        yield raw
-
+                    self._mark_no_cards(url, page)
+                    return
+                yield from self._page_items(cards, config)
                 if len(cards) < config.items_per_page:
-                    break
-            else:
-                self.complete = False
+                    return
+            self.complete = False
         finally:
             self.close_browser()
 

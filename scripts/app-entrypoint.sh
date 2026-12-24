@@ -23,6 +23,8 @@ if [ -n "${APP_DB_USER:-}" ] && [ -n "${APP_DB_PASSWORD:-}" ]; then
             candidate="${candidate%%\?*}"
             [ -n "$candidate" ] && db_name="$candidate"
             ;;
+        *)
+            ;;
     esac
     [ -n "$db_name" ] || db_name="imovel"
 

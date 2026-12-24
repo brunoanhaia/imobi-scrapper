@@ -324,35 +324,37 @@ def _one_shot_get(
     url: str, settings: Settings, transport: httpx2.BaseTransport | None = None
 ) -> httpx2.Response:
     """Fetch without a caller-owned client, bounding the body while the client is open."""
-    with httpx2.Client(
-        headers={
-            "User-Agent": settings.user_agent,
-            "Accept-Language": "pt-BR,pt;q=0.9",
-        },
-        follow_redirects=False,
-        timeout=getattr(settings, "request_timeout", 40.0),
-        transport=transport if transport is not None else PinnedTransport(),
-        event_hooks=guarded_event_hooks(),
-    ) as client:
-        with stream_with_redirects(client, "GET", url) as response:
-            status = response.status_code
-            if status != 200:
-                return httpx2.Response(status, request=response.request, content=b"")
-            if not _textual(response.headers.get("content-type", "")):
-                raise DetailFetchError(f"non-html response for {url}")
-            try:
-                body = read_bounded(response, DETAIL_MAX_BYTES)
-            except BodyLimitExceeded:
-                raise DetailFetchError(
-                    f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}"
-                ) from None
-            headers = [
-                (key, value)
-                for key, value in response.headers.raw
-                if key.lower()
-                not in {b"content-encoding", b"content-length", b"transfer-encoding"}
-            ]
-            return httpx2.Response(status, headers=headers, content=body, request=response.request)
+    with (
+        httpx2.Client(
+            headers={
+                "User-Agent": settings.user_agent,
+                "Accept-Language": "pt-BR,pt;q=0.9",
+            },
+            follow_redirects=False,
+            timeout=getattr(settings, "request_timeout", 40.0),
+            transport=transport if transport is not None else PinnedTransport(),
+            event_hooks=guarded_event_hooks(),
+        ) as client,
+        stream_with_redirects(client, "GET", url) as response,
+    ):
+        status = response.status_code
+        if status != 200:
+            return httpx2.Response(status, request=response.request, content=b"")
+        if not _textual(response.headers.get("content-type", "")):
+            raise DetailFetchError(f"non-html response for {url}")
+        try:
+            body = read_bounded(response, DETAIL_MAX_BYTES)
+        except BodyLimitExceeded:
+            raise DetailFetchError(
+                f"response exceeds {DETAIL_MAX_BYTES} bytes for {url}"
+            ) from None
+        headers = [
+            (key, value)
+            for key, value in response.headers.raw
+            if key.lower()
+            not in {b"content-encoding", b"content-length", b"transfer-encoding"}
+        ]
+        return httpx2.Response(status, headers=headers, content=body, request=response.request)
 
 
 def _textual(content_type: str) -> bool:

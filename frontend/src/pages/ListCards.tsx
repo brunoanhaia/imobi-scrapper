@@ -44,7 +44,15 @@ function SkeletonGrid() {
   );
 }
 
-function CardsGridWrapper({ cards, busyIds, onDecide }: { cards: Card[]; busyIds: Set<number>; onDecide: Callback<[Card, TriageDecision]> }) {
+function CardsGridWrapper({
+  cards,
+  busyIds,
+  onDecide,
+}: Readonly<{
+  cards: Card[];
+  busyIds: Set<number>;
+  onDecide: Callback<[Card, TriageDecision]>;
+}>) {
   return (
     <Box sx={cardsGridSx}>
       <CardsGrid cards={cards} busyIds={busyIds} onDecide={onDecide} />
@@ -52,7 +60,10 @@ function CardsGridWrapper({ cards, busyIds, onDecide }: { cards: Card[]; busyIds
   );
 }
 
-function EmptyState({ filtersEmpty, onClearFilters }: { filtersEmpty: boolean; onClearFilters: () => void }) {
+function EmptyState({
+  filtersEmpty,
+  onClearFilters,
+}: Readonly<{ filtersEmpty: boolean; onClearFilters: () => void }>) {
   const action = filtersEmpty ? (
     <Button variant="contained" component={RouterLink} to="/deck">Ir para o deck</Button>
   ) : (

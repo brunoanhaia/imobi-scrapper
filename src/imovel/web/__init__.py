@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ..admin_account import SetupState, initialize_setup
 from ..app_settings import ensure_app_settings
-from ..auth import LoginLimiter
+from ..auth import LoginLimiter, SharedLoginLimiter
 from ..backup import BackupManager
 from ..config import Settings
 from ..imaging import ImageProxy
@@ -229,7 +229,7 @@ def _security_headers(settings: Settings):
 def build_web(
     app: FastAPI,
     settings: Settings,
-    login_limiter: LoginLimiter | None = None,
+    login_limiter: LoginLimiter | SharedLoginLimiter | None = None,
     session_epoch: SessionEpoch | None = None,
     setup_state: SetupState | None = None,
 ) -> None:

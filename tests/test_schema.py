@@ -104,7 +104,8 @@ def test_alembic_first_seed_works_on_an_empty_database(tmp_path):
     command.upgrade(config, "head")
     with session_scope(settings) as session:
         row = session.get(AppSetting, 1)
-        assert row is not None and row.require_login is True
+        assert row is not None
+        assert row.require_login is True
     stats = seed(settings)
 
     assert stats["criteria_created"] == 1

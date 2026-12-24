@@ -207,6 +207,21 @@ export function useTriageActions(
     }
   }, [adjustBusy, isActive, listingId, setData, showToast]);
 
+  const handleDecideError = (err: unknown, decision: TriageDecision) => {
+    if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
+      const saved = enqueue(listingId, decision);
+      if (saved && isActive()) updateTriage({ seen: true, interested: decision });
+      showToast(
+        saved
+          ? 'Sem conexão — decisão guardada, envio quando voltar'
+          : 'Sem conexão — não foi possível guardar a decisão.',
+        { tone: 'offline' },
+      );
+      return;
+    }
+    showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
+  };
+
   const decide = async (decision: TriageDecision) => {
     adjustBusy(1);
     try {
@@ -224,16 +239,7 @@ export function useTriageActions(
       updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
-        if (enqueue(listingId, decision)) {
-          if (isActive()) updateTriage({ seen: true, interested: decision });
-          showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
-        } else {
-          showToast('Sem conexão — não foi possível guardar a decisão.', { tone: 'offline' });
-        }
-      } else {
-        showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
-      }
+      handleDecideError(err, decision);
     } finally {
       adjustBusy(-1);
     }

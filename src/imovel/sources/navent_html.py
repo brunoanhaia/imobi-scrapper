@@ -110,6 +110,21 @@ class NaventScraper(BrowserScraper):
             return None
         return f"{base[:-5]}-{config.page_param}-{page}.html"
 
+    def _mark_empty_page(self, tree, url: str, page: int) -> None:
+        """Log an empty page; a real empty-results marker keeps the run complete."""
+        if not empty_results(tree):
+            self.complete = False
+        self.log.warning("no cards at %s (page %s)", url, page)
+
+    def _page_items(self, prices, config: NaventConfig) -> Iterator[RawListing]:
+        for price_node in prices:
+            card = _card_of(price_node)
+            if card is None:
+                continue
+            raw = self._parse_card(card, price_node, config)
+            if raw is not None:
+                yield raw
+
     def fetch(self) -> Iterator[RawListing]:
         config = self.navent_config
         self.open_browser()
@@ -118,31 +133,20 @@ class NaventScraper(BrowserScraper):
                 url = self._page_url(page)
                 if url is None:
                     self.complete = False
-                    break
+                    return
                 self.log.info("fetching %s", url)
                 html = self.fetch_html(url, wait_for=PRICE_SELECTOR)
                 if html is None:
-                    break
+                    return
                 tree = HTMLParser(html)
                 prices = tree.css(PRICE_SELECTOR)
                 if not prices:
-                    if not empty_results(tree):
-                        self.complete = False
-                    self.log.warning("no cards at %s (page %s)", url, page)
-                    break
-
-                for price_node in prices:
-                    card = _card_of(price_node)
-                    if card is None:
-                        continue
-                    raw = self._parse_card(card, price_node, config)
-                    if raw is not None:
-                        yield raw
-
+                    self._mark_empty_page(tree, url, page)
+                    return
+                yield from self._page_items(prices, config)
                 if len(prices) < config.items_per_page:
-                    break
-            else:
-                self.complete = False
+                    return
+            self.complete = False
         finally:
             self.close_browser()
 

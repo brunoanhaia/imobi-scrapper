@@ -471,20 +471,22 @@ def test_content_length_above_the_cap_is_rejected_before_reading(tmp_path: Path)
 def test_rejects_disallowed_content_type_and_mismatched_magic_bytes(tmp_path: Path) -> None:
     """Only raster MIME types are proxied and the bytes must match the declared type."""
     png_transport = make_image_transport(content=b"GIF89a-not-a-png", content_type="image/png")
+    png_proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path / "magic-cache",
+        transport=png_transport,
+    )
     with pytest.raises(ImageUnavailable):
-        ImageProxy(
-            make_settings(),
-            cache_dir=tmp_path / "magic-cache",
-            transport=png_transport,
-        ).fetch("https://cdn.example.com/a.png")
+        png_proxy.fetch("https://cdn.example.com/a.png")
 
     svg_transport = make_image_transport(content=b"<svg/>", content_type="image/svg+xml")
+    svg_proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path / "svg-cache",
+        transport=svg_transport,
+    )
     with pytest.raises(ImageUnavailable):
-        ImageProxy(
-            make_settings(),
-            cache_dir=tmp_path / "svg-cache",
-            transport=svg_transport,
-        ).fetch("https://cdn.example.com/a.svg")
+        svg_proxy.fetch("https://cdn.example.com/a.svg")
 
     assert not list((tmp_path / "magic-cache").glob("*.bin"))
     assert not list((tmp_path / "svg-cache").glob("*.bin"))
