@@ -377,10 +377,13 @@ function classifyDecisionError(error: unknown, attempt: number): DecisionFailure
     return attempt === 0 ? 'refreshed' : 'retry';
   }
   if (error.status === 409 && error.message === 'banco de dados restaurado') return 'stale';
-  if (error.status === 422) return 'rejected';
-  if (error.status === 404 && error.message === LISTING_NOT_FOUND_MESSAGE) return 'rejected';
-  if (error.status === 400 && error.message === INVALID_DECISION_MESSAGE) return 'rejected';
-  return 'retry';
+  return isTriagedDecisionFailure(error) ? 'rejected' : 'retry';
+}
+
+function isTriagedDecisionFailure(error: ApiError): boolean {
+  if (error.status === 422) return true;
+  if (error.status === 404 && error.message === LISTING_NOT_FOUND_MESSAGE) return true;
+  return error.status === 400 && error.message === INVALID_DECISION_MESSAGE;
 }
 
 async function sendQueuedDecision(

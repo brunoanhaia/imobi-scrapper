@@ -2314,7 +2314,8 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
     assert "async function refreshSession" in source
     assert "const INVALID_DECISION_MESSAGE = 'decisão inválida';" in source
     assert "const LISTING_NOT_FOUND_MESSAGE = 'imóvel não encontrado';" in source
-    assert "if (error.status === 422) return 'rejected';" in source
+    assert "function isTriagedDecisionFailure(error: ApiError): boolean" in source
+    assert "if (error.status === 422) return true;" in source
     assert "error.status === 404 && error.message === LISTING_NOT_FOUND_MESSAGE" in source
     assert "error.status === 400 && error.message === INVALID_DECISION_MESSAGE" in source
     assert "return await sendQueuedDecision(item, info.database_epoch, 1)" in source
