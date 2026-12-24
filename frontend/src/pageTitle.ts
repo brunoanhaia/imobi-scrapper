@@ -1,15 +1,15 @@
-const PAGE_TITLES: Record<string, string> = {
-  '/novos': 'Novos',
-  '/interessados': 'Interessados',
-  '/talvez': 'Talvez',
-  '/descartados': 'Descartados',
-  '/deck': 'Deck',
-  '/backup': 'Backup',
-  '/status': 'Status',
-  '/configuracoes/telegram': 'Telegram',
-  '/login': 'Entrar',
-  '/setup': 'Configuração',
-};
+const PAGE_TITLES = new Map<string, string>([
+  ['/novos', 'Novos'],
+  ['/interessados', 'Interessados'],
+  ['/talvez', 'Talvez'],
+  ['/descartados', 'Descartados'],
+  ['/deck', 'Deck'],
+  ['/backup', 'Backup'],
+  ['/status', 'Status'],
+  ['/configuracoes/telegram', 'Telegram'],
+  ['/login', 'Entrar'],
+  ['/setup', 'Configuração'],
+]);
 
 export function appName(city?: string | null): string {
   const trimmed = city?.trim();
@@ -25,7 +25,7 @@ function normalizePath(pathname: string): string {
 
 export function pageTitle(pathname: string, city?: string | null): string {
   const path = normalizePath(pathname);
-  const page = PAGE_TITLES[path] ?? (path.startsWith('/imovel/') ? 'Imóvel' : null);
+  const page = PAGE_TITLES.get(path) ?? (path.startsWith('/imovel/') ? 'Imóvel' : null);
   const app = appName(city);
   return page ? `${page} · ${app}` : app;
 }
