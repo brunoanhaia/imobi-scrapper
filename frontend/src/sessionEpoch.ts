@@ -9,7 +9,7 @@ export interface SessionEpochDeps {
   currentEpoch: () => string;
   markLegacyBaseline: Callback<[string], boolean>;
   reload: () => void;
-  publish: Callback<[SessionSnapshot], void>;
+  publish: Callback<[SessionSnapshot]>;
 }
 
 export type SessionEpochOutcome = 'applied' | 'reloading' | 'blocked';
