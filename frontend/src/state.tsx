@@ -14,11 +14,11 @@ import {
   api,
   ApiError,
   DATABASE_RESTORED_EVENT,
-  epochChanged,
   getDatabaseEpoch,
   setCsrfToken,
   setDatabaseEpoch,
 } from './api';
+import { applySessionEpoch } from './sessionEpoch';
 import { runListingMutation } from './mutations';
 import type { Decision, SessionInfo } from './types';
 import type { Callback } from './callbacks';
@@ -35,6 +35,7 @@ interface SessionContextValue {
 const SessionContext = createContext<SessionContextValue | null>(null);
 const SESSION_REFRESHED_EVENT = 'imovel:session-refreshed';
 let sessionRequestGeneration = 0;
+let epochHandoffBlocked = false;
 
 export function useSession(): SessionContextValue {
   const value = useContext(SessionContext);
@@ -54,10 +55,16 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
   }, []);
 
   const applySession = useCallback((info: SessionInfo) => {
-    if (reloadOnEpochChange(info.database_epoch) !== 'none') return;
-    setCsrfToken(info.csrf);
-    setDatabaseEpoch(info.database_epoch);
-    setSession(info);
+    applySessionEpoch(info, {
+      currentEpoch: getDatabaseEpoch,
+      markLegacyBaseline,
+      reload: () => window.location.reload(),
+      publish: (session) => {
+        setCsrfToken(session.csrf);
+        setDatabaseEpoch(session.database_epoch);
+        setSession(info);
+      },
+    });
   }, []);
 
   const refresh = useCallback(async () => {
@@ -338,9 +345,7 @@ function writeQueue(items: QueuedDecision[]): boolean {
   }
 }
 
-function prepareLegacyQueueForEpochChange(): boolean {
-  const epoch = getDatabaseEpoch();
-  if (!epoch) return true;
+function prepareLegacyQueueForEpochChange(epoch: string): boolean {
   try {
     window.localStorage.setItem(LEGACY_QUEUE_EPOCH_KEY, epoch);
     return true;
@@ -349,11 +354,10 @@ function prepareLegacyQueueForEpochChange(): boolean {
   }
 }
 
-function reloadOnEpochChange(epoch: string): 'none' | 'reload' | 'blocked' {
-  if (!epochChanged(epoch)) return 'none';
-  if (!prepareLegacyQueueForEpochChange()) return 'blocked';
-  window.location.reload();
-  return 'reload';
+function markLegacyBaseline(epoch: string): boolean {
+  const saved = prepareLegacyQueueForEpochChange(epoch);
+  epochHandoffBlocked = !saved;
+  return saved;
 }
 
 function isSameQueuedDecision(entry: QueuedDecision, item: QueuedDecision): boolean {
@@ -372,11 +376,19 @@ async function refreshSession(): Promise<SessionInfo | null> {
   const request = ++sessionRequestGeneration;
   const info = await api<SessionInfo>('/api/session');
   if (sessionRequestGeneration !== request) return null;
-  if (reloadOnEpochChange(info.database_epoch) !== 'none') return null;
-  setCsrfToken(info.csrf);
-  setDatabaseEpoch(info.database_epoch);
-  window.dispatchEvent(new CustomEvent<SessionInfo>(SESSION_REFRESHED_EVENT, { detail: info }));
-  return info;
+  const outcome = applySessionEpoch(info, {
+    currentEpoch: getDatabaseEpoch,
+    markLegacyBaseline,
+    reload: () => window.location.reload(),
+    publish: (session) => {
+      setCsrfToken(session.csrf);
+      setDatabaseEpoch(session.database_epoch);
+      window.dispatchEvent(
+        new CustomEvent<SessionInfo>(SESSION_REFRESHED_EVENT, { detail: info }),
+      );
+    },
+  });
+  return outcome === 'applied' ? info : null;
 }
 
 type QueueOutcome = 'sent' | 'rejected' | 'retry' | 'skipped' | 'stale';
@@ -398,11 +410,9 @@ async function postQueuedDecision(
   });
 }
 
-function classifyDecisionError(error: unknown, attempt: number): DecisionFailure {
+function classifyDecisionError(error: unknown): DecisionFailure {
   if (!(error instanceof ApiError)) return 'retry';
-  if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE) {
-    return attempt === 0 ? 'refreshed' : 'retry';
-  }
+  if (error.status === 400 && error.message === CSRF_EXPIRED_MESSAGE) return 'refreshed';
   if (error.status === 409 && error.message === 'banco de dados restaurado') return 'stale';
   return isTriagedDecisionFailure(error) ? 'rejected' : 'retry';
 }
@@ -416,22 +426,20 @@ function isTriagedDecisionFailure(error: ApiError): boolean {
 async function sendQueuedDecision(
   item: QueuedDecision,
   databaseEpoch: string,
-  attempt = 0,
 ): Promise<QueueOutcome> {
   try {
     return await postQueuedDecision(item, databaseEpoch);
   } catch (error) {
-    const failure = classifyDecisionError(error, attempt);
+    const failure = classifyDecisionError(error);
     if (failure !== 'refreshed') return failure;
-    let info: SessionInfo | null = null;
     try {
-      info = await refreshSession();
+      await refreshSession();
     } catch {
       return 'retry';
     }
-    if (info === null) return 'retry';
-    if (!item.epoch && info.database_epoch !== databaseEpoch) return 'stale';
-    return await sendQueuedDecision(item, info.database_epoch, 1);
+    // Do not blindly resend after CSRF refresh: another tab may have saved a
+    // newer action on this listing. Keep the entry for a later confirmed drain.
+    return 'retry';
   }
 }
 
@@ -461,8 +469,29 @@ interface FlushCounts {
   stale: number;
 }
 
+function queueNeedsEpochConfirmation(queue: QueuedDecision[], databaseEpoch: string): boolean {
+  if (!databaseEpoch) return false;
+  return queue.some((item) => {
+    const itemEpoch = queuedDecisionEpoch(item);
+    return Boolean(itemEpoch && itemEpoch !== databaseEpoch);
+  });
+}
+
+async function confirmQueueEpoch(queue: QueuedDecision[], databaseEpoch: string): Promise<boolean> {
+  if (epochHandoffBlocked) return false;
+  if (!queueNeedsEpochConfirmation(queue, databaseEpoch)) return true;
+  let confirmed: SessionInfo | null = null;
+  try {
+    confirmed = await refreshSession();
+  } catch {
+    return false;
+  }
+  return confirmed !== null && confirmed.database_epoch === databaseEpoch;
+}
+
 async function drainQueue(databaseEpoch: string): Promise<FlushCounts> {
   const counts: FlushCounts = { sent: 0, rejected: 0, stale: 0 };
+  if (!(await confirmQueueEpoch(readQueue(), databaseEpoch))) return counts;
   let queue = readQueue();
   while (queue.length > 0) {
     const item = queue[0];
@@ -519,7 +548,7 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
   const { showToast } = useToast();
 
   const flush = useCallback(async () => {
-    if (flushing.current || !navigator.onLine || !csrf) return;
+    if (epochHandoffBlocked || flushing.current || !navigator.onLine || !csrf) return;
     flushing.current = true;
     let counts: FlushCounts;
     try {

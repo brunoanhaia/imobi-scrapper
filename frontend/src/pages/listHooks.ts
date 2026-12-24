@@ -283,14 +283,14 @@ export function useListActions(
     async (listingId: number) => {
       try {
         let startedAt = Date.now();
-        await runListingMutation(listingId, () => {
+        await runListingMutation(listingId, async () => {
           startedAt = Date.now();
-          return api<TriageResponse>(`/api/listings/${listingId}/undo`, {
+          await api<TriageResponse>(`/api/listings/${listingId}/undo`, {
             method: 'POST',
             json: {},
           });
+          await discardQueuedDecisions(listingId, startedAt);
         });
-        await discardQueuedDecisions(listingId, startedAt);
         notifyListingMutated(listingId);
       } catch (err) {
         showToast(err instanceof ApiError ? err.message : 'Não foi possível desfazer.');
@@ -306,14 +306,15 @@ export function useListActions(
     setBusyIds((prev) => new Set(prev).add(card.id));
     try {
       let startedAt = Date.now();
-      const response = await runListingMutation(card.id, () => {
+      const response = await runListingMutation(card.id, async () => {
         startedAt = Date.now();
-        return api<TriageResponse>(`/api/listings/${card.id}/triage`, {
+        const result = await api<TriageResponse>(`/api/listings/${card.id}/triage`, {
           method: 'POST',
           json: { decision },
         });
+        await discardQueuedDecisions(card.id, startedAt);
+        return result;
       });
-      await discardQueuedDecisions(card.id, startedAt);
       notifyListingMutated(card.id, localOrigin);
       update(response.card);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undo(card.id) });

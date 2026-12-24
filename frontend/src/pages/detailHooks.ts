@@ -226,14 +226,15 @@ export function useTriageActions(
     adjustBusy(1);
     try {
       let startedAt = Date.now();
-      const response = await runListingMutation(listingId, () => {
+      const response = await runListingMutation(listingId, async () => {
         startedAt = Date.now();
-        return api<TriageResponse & { triage: TriageInfo }>(
+        const result = await api<TriageResponse & { triage: TriageInfo }>(
           `/api/listings/${listingId}/triage`,
           { method: 'POST', json: { decision } },
         );
+        await discardQueuedDecisions(listingId, startedAt);
+        return result;
       });
-      await discardQueuedDecisions(listingId, startedAt);
       notifyListingMutated(listingId);
       if (!isActive()) return;
       updateTriage(response.triage);

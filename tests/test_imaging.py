@@ -499,7 +499,7 @@ def _gated_image_transport(
     def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
         started.set()
-        release.wait(2)
+        release.wait()
         return httpx2.Response(200, headers={"Content-Type": "image/png"}, content=PAYLOAD)
 
     return httpx2.MockTransport(handler)
@@ -530,13 +530,17 @@ def _run_two_concurrent_fetches(
 
     first = threading.Thread(target=worker)
     first.start()
-    assert started.wait(2)
-    second = threading.Thread(target=worker)
-    second.start()
-    assert joined.wait(2)
-    release.set()
-    first.join(2)
-    second.join(2)
+    second: threading.Thread | None = None
+    try:
+        assert started.wait(2)
+        second = threading.Thread(target=worker)
+        second.start()
+        assert joined.wait(2)
+    finally:
+        release.set()
+        first.join(5)
+        if second is not None:
+            second.join(5)
     return results, errors
 
 
@@ -608,7 +612,7 @@ def test_singleflight_waiters_count_shared_failure(tmp_path: Path) -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
         started.set()
-        release.wait(2)
+        release.wait()
         return httpx2.Response(404)
 
     proxy = ImageProxy(

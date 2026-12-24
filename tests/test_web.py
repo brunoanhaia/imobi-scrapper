@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import sqlite3
+import subprocess
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -2306,7 +2308,7 @@ def test_login_requires_the_session_csrf_token(client):
 
 
 def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
-    """Queued decisions treat 4xx as permanent and refresh CSRF before one retry."""
+    """Queued decisions reject only triage-proven errors and never blind-retry CSRF."""
     source = (
         Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
     ).read_text(encoding="utf-8")
@@ -2318,9 +2320,10 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
     assert "if (error.status === 422) return true;" in source
     assert "error.status === 404 && error.message === LISTING_NOT_FOUND_MESSAGE" in source
     assert "error.status === 400 && error.message === INVALID_DECISION_MESSAGE" in source
-    assert "return await sendQueuedDecision(item, info.database_epoch, 1)" in source
+    assert "sendQueuedDecision(item, info.database_epoch, 1)" not in source
+    assert "function classifyDecisionError(error: unknown): DecisionFailure" in source
+    assert "if (failure !== 'refreshed') return failure;" in source
     assert "if (sessionRequestGeneration !== request) return null;" in source
-    assert "if (!item.epoch && info.database_epoch !== databaseEpoch) return 'stale';" in source
     assert "const currentEpoch = getDatabaseEpoch() || databaseEpoch;" in source
     assert "if (!item.epoch && currentEpoch !== databaseEpoch) {" in source
     api = (
@@ -2330,24 +2333,71 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
 
 
 def test_epoch_change_reloads_before_publishing_the_new_session():
-    """A restore reload publishes no new epoch and records the legacy baseline first."""
-    root = Path(__file__).resolve().parents[1] / "frontend/src"
-    api = (root / "api.ts").read_text(encoding="utf-8")
-    state = (root / "state.tsx").read_text(encoding="utf-8")
-    assert "export function epochChanged(epoch: string): boolean" in api
-    assert "function prepareLegacyQueueForEpochChange(): boolean" in state
-    assert "if (!epochChanged(epoch)) return 'none';" in state
-    assert "if (!prepareLegacyQueueForEpochChange()) return 'blocked';" in state
-    assert "window.location.reload();" in state
-    assert "window.localStorage.setItem(LEGACY_QUEUE_EPOCH_KEY, epoch);" in state
+    """A different session epoch asks for a reload without publishing token/epoch."""
+    root = Path(__file__).resolve().parents[1]
+    module = (root / "frontend/src/sessionEpoch.ts").as_uri()
+    script = f"""
+import assert from 'node:assert/strict';
+import {{ applySessionEpoch }} from {json.dumps(module)};
+
+const calls = [];
+let epoch = 'A';
+let csrf = 'old-token';
+const deps = {{
+  currentEpoch: () => epoch,
+  markLegacyBaseline: (value) => {{
+    calls.push(`baseline:${{value}}`);
+    return true;
+  }},
+  reload: () => calls.push('reload'),
+  publish: (info) => {{
+    calls.push(`publish:${{info.database_epoch}}:${{info.csrf}}`);
+    epoch = info.database_epoch;
+    csrf = info.csrf;
+  }},
+}};
+
+assert.equal(applySessionEpoch({{ database_epoch: 'B', csrf: 'new-token' }}, deps), 'reloading');
+assert.deepEqual(calls, ['baseline:A', 'reload']);
+assert.equal(epoch, 'A');
+assert.equal(csrf, 'old-token');
+
+calls.length = 0;
+assert.equal(applySessionEpoch({{ database_epoch: 'A', csrf: 'fresh-token' }}, deps), 'applied');
+assert.deepEqual(calls, ['publish:A:fresh-token']);
+assert.equal(csrf, 'fresh-token');
+
+calls.length = 0;
+const blocked = {{ ...deps, markLegacyBaseline: () => false }};
+assert.equal(applySessionEpoch({{ database_epoch: 'B', csrf: 'new-token' }}, blocked), 'blocked');
+assert.deepEqual(calls, []);
+assert.equal(epoch, 'A');
+"""
+    result = subprocess.run(
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_blocked_or_foreign_epoch_queue_drain_requires_server_confirmation():
+    """A blocked tab does not drain and mismatched epochs are confirmed before deletion."""
+    state = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "let epochHandoffBlocked = false;" in state
+    assert "epochHandoffBlocked = !saved;" in state
+    assert "if (epochHandoffBlocked) return false;" in state
+    assert "if (epochHandoffBlocked || flushing.current" in state
+    assert "queueNeedsEpochConfirmation(queue, databaseEpoch)" in state
+    assert "return confirmed !== null && confirmed.database_epoch === databaseEpoch;" in state
+    assert "if (!(await confirmQueueEpoch(readQueue(), databaseEpoch))) return counts;" in state
     assert "window.localStorage.removeItem(QUEUE_KEY)" not in state
     assert "writeQueue(tagged)" not in state
-    assert "queue.filter((item) => item.epoch)" not in state
-    assert "function queuedDecisionEpoch(item: QueuedDecision): string" in state
-    assert "const itemEpoch = queuedDecisionEpoch(item);" in state
-    assert "if (itemEpoch && databaseEpoch && itemEpoch !== databaseEpoch) return 'stale';" in state
-    assert "if (reloadOnEpochChange(info.database_epoch) !== 'none') return;" in state
-    assert "if (reloadOnEpochChange(info.database_epoch) !== 'none') return null;" in state
+    assert "window.localStorage.setItem(LEGACY_QUEUE_EPOCH_KEY, epoch);" in state
 
 
 def test_queue_read_modify_write_is_serialized_across_tabs():

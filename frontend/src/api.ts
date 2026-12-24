@@ -16,9 +16,6 @@ export function getDatabaseEpoch(): string {
   return databaseEpoch;
 }
 
-export function epochChanged(epoch: string): boolean {
-  return Boolean(databaseEpoch && epoch && databaseEpoch !== epoch);
-}
 
 export class ApiError extends Error {
   status: number;
