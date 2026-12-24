@@ -34,14 +34,6 @@ class BrowserScraper(Scraper):
             self._browser.__exit__(None, None, None)
             self._browser = None
 
-    def _page_url(self, page: int) -> str | None:
-        """Return the URL for ``page`` (implemented by subclasses)."""
-        raise NotImplementedError
-
-    def _parse_card(self, card, config: object) -> RawListing | None:
-        """Parse one card into a listing (implemented by subclasses)."""
-        raise NotImplementedError
-
     def _fetch_card_pages(
         self, config: object, card_selector: str, items_per_page: int
     ) -> Iterator[RawListing]:
@@ -52,28 +44,37 @@ class BrowserScraper(Scraper):
         finally:
             self.close_browser()
 
+    def _load_page_cards(
+        self, url: str, page: int, card_selector: str
+    ) -> list | None:
+        """Fetch a page and return its cards, or None when pagination stops here."""
+        html = self.fetch_html(url, wait_for=card_selector)
+        if html is None:
+            return None
+        tree = HTMLParser(html)
+        cards = tree.css(card_selector)
+        if cards:
+            return cards
+        if not empty_results(tree):
+            self.complete = False
+        self.log.warning("no cards at %s (page %s)", url, page)
+        return None
+
     def _iter_card_pages(
         self, config: object, card_selector: str, items_per_page: int
     ) -> Iterator[RawListing]:
         """Iterate card pages; an unconfirmed empty page marks the run incomplete."""
         for page in range(1, self.max_pages + 1):
-            url = self._page_url(page)
+            url = self._page_url(page)  # type: ignore[attr-defined]
             if url is None:
                 self.complete = False
                 return
             self.log.info("fetching %s", url)
-            html = self.fetch_html(url, wait_for=card_selector)
-            if html is None:
-                return
-            tree = HTMLParser(html)
-            cards = tree.css(card_selector)
-            if not cards:
-                if not empty_results(tree):
-                    self.complete = False
-                self.log.warning("no cards at %s (page %s)", url, page)
+            cards = self._load_page_cards(url, page, card_selector)
+            if cards is None:
                 return
             for card in cards:
-                raw = self._parse_card(card, config)
+                raw = self._parse_card(card, config)  # type: ignore[attr-defined]
                 if raw is not None:
                     yield raw
             if len(cards) < items_per_page:
