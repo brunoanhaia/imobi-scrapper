@@ -14,7 +14,7 @@ export function DetailHeader({
 }>) {
   const { listing, triage } = data;
   const { session } = useSession();
-  const place = listing.neighborhood ?? listing.city ?? session?.city;
+  const place = listing.neighborhood ?? session?.city ?? listing.city;
   return (
     <>
       <Typography variant="h4" component="h1" sx={{ mt: 1 }}>

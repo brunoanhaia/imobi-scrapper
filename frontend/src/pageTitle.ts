@@ -16,8 +16,14 @@ export function appName(city?: string | null): string {
   return trimmed ? `Imóveis ${trimmed}` : 'Imóveis';
 }
 
+function normalizePath(pathname: string): string {
+  const trimmed = pathname.toLowerCase().replace(/\/+$/, '');
+  return trimmed || '/';
+}
+
 export function pageTitle(pathname: string, city?: string | null): string {
-  const page = PAGE_TITLES[pathname] ?? (pathname.startsWith('/imovel/') ? 'Imóvel' : null);
+  const path = normalizePath(pathname);
+  const page = PAGE_TITLES[path] ?? (path.startsWith('/imovel/') ? 'Imóvel' : null);
   const app = appName(city);
   return page ? `${page} · ${app}` : app;
 }

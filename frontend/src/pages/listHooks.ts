@@ -230,7 +230,7 @@ export function useBulkActions(
     try {
       const result = await api<BulkApplyResult>('/api/bulk/apply', {
         method: 'POST',
-        json: { q: data.query, token: bulkPreview.token, decision: bulkPreview.decision },
+        json: { q: bulkPreview.q, token: bulkPreview.token, decision: bulkPreview.decision },
       });
       setBulkPreview(null);
       const noun = result.applied === 1 ? 'imóvel' : 'imóveis';

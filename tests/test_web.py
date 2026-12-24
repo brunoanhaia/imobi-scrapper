@@ -2599,7 +2599,7 @@ def test_session_and_ui_use_the_configured_city(client):
     assert "appName(city)" in sources["src/components/AuthLayout.tsx"]
     assert "city={session?.city}" in sources["src/pages/LoginPage.tsx"]
     assert "city={session?.city}" in sources["src/pages/SetupPage.tsx"]
-    assert "listing.city ?? session?.city" in sources["src/pages/DetailHeader.tsx"]
+    assert "listing.neighborhood ?? session?.city ?? listing.city" in sources["src/pages/DetailHeader.tsx"]
     assert "Rio Claro" not in sources["index.html"]
 
 
@@ -2632,6 +2632,11 @@ assert.equal(pageTitle('/status', 'Campinas'), 'Status · Imóveis Campinas');
 assert.equal(pageTitle('/login', 'Campinas'), 'Entrar · Imóveis Campinas');
 assert.equal(pageTitle('/imovel/42', 'Campinas'), 'Imóvel · Imóveis Campinas');
 assert.equal(pageTitle('/outra', ''), 'Imóveis');
+assert.equal(pageTitle('/novos/', 'Campinas'), 'Novos · Imóveis Campinas');
+assert.equal(pageTitle('/Novos/', 'Campinas'), 'Novos · Imóveis Campinas');
+assert.equal(pageTitle('/IMOVEL/42/', 'Campinas'), 'Imóvel · Imóveis Campinas');
+assert.equal(pageTitle('/Configuracoes/Telegram/', 'Campinas'), 'Telegram · Imóveis Campinas');
+assert.equal(pageTitle('/', 'Campinas'), 'Imóveis Campinas');
 """
     result = subprocess.run(  # nosec B603, B607 - fixed Node executable and literal script
         ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
@@ -2674,6 +2679,8 @@ def test_bulk_conflict_requires_matching_filters_and_panel_guards_missing_payloa
         Path(__file__).resolve().parents[1] / "frontend/src/pages/BulkPreviewPanel.tsx"
     ).read_text(encoding="utf-8")
     assert "if (!body.token || !body.decision || !isFiltersPayload(filters)) return null;" in hooks
+    assert "q: bulkPreview.q, token: bulkPreview.token, decision: bulkPreview.decision" in hooks
+    assert "q: data.query, token: bulkPreview.token" not in hooks
     assert "if (err instanceof ApiError && err.status === 409) setBulkPreview(null);" in hooks
     assert "const hasFilters = preview.filters !== undefined;" in panel
     assert "Filtros indisponíveis" in panel

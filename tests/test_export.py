@@ -134,11 +134,15 @@ def test_json_export_keeps_photos_as_an_array_and_merges_detail(tmp_path):
     assert first["condo_fee"] == 450.0
     assert first["iptu"] == 120.0
     assert first["area_land"] == 250.0
+    import csv
+    import io
+
     from imovel.export import to_csv
 
     with session_scope(settings) as session:
         csv_body = to_csv(session, Filters())
-    csv_row = next(line for line in csv_body.splitlines() if "https://x/1" in line)
-    assert "450" in csv_row
-    assert "120" in csv_row
-    assert "250" in csv_row
+    reader = csv.DictReader(io.StringIO(csv_body), delimiter=";")
+    csv_row = next(row for row in reader if row["url"] == "https://x/1")
+    assert csv_row["condo_fee"] == "450"
+    assert csv_row["iptu"] == "120"
+    assert csv_row["area_land"] == "250"

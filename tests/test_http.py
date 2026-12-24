@@ -278,3 +278,29 @@ def test_probe_isolates_cookies_and_skips_a_paced_host(settings):
         assert client.probe("https://public.example/a") == 200
         assert client.probe("https://public.example/b") is None
     assert len(calls) == 1
+
+
+def test_probe_isolates_host_slots_during_a_slow_request(settings):
+    """A slow probe on one host must not consume another host's probe slot."""
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(request):
+        if "slow.example" in str(request.url):
+            started.set()
+            release.wait(2)
+        return httpx2.Response(200, content=b"ok")
+
+    with HttpClient(settings, transport=httpx2.MockTransport(handler)) as client:
+        result: list[int | None] = []
+        worker = threading.Thread(
+            target=lambda: result.append(client.probe("https://slow.example/a"))
+        )
+        worker.start()
+        assert started.wait(2)
+        try:
+            assert client.probe("https://fast.example/a") == 200
+        finally:
+            release.set()
+            worker.join(2)
+    assert result == [200]
