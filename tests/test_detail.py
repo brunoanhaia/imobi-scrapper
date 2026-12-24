@@ -331,3 +331,32 @@ def test_svg_title_does_not_become_the_page_title():
 def test_short_relative_photo_path_is_kept():
     html = '<meta property="og:image" content="/img/123.jpg">'
     assert extract_detail(html, DETAIL_URL).photos == ["https://www.chavesnamao.com.br/img/123.jpg"]
+
+
+def test_one_shot_get_checks_textual_content_type_before_reading(settings, monkeypatch):
+    """A non-text response is rejected before read_bounded touches the body."""
+    def fail_read(*_args, **_kwargs):
+        pytest.fail("body must not be read for a non-text content type")
+
+    monkeypatch.setattr(detail, "read_bounded", fail_read)
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(
+            200,
+            headers={"Content-Type": "image/png"},
+            content=b"\x89PNG\r\n\x1a\nxx",
+        )
+    )
+    with pytest.raises(DetailFetchError, match="non-html"):
+        detail._one_shot_get(DETAIL_URL, settings, transport=transport)
+
+
+def test_detail_ordered_nodes_accepts_list_schema_type():
+    """A JSON-LD @type list still marks the RealEstateListing node."""
+    html = (
+        '<script type="application/ld+json">'
+        '{"@type": ["Product", "RealEstateListing"], '
+        '"name": "Casa Lista", "description": "Boa casa"}'
+        "</script>"
+    )
+    result = extract_detail(html, DETAIL_URL)
+    assert result.title == "Casa Lista"

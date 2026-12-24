@@ -77,8 +77,10 @@ def test_setup_creates_the_admin_and_removes_the_token(client, settings):
     assert response.json()["ok"] is True
     assert admin_configured(settings) is True
     assert not (Path(settings.state_dir) / "setup_token").exists()
-    assert client.get("/api/session").json()["configured"] is True
+    session = client.get("/api/session")
+    assert session.json()["configured"] is True
 
+    client.headers["X-CSRF-Token"] = session.json()["csrf"]
     login = client.post(
         "/api/login",
         json={"username": "admin", "password": PASSWORD},

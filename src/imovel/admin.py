@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
 from .admin_account import verify_admin
-from .auth import LoginLimiter, login_keys
+from .auth import LoginLimiter, SharedLoginLimiter, login_keys
 from .config import Settings, get_settings
 from .db import session_scope
 from .export import csv_from_rows, json_from_rows, rows_for_listings
@@ -71,7 +71,10 @@ class AdminAuth(AuthenticationBackend):
     """Session cookie auth driven by the administrator account in the database."""
 
     def __init__(
-        self, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
+        self,
+        settings: Settings,
+        limiter: LoginLimiter | SharedLoginLimiter,
+        session_epoch: SessionEpoch,
     ) -> None:
         """Keep the settings used to validate the session cookie and the shared throttle."""
         super().__init__(
@@ -343,7 +346,11 @@ MODEL_VIEWS = (
 
 
 def build_admin(
-    app, engine, settings: Settings, limiter: LoginLimiter, session_epoch: SessionEpoch
+    app,
+    engine,
+    settings: Settings,
+    limiter: LoginLimiter | SharedLoginLimiter,
+    session_epoch: SessionEpoch,
 ) -> Admin:
     ListingAdmin.app_settings = settings
     admin = Admin(

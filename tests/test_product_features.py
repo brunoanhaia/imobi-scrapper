@@ -77,6 +77,7 @@ def _client(settings: Settings) -> TestClient:
 
 
 def _login(client: TestClient) -> str:
+    client.headers["X-CSRF-Token"] = client.get("/api/session").json()["csrf"]
     response = client.post(
         "/api/login",
         json={"username": "admin", "password": ADMIN_PASSWORD},

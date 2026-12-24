@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
+
 from ..browser import BrowserClient
 from ..http import HttpError
-from .base import Scraper
+from .base import RawListing, Scraper
 
 
 class BrowserScraper(Scraper):
@@ -29,6 +33,52 @@ class BrowserScraper(Scraper):
             self._browser_failed += self._browser.failed
             self._browser.__exit__(None, None, None)
             self._browser = None
+
+    def _fetch_card_pages(
+        self, config: object, card_selector: str, items_per_page: int
+    ) -> Iterator[RawListing]:
+        """Open the browser, iterate card pages and always close it."""
+        self.open_browser()
+        try:
+            yield from self._iter_card_pages(config, card_selector, items_per_page)
+        finally:
+            self.close_browser()
+
+    def _load_page_cards(
+        self, url: str, page: int, card_selector: str
+    ) -> list | None:
+        """Fetch a page and return its cards, or None when pagination stops here."""
+        html = self.fetch_html(url, wait_for=card_selector)
+        if html is None:
+            return None
+        tree = HTMLParser(html)
+        cards = tree.css(card_selector)
+        if cards:
+            return cards
+        self.complete = False
+        self.log.warning("no cards at %s (page %s)", url, page)
+        return None
+
+    def _iter_card_pages(
+        self, config: object, card_selector: str, items_per_page: int
+    ) -> Iterator[RawListing]:
+        """Iterate card pages; an unconfirmed empty page marks the run incomplete."""
+        for page in range(1, self.max_pages + 1):
+            url = self._page_url(page)  # type: ignore[attr-defined]
+            if url is None:
+                self.complete = False
+                return
+            self.log.info("fetching %s", url)
+            cards = self._load_page_cards(url, page, card_selector)
+            if cards is None:
+                return
+            for card in cards:
+                raw = self._parse_card(card, config)  # type: ignore[attr-defined]
+                if raw is not None:
+                    yield raw
+            if len(cards) < items_per_page:
+                return
+        self.complete = False
 
     def fetch_html(
         self, url: str, wait_for: str | None = None, fresh: bool = True

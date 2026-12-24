@@ -28,10 +28,11 @@ class Throttle:
         host = urlparse(url).netloc
         # Jitter keeps the rhythm from looking like a fixed-interval bot.
         delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
-        elapsed = time.monotonic() - self._last_hit.get(host, 0.0)
-        remaining = delay - elapsed
-        if remaining > 0:
-            time.sleep(remaining)
+        last = self._last_hit.get(host)
+        if last is not None:
+            remaining = delay - (time.monotonic() - last)
+            if remaining > 0:
+                time.sleep(remaining)
         self._last_hit[host] = time.monotonic()
 
 

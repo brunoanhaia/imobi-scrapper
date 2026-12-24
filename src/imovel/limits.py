@@ -21,6 +21,7 @@ STRING_LIMITS = {
     "property_type": 30,
     "city": 120,
     "neighborhood": 120,
+    "purpose": 20,
     "advertiser": 200,
     "source_name": 200,
     "source_type": 40,

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from typer.testing import CliRunner
 
 from imovel import __version__
 from imovel.cli import app
 from imovel.config import Settings
-from imovel.db import ensure_schema
+from imovel.db import ensure_schema, session_scope
 from imovel.http import HttpError
+from imovel.models import Criteria
 
 
 def test_version_command():
@@ -68,6 +71,30 @@ def test_scrape_rejects_an_inverted_price_window():
     result = CliRunner().invoke(app, ["scrape", "--min-price", "500", "--max-price", "100"])
     assert result.exit_code == 2
     assert "min-price" in result.output
+
+
+def test_scrape_rejects_an_effective_inverted_price_window(tmp_path, monkeypatch):
+    """A CLI override outside the saved criteria window exits cleanly with code 2."""
+    settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'cli.db'}")
+    ensure_schema(settings)
+    with session_scope(settings) as db:
+        db.add(
+            Criteria(
+                id=1,
+                min_price=Decimal("100000"),
+                max_price=Decimal("600000"),
+                property_types=["house"],
+                neighborhoods=[],
+                max_pages_per_source=5,
+                max_items_per_run=10,
+            )
+        )
+    monkeypatch.setattr("imovel.cli.get_settings", lambda: settings)
+
+    result = CliRunner().invoke(app, ["scrape", "--max-price", "50000"])
+
+    assert result.exit_code == 2
+    assert "min_price" in result.output
 
 
 def test_check_links_rejects_a_non_positive_limit(tmp_path, monkeypatch):

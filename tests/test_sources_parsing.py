@@ -361,3 +361,138 @@ def test_json_ld_malformed_offer_marks_the_run_incomplete():
     list(scraper._parse_items([None, {"url": "https://example.com/1"}], config))
 
     assert scraper.complete is False
+
+
+def test_json_ld_accepts_list_schema_type():
+    """A JSON-LD @type list still identifies the RealEstateListing."""
+    html = (
+        '<script type="application/ld+json">'
+        '{"@type": ["Product", "RealEstateListing"], "name": "Casa Lista"}'
+        "</script>"
+    )
+    listing = extract_real_estate_listing(html)
+    assert listing is not None
+    assert listing["name"] == "Casa Lista"
+
+
+def test_page_url_keeps_existing_query_and_uses_one_separator(settings, criteria):
+    """Paths that already carry a query string must not get a slash before it."""
+    from imovel.sources.zap_group_html import ZapGroupScraper
+
+    zap_spec = make_spec(
+        "zap_group_html",
+        {
+            "host": "https://www.vivareal.com.br",
+            "city_path": "venda/sp/rio-claro?tipos=casa",
+        },
+    )
+    zap = ZapGroupScraper(zap_spec, criteria, settings, client=None)
+    assert zap._page_url(2) == (
+        "https://www.vivareal.com.br/venda/sp/rio-claro?tipos=casa&pagina=2"
+    )
+
+    jl_spec = make_spec(
+        "json_ld",
+        {
+            "host": "https://www.chavesnamao.com.br",
+            "sale_paths": ["casas-a-venda?cidade=rio-claro"],
+        },
+    )
+    jl = JsonLdScraper(jl_spec, criteria, settings, client=None)
+    assert jl._page_url("casas-a-venda?cidade=rio-claro", 2) == (
+        "https://www.chavesnamao.com.br/casas-a-venda?cidade=rio-claro&pg=2"
+    )
+
+    trailing_spec = make_spec(
+        "zap_group_html",
+        {
+            "host": "https://www.vivareal.com.br",
+            "city_path": "venda/sp/rio-claro?bairro=Centro/",
+        },
+    )
+    trailing = ZapGroupScraper(trailing_spec, criteria, settings, client=None)
+    assert trailing._page_url(1) == (
+        "https://www.vivareal.com.br/venda/sp/rio-claro?bairro=Centro/"
+    )
+    assert trailing._page_url(2) == (
+        "https://www.vivareal.com.br/venda/sp/rio-claro?bairro=Centro/&pagina=2"
+    )
+
+    jl_trailing_spec = make_spec(
+        "json_ld",
+        {
+            "host": "https://www.chavesnamao.com.br",
+            "sale_paths": ["casas-a-venda?bairro=Centro/"],
+        },
+    )
+    jl_trailing = JsonLdScraper(jl_trailing_spec, criteria, settings, client=None)
+    assert jl_trailing._page_url("casas-a-venda?bairro=Centro/", 1) == (
+        "https://www.chavesnamao.com.br/casas-a-venda?bairro=Centro/"
+    )
+    assert jl_trailing._page_url("casas-a-venda?bairro=Centro/", 2) == (
+        "https://www.chavesnamao.com.br/casas-a-venda?bairro=Centro/&pg=2"
+    )
+
+
+def test_empty_second_page_always_marks_zap_or_olx_incomplete(settings, criteria):
+    """A no-card page never authorizes deactivation, even with a generic empty message."""
+    from imovel.sources.olx_html import OlxScraper
+    from imovel.sources.zap_group_html import ZapGroupScraper
+
+    confirmed = "<html><body><p>Nenhum imóvel encontrado</p></body></html>"
+    bare = "<html><body></body></html>"
+
+    def run_zap(page2_html: str) -> bool:
+        spec = make_spec(
+            "zap_group_html",
+            {
+                "host": "https://www.vivareal.com.br",
+                "city_path": "venda/sp/rio-claro",
+                "items_per_page": 1,
+            },
+        )
+        scraper = ZapGroupScraper(spec, criteria, settings, client=None)
+        scraper.open_browser = lambda: None
+        scraper.close_browser = lambda: None
+        scraper.fetch_html = lambda url, wait_for=None, fresh=True: (
+            '<div data-cy="rp-property-cd"></div>' if "pagina=" not in url else page2_html
+        )
+        list(scraper.fetch())
+        return scraper.complete
+
+    def run_olx(page2_html: str) -> bool:
+        spec = make_spec(
+            "olx_html",
+            {
+                "host": "https://www.olx.com.br",
+                "sale_path": "imoveis/venda/estado-sp/rio-claro",
+                "items_per_page": 1,
+            },
+        )
+        scraper = OlxScraper(spec, criteria, settings, client=None)
+        scraper.open_browser = lambda: None
+        scraper.close_browser = lambda: None
+        scraper.fetch_html = lambda url, wait_for=None, fresh=True: (
+            '<section class="olx-adcard"></section>' if "o=" not in url else page2_html
+        )
+        list(scraper.fetch())
+        return scraper.complete
+
+    assert run_zap(confirmed) is False
+    assert run_zap(bare) is False
+    assert run_olx(confirmed) is False
+    assert run_olx(bare) is False
+
+
+def test_generic_html_photo_url_ignores_whitespace_src():
+    """Whitespace-only src falls through to data-src instead of returning ``['']``."""
+    from selectolax.lexbor import LexborHTMLParser
+
+    from imovel.sources.generic_html import _photo_url
+
+    node = LexborHTMLParser(
+        '<div><img src="   " data-src=" https://example.com/ok.jpg "></div>'
+    )
+    assert _photo_url(node, "img") == ["https://example.com/ok.jpg"]
+    blank = LexborHTMLParser('<div><img src="   "></div>')
+    assert _photo_url(blank, "img") == []

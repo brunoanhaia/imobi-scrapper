@@ -83,12 +83,14 @@ def _photo_url(node: Any, selector: str | None) -> list[str]:
     if found is None:
         return []
     for attr in PHOTO_ATTRS:
-        value = found.attributes.get(attr)
-        if value and not value.strip().lower().startswith("data:"):
-            return [value.strip()]
+        cleaned = (found.attributes.get(attr) or "").strip()
+        if cleaned and not cleaned.lower().startswith("data:"):
+            return [cleaned]
     srcset = found.attributes.get("srcset")
     if srcset:
-        return [srcset.split(",")[0].strip().split(" ")[0]]
+        first = srcset.split(",")[0].strip().split(" ")[0].strip()
+        if first:
+            return [first]
     return []
 
 

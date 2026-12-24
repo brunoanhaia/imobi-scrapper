@@ -193,7 +193,7 @@ export function useTriageActions(
           method: 'POST',
           json: {},
         });
-        discardQueuedDecisions(listingId, startedAt);
+        await discardQueuedDecisions(listingId, startedAt);
         notifyListingMutated(listingId);
         if (!isActive()) return;
         const fresh = await api<DetailResponse>(`/api/listings/${listingId}`);
@@ -207,33 +207,40 @@ export function useTriageActions(
     }
   }, [adjustBusy, isActive, listingId, setData, showToast]);
 
+  const handleDecideError = async (err: unknown, decision: TriageDecision) => {
+    if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
+      const saved = await enqueue(listingId, decision);
+      if (saved && isActive()) updateTriage({ seen: true, interested: decision });
+      showToast(
+        saved
+          ? 'Sem conexão — decisão guardada, envio quando voltar'
+          : 'Sem conexão — não foi possível guardar a decisão.',
+        { tone: 'offline' },
+      );
+      return;
+    }
+    showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
+  };
+
   const decide = async (decision: TriageDecision) => {
     adjustBusy(1);
     try {
       let startedAt = Date.now();
-      const response = await runListingMutation(listingId, () => {
+      const response = await runListingMutation(listingId, async () => {
         startedAt = Date.now();
-        return api<TriageResponse & { triage: TriageInfo }>(
+        const result = await api<TriageResponse & { triage: TriageInfo }>(
           `/api/listings/${listingId}/triage`,
           { method: 'POST', json: { decision } },
         );
+        await discardQueuedDecisions(listingId, startedAt);
+        return result;
       });
-      discardQueuedDecisions(listingId, startedAt);
       notifyListingMutated(listingId);
       if (!isActive()) return;
       updateTriage(response.triage);
       showToast(`${response.label ?? decision} salvo`, { undo: () => undoDecision() });
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
-        if (enqueue(listingId, decision)) {
-          if (isActive()) updateTriage({ seen: true, interested: decision });
-          showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });
-        } else {
-          showToast('Sem conexão — não foi possível guardar a decisão.', { tone: 'offline' });
-        }
-      } else {
-        showToast(err instanceof ApiError ? err.message : 'Não deu para salvar.');
-      }
+      await handleDecideError(err, decision);
     } finally {
       adjustBusy(-1);
     }

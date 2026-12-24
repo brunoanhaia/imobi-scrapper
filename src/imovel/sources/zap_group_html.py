@@ -11,8 +11,6 @@ from decimal import Decimal
 from typing import cast
 from urllib.parse import urlsplit
 
-from selectolax.lexbor import LexborHTMLParser as HTMLParser
-
 from ..normalize import (
     clean_text,
     external_id_from_url,
@@ -54,39 +52,17 @@ class ZapGroupScraper(BrowserScraper):
 
     def _page_url(self, page: int) -> str:
         config = self.zap_config
-        base = f"{self.config.host.rstrip('/')}/{config.city_path.strip('/')}/"
+        raw_path, separator, query = config.city_path.partition("?")
+        normalized = f"{self.config.host.rstrip('/')}/{raw_path.strip('/')}"
+        base = f"{normalized}?{query}" if separator else f"{normalized}/"
         if page <= 1:
             return base
-        separator = "&" if "?" in base else "?"
-        return f"{base}{separator}{config.page_param}={page}"
+        joiner = "&" if separator else "?"
+        return f"{base}{joiner}{config.page_param}={page}"
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.zap_config
-        self.open_browser()
-        try:
-            for page in range(1, self.max_pages + 1):
-                url = self._page_url(page)
-                self.log.info("fetching %s", url)
-                html = self.fetch_html(url, wait_for=CARD_SELECTOR)
-                if html is None:
-                    break
-                cards = HTMLParser(html).css(CARD_SELECTOR)
-                if not cards:
-                    self.complete = False
-                    self.log.warning("no cards at %s (page %s)", url, page)
-                    break
-
-                for card in cards:
-                    raw = self._parse_card(card, config)
-                    if raw is not None:
-                        yield raw
-
-                if len(cards) < config.items_per_page:
-                    break
-            else:
-                self.complete = False
-        finally:
-            self.close_browser()
+        return self._fetch_card_pages(config, CARD_SELECTOR, config.items_per_page)
 
     def _parse_card(self, card, config: ZapGroupConfig) -> RawListing | None:
         anchor = card.css_first('a[href*="/imovel/"]')

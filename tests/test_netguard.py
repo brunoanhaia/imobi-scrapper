@@ -147,3 +147,21 @@ def test_pinned_backend_rejects_private_answers(monkeypatch):
     monkeypatch.setattr("imovel.netguard.resolve_host", lambda host, port: ["10.0.0.5"])
     with pytest.raises(httpcore2.ConnectError):
         PinnedSyncBackend().connect_tcp("portal.example.com", 443)
+
+
+def test_rejects_an_explicit_port_zero():
+    """An explicit ``:0`` must not fall back to the scheme default port."""
+    with pytest.raises(OutboundURLRejected):
+        validate_outbound_url("https://example.com:0/admin")
+
+
+def test_rejects_non_standard_ports_with_an_explicit_exception():
+    """Only 80/443 are reachable by default; callers can pass an explicit exception."""
+    with pytest.raises(OutboundURLRejected):
+        validate_outbound_url("https://example.com:8443/admin")
+    with pytest.raises(OutboundURLRejected):
+        validate_outbound_url("http://example.com:8080/admin")
+    allowed = validate_outbound_url(
+        "https://example.com:8443/admin", allowed_ports=frozenset({443, 8443})
+    )
+    assert allowed == "https://example.com:8443/admin"

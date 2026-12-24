@@ -7,13 +7,37 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import parse_qs, quote
 
-from sqlalchemy import Float, false, func, or_, select
+from sqlalchemy import Float, and_, case, false, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .limits import COUNT_MAX
 from .models import Listing, PriceHistory, Triage, utcnow
 
 MAX_FILTER_DECIMAL = Decimal("10000000000")
+
+
+def _area_expression():
+    """First non-zero area column, matching the Python ``or`` fallback chain."""
+    return func.coalesce(
+        func.nullif(Listing.area_usable, 0),
+        func.nullif(Listing.area_land, 0),
+        func.nullif(Listing.area_total, 0),
+    )
+
+
+def _usable_total_area_expression():
+    """Useful area for the minimum filter: usable, then total (land excluded)."""
+    return func.coalesce(
+        func.nullif(Listing.area_usable, 0),
+        func.nullif(Listing.area_total, 0),
+    )
+
+
+def _ppm2_expression():
+    """Price per m², or SQL NULL when price or area is not positive."""
+    area = func.cast(_area_expression(), Float)
+    valid = and_(Listing.price > 0, area > 0)
+    return case((valid, func.cast(Listing.price, Float) / area), else_=None)
 
 
 def _is_grouping(groups: list[str]) -> bool:
@@ -59,12 +83,17 @@ def _decimal(value: str | None) -> Decimal | None:
     # the database driver (Postgres rejects them and SQLite can overflow).
     return max(-MAX_FILTER_DECIMAL, min(number, MAX_FILTER_DECIMAL))
 
-def _canonical(value: Decimal) -> str:
-    """Keep a three-digit fraction distinct from a localized thousands group."""
+def _decimal_text(value: Decimal) -> str:
+    """Serialize a Decimal for JSON/forms, keeping a three-digit fraction distinct."""
     raw = str(value)
     if len(raw.partition(".")[2]) == 3 and "E" not in raw:
         raw += "0"
-    return quote(raw)
+    return raw
+
+
+def _canonical(value: Decimal) -> str:
+    """URL-encode ``_decimal_text`` for query strings."""
+    return quote(_decimal_text(value))
 
 
 def _bedrooms(value: str | None) -> int | None:
@@ -226,17 +255,14 @@ def _apply_numeric_filters(statement, filters: Filters):
         statement = statement.where(condition)
     if filters.area_min is not None:
         statement = statement.where(
-            func.coalesce(Listing.area_usable, Listing.area_total) >= filters.area_min
+            _usable_total_area_expression() >= filters.area_min
         )
     if filters.land_min is not None:
         statement = statement.where(Listing.area_land >= filters.land_min)
     if filters.parking:
         statement = statement.where(Listing.parking >= filters.parking)
     if filters.max_ppm2 is not None:
-        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
-        statement = statement.where(
-            Listing.price / func.nullif(func.cast(area, Float), 0.0) <= filters.max_ppm2
-        )
+        statement = statement.where(_ppm2_expression() <= filters.max_ppm2)
     return statement
 
 
@@ -264,10 +290,9 @@ def _apply_status_filters(statement, filters: Filters):
     if filters.new_only:
         statement = statement.where(Listing.first_seen_at >= utcnow() - timedelta(hours=48))
     if filters.complete_only:
-        area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
         statement = statement.where(
             Listing.price.is_not(None),
-            area.is_not(None),
+            _area_expression().is_not(None),
             Listing.photo_large.is_not(None),
             Listing.bedrooms.is_not(None),
         )

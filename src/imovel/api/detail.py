@@ -183,7 +183,7 @@ def merge_targets(session, listing_id: int, search: str) -> list[Listing]:
 
 def _ppm2(listing: Listing) -> str | None:
     area = listing.area_usable or listing.area_land or listing.area_total
-    if not listing.price or not area:
+    if listing.price is None or listing.price <= 0 or not area or area <= 0:
         return None
     return str((Decimal(listing.price) / Decimal(area)).quantize(Decimal("1")))
 

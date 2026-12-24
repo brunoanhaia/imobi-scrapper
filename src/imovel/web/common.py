@@ -15,6 +15,7 @@ BASE_DIR = Path(__file__).parent
 CSRF_SESSION_KEY = "csrf"
 CSRF_HEADER = "X-CSRF-Token"
 CSRF_INVALID = "sessão expirada; recarregue a página"
+LOGIN_PATH = "/login"
 DATABASE_EPOCH_HEADER = "X-Database-Epoch"
 RESTORED_DATABASE = "banco de dados restaurado"
 
@@ -53,14 +54,14 @@ def ensure_auth(request: Request) -> None:
         if request.headers.get("HX-Request"):
             raise HTTPException(
                 status_code=303,
-                headers={"HX-Redirect": "/login"},
+                headers={"HX-Redirect": LOGIN_PATH},
             )
-        raise HTTPException(status_code=303, headers={"Location": "/login"})
+        raise HTTPException(status_code=303, headers={"Location": LOGIN_PATH})
     # HTMX clients on other endpoints: return 303 with HX-Redirect
     if request.headers.get("HX-Request"):
         raise HTTPException(
             status_code=303,
-            headers={"HX-Redirect": "/login"},
+            headers={"HX-Redirect": LOGIN_PATH},
         )
     raise HTTPException(status_code=401, detail="não autenticado")
 

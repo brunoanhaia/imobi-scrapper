@@ -155,3 +155,45 @@ def test_retry_exhaustion_keeps_the_status_and_skips_the_last_sleep(settings, mo
 
     assert error.value.status == 503
     assert sleeps == []
+
+
+def test_throttle_first_request_does_not_sleep(monkeypatch):
+    """The first request to a host has no previous hit to wait for."""
+    from imovel.http import Throttle
+
+    slept: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    def fake_monotonic() -> float:
+        return 1.0
+
+    monkeypatch.setattr("imovel.http.time.sleep", fake_sleep)
+    monkeypatch.setattr("imovel.http.time.monotonic", fake_monotonic)
+    throttle = Throttle(30.0)
+
+    throttle.wait("https://example.com/a")
+    assert slept == []
+
+    throttle.wait("https://example.com/b")
+    assert len(slept) == 1
+    assert 27.0 <= slept[0] <= 39.0
+
+
+def test_brotli_bomb_is_capped(settings):
+    """Brotli output is bounded while draining, not after a huge allocation."""
+    import brotli
+
+    stream = _RecordingStream([brotli.compress(b"\0" * 200_000), b"never-read"])
+
+    def handler(request):
+        return httpx2.Response(200, headers={"Content-Encoding": "br"}, stream=stream)
+
+    capped = settings.model_copy(update={"max_response_bytes": 1024})
+    with HttpClient(capped, transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(HttpError):
+            client.get("https://public.example/listing")
+
+    assert stream.consumed == 1
+    assert stream.closed

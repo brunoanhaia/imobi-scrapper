@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,6 +28,7 @@ class SchemaError(RuntimeError):
 
 _engines: dict[str, Engine] = {}
 _factories: dict[str, sessionmaker[Session]] = {}
+_engine_lock = threading.Lock()
 # Serializes Alembic/bootstrap across app, scraper and one-shot migrate containers.
 _SCHEMA_LOCK_KEY = 0x1A0B1E55
 
@@ -80,33 +82,35 @@ def _database_url_with_password(settings: Settings) -> str:
 
 def init_engine(settings: Settings) -> Engine:
     url = _database_url_with_password(settings)
-    if url in _engines:
-        return _engines[url]
+    with _engine_lock:
+        if url in _engines:
+            return _engines[url]
 
-    _ensure_sqlite_dir(url)
-    is_sqlite = url.startswith("sqlite")
-    pool_options = (
-        {}
-        if is_sqlite
-        else {"pool_size": settings.db_pool_size, "max_overflow": settings.db_max_overflow}
-    )
-    engine = create_engine(
-        url,
-        pool_pre_ping=not is_sqlite,
-        future=True,
-        connect_args={"check_same_thread": False} if is_sqlite else {},
-        **pool_options,
-    )
-    if is_sqlite:
-        event.listen(engine, "connect", _sqlite_pragmas)
-    _engines[url] = engine
-    _factories[url] = sessionmaker(bind=engine, expire_on_commit=False, future=True)
-    return engine
+        _ensure_sqlite_dir(url)
+        is_sqlite = url.startswith("sqlite")
+        pool_options = (
+            {}
+            if is_sqlite
+            else {"pool_size": settings.db_pool_size, "max_overflow": settings.db_max_overflow}
+        )
+        engine = create_engine(
+            url,
+            pool_pre_ping=not is_sqlite,
+            future=True,
+            connect_args={"check_same_thread": False} if is_sqlite else {},
+            **pool_options,
+        )
+        if is_sqlite:
+            event.listen(engine, "connect", _sqlite_pragmas)
+        _engines[url] = engine
+        _factories[url] = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+        return engine
 
 
 def get_session_factory(settings: Settings) -> sessionmaker[Session]:
     init_engine(settings)
-    return _factories[_database_url_with_password(settings)]
+    with _engine_lock:
+        return _factories[_database_url_with_password(settings)]
 
 
 def create_all(settings: Settings) -> None:
@@ -216,6 +220,8 @@ def streaming_session(settings: Settings) -> Iterator[Session]:
         future=True,
         connect_args={"check_same_thread": False} if is_sqlite else {},
     )
+    if is_sqlite:
+        event.listen(engine, "connect", _sqlite_pragmas)
     session = sessionmaker(bind=engine, expire_on_commit=False, future=True)()
     try:
         yield session

@@ -62,7 +62,8 @@ RUN apt-get update \
         uvicorn[standard]==0.58.0 \
     && pip install --only-binary :all: --no-cache-dir "setuptools==84.2.1" \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -rf "/usr/local/lib/python$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')/site-packages"
+    && py_tag="$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')" \
+    && rm -rf "/usr/local/lib/python${py_tag}/site-packages"
 
 # Application code and packaging (changes on every commit).
 # pip is build-time only: removing it and the build tree drops vendored libraries

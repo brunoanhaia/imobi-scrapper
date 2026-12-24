@@ -203,12 +203,12 @@ services:
         set -eu
         trap 'exit 0' TERM INT
         while [ -f "$${STATE_DIR:-/app/data}/maintenance" ]; do
-          sleep 30
+          sleep 30 & wait $$! || true
         done
         imovel seed
         while true; do
           if [ -f "$${STATE_DIR:-/app/data}/maintenance" ]; then
-            sleep 30
+            sleep 30 & wait $$! || true
             continue
           fi
           imovel scrape || true

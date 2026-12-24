@@ -147,11 +147,11 @@ export function DeckPage() {
     async (decided: number) => {
       try {
         let startedAt = Date.now();
-        await runListingMutation(decided, () => {
+        await runListingMutation(decided, async () => {
           startedAt = Date.now();
-          return api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
+          await api(`/api/listings/${decided}/undo`, { method: 'POST', json: {} });
+          await discardQueuedDecisions(decided, startedAt);
         });
-        discardQueuedDecisions(decided, startedAt);
         notifyListingMutated(decided);
         setFlash((current) => (current?.decidedId === decided ? null : current));
       } catch (err) {
@@ -169,14 +169,14 @@ export function DeckPage() {
       if (el) el.classList.add('flying', flyClass(decision));
       try {
         let startedAt = Date.now();
-        await runListingMutation(card.id, () => {
+        await runListingMutation(card.id, async () => {
           startedAt = Date.now();
-          return api(`/api/listings/${card.id}/triage`, {
+          await api(`/api/listings/${card.id}/triage`, {
             method: 'POST',
             json: { decision },
           });
+          await discardQueuedDecisions(card.id, startedAt);
         });
-        discardQueuedDecisions(card.id, startedAt);
         removeTopCard(card.id);
         notifyListingMutated(card.id);
         setFlash({ tone: decision, decidedId: card.id });
@@ -184,7 +184,7 @@ export function DeckPage() {
         if (el) clearDragState(el);
         if (!isConnectionFailure(err)) {
           setFlash({ tone: 'error' });
-        } else if (enqueue(card.id, decision)) {
+        } else if (await enqueue(card.id, decision)) {
           removeTopCard(card.id);
           setFlash(null);
           showToast('Sem conexão — decisão guardada, envio quando voltar', { tone: 'offline' });

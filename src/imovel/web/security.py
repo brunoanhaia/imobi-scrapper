@@ -396,14 +396,18 @@ ADMIN_SCRIPT = """
 """
 
 
+HEAD_END = "</head>"
+BODY_END = "</body>"
+
+
 def _inject_admin_token(document: str, token: str) -> str:
     meta = f'<meta name="admin-csrf-token" content="{html_module.escape(token, quote=True)}">'
-    if "</head>" in document:
-        document = document.replace("</head>", meta + "</head>", 1)
+    if HEAD_END in document:
+        document = document.replace(HEAD_END, meta + HEAD_END, 1)
     else:
         document = meta + document
-    if "</body>" in document:
-        document = document.replace("</body>", ADMIN_SCRIPT + "</body>", 1)
+    if BODY_END in document:
+        document = document.replace(BODY_END, ADMIN_SCRIPT + BODY_END, 1)
     else:
         document += ADMIN_SCRIPT
     return document

@@ -31,7 +31,7 @@ class DuplicateGroup:
         price_text = " / ".join(f"{price:,.0f}".replace(",", ".") for price in prices) or "?"
         return (
             f"{first.neighborhood} · {first.property_type or '?'} · "
-            f"{first.area_usable or first.area_land or '?'} m² · "
+            f"{first.area_usable or first.area_land or first.area_total or '?'} m² · "
             f"R$ {price_text} · {', '.join(self.sources)}"
         )
 

@@ -77,7 +77,7 @@ class RawListing(BaseModel):
     def _validate_external_id(cls, value: object) -> str | None:
         return validate_external_id(value)
 
-    @field_validator("property_type", "city", "neighborhood", "advertiser", mode="before")
+    @field_validator("property_type", "purpose", "city", "neighborhood", "advertiser", mode="before")
     @classmethod
     def _truncate_columns(cls, value: object, info) -> object:
         """Keep scraped text inside the Postgres column widths."""

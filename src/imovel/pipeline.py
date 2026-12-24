@@ -89,8 +89,7 @@ def run_all(
     ensure_schema(settings)
     load_all()
 
-    if min_price is not None and max_price is not None and min_price > max_price:
-        raise ValueError("min_price must be <= max_price")
+    _validate_price_overrides(settings, min_price, max_price)
     selected, skipped = _select_sources(_snapshot(settings), only)
     for source_id in skipped:
         logger.info("skipping source %s (disabled or not selected)", source_id)
@@ -104,6 +103,41 @@ def run_all(
         except Exception:  # noqa: BLE001 - one broken source must not stop the others
             logger.exception("source %s crashed outside the run recorder", row[0])
     return results
+
+
+def _saved_price_bounds(settings: Settings) -> tuple[Decimal, Decimal]:
+    """Return the persisted criteria price range (or the deployment defaults)."""
+    with session_scope(settings) as session:
+        criteria = session.get(Criteria, 1)
+        if criteria is None:
+            return settings.default_min_price, settings.default_max_price
+        return Decimal(criteria.min_price), Decimal(criteria.max_price)
+
+
+def _effective_price_bounds(
+    settings: Settings, min_price: int | None, max_price: int | None
+) -> tuple[Decimal, Decimal]:
+    """Merge CLI overrides with persisted criteria, rejecting an inverted explicit range."""
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise ValueError("min_price must be <= max_price")
+    saved_min, saved_max = _saved_price_bounds(settings)
+    effective_min = Decimal(min_price) if min_price is not None else saved_min
+    effective_max = Decimal(max_price) if max_price is not None else saved_max
+    return effective_min, effective_max
+
+
+def _validate_price_overrides(
+    settings: Settings, min_price: int | None, max_price: int | None
+) -> None:
+    """Reject negative overrides and an inverted effective range after merging with criteria."""
+    for value, name in ((min_price, "min_price"), (max_price, "max_price")):
+        if value is not None and value < 0:
+            raise ValueError(f"{name} must be >= 0")
+    if min_price is None and max_price is None:
+        return
+    effective_min, effective_max = _effective_price_bounds(settings, min_price, max_price)
+    if effective_min > effective_max:
+        raise ValueError("effective min_price must be <= effective max_price")
 
 
 def _snapshot(settings: Settings) -> list[tuple[str, str, str, dict, bool]]:
@@ -153,6 +187,7 @@ class _RunState:
     scraper: Scraper | None = None
     seen_ids: set[str] = dataclass_field(default_factory=set)
     error: Exception | None = None
+    price_override: bool = False
 
 
 def _copy_client_counters(state: _RunState) -> None:
@@ -167,7 +202,9 @@ def _copy_client_counters(state: _RunState) -> None:
 
 def _finish_successful_run(session: Session, state: _RunState) -> None:
     run = state.run
-    if _should_deactivate(state.scraper, None, run.failed_requests):
+    if not state.price_override and _should_deactivate(
+        state.scraper, None, run.failed_requests
+    ):
         run.deactivated = _deactivate_missing(session, state.source_id, state.seen_ids)
     if state.scraper is not None and not state.scraper.complete:
         logger.info(
@@ -210,6 +247,7 @@ def _new_run_state(
             max_price=criteria.max_price,
         ),
         criteria=criteria,
+        price_override=min_price is not None or max_price is not None,
     )
 
 

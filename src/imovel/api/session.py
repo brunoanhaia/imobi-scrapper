@@ -68,6 +68,7 @@ def get_session(request: Request) -> dict:
 )
 def login(request: Request, body: LoginBody) -> dict:
     """Validate administrator credentials with the shared IP/user throttle."""
+    verify_csrf(request, request.headers.get("X-CSRF-Token"))
     settings = settings_of(request)
     limiter: LoginLimiter = request.app.state.login_limiter
     keys = login_keys(request.client.host if request.client else None, body.username)

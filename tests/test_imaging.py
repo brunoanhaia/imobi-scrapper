@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ import pytest
 from imovel.imaging import ImageProxy, ImageUnavailable, ImageURLRejected
 
 PAYLOAD = b"\x89PNG\r\n\x1a\nfake-image-bytes"
+WEBP_PAYLOAD = b"RIFF\x00\x00\x00\x00WEBPfake-image-bytes"
 IMAGE_HEADERS = {"Content-Type": "image/png; charset=binary"}
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
@@ -197,7 +199,7 @@ def test_existing_dimension_is_upscaled(tmp_path: Path) -> None:
     proxy = ImageProxy(
         make_settings(images_allowed_hosts=("resizedimgs.zapimoveis.com.br",)),
         cache_dir=tmp_path,
-        transport=make_image_transport(calls, content=b"img", content_type="image/webp"),
+        transport=make_image_transport(calls, content=WEBP_PAYLOAD, content_type="image/webp"),
     )
 
     proxy.fetch(
@@ -216,7 +218,7 @@ def test_url_is_not_rewritten(tmp_path: Path) -> None:
     proxy = ImageProxy(
         make_settings(images_allowed_hosts=("img.olx.com.br",)),
         cache_dir=tmp_path,
-        transport=make_image_transport(calls, content=b"img", content_type="image/webp"),
+        transport=make_image_transport(calls, content=WEBP_PAYLOAD, content_type="image/webp"),
     )
 
     proxy.fetch("https://img.olx.com.br/thumbs700x500/37/1.webp", width=400)
@@ -463,3 +465,166 @@ def test_content_length_above_the_cap_is_rejected_before_reading(tmp_path: Path)
     ) as proxy:
         with pytest.raises(ImageUnavailable):
             proxy.fetch("https://cdn.example.com/big.png")
+
+
+def test_rejects_disallowed_content_type_and_mismatched_magic_bytes(tmp_path: Path) -> None:
+    """Only raster MIME types are proxied and the bytes must match the declared type."""
+    png_transport = make_image_transport(content=b"GIF89a-not-a-png", content_type="image/png")
+    png_proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path / "magic-cache",
+        transport=png_transport,
+    )
+    with pytest.raises(ImageUnavailable):
+        png_proxy.fetch("https://cdn.example.com/a.png")
+
+    svg_transport = make_image_transport(content=b"<svg/>", content_type="image/svg+xml")
+    svg_proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path / "svg-cache",
+        transport=svg_transport,
+    )
+    with pytest.raises(ImageUnavailable):
+        svg_proxy.fetch("https://cdn.example.com/a.svg")
+
+    assert not list((tmp_path / "magic-cache").glob("*.bin"))
+    assert not list((tmp_path / "svg-cache").glob("*.bin"))
+
+
+def _gated_image_transport(
+    calls: list[httpx2.Request], started: threading.Event, release: threading.Event
+) -> httpx2.MockTransport:
+    """Transport that blocks the first download until ``release`` is set."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        started.set()
+        release.wait()
+        return httpx2.Response(200, headers={"Content-Type": "image/png"}, content=PAYLOAD)
+
+    return httpx2.MockTransport(handler)
+
+
+def _run_two_concurrent_fetches(
+    proxy: ImageProxy, started: threading.Event, release: threading.Event
+) -> tuple[list[tuple[bytes, str]], list[BaseException]]:
+    """Run two simultaneous fetches; release the leader only after the second joins."""
+    joined = threading.Event()
+    original_claim = proxy._claim_flight
+
+    def tracked_claim(key: str):
+        flight, leader = original_claim(key)
+        if not leader:
+            joined.set()
+        return flight, leader
+
+    proxy._claim_flight = tracked_claim  # type: ignore[method-assign]
+    results: list[tuple[bytes, str]] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            results.append(proxy.fetch("https://cdn.example.com/same.png"))
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    first = threading.Thread(target=worker)
+    first.start()
+    second: threading.Thread | None = None
+    try:
+        assert started.wait(2)
+        second = threading.Thread(target=worker)
+        second.start()
+        assert joined.wait(2)
+    finally:
+        release.set()
+        first.join(5)
+        if second is not None:
+            second.join(5)
+    return results, errors
+
+
+def test_concurrent_fetches_singleflight_one_download(tmp_path: Path) -> None:
+    """Two simultaneous requests for the same key share a single upstream download."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=_gated_image_transport(calls, started, release),
+    )
+
+    results, errors = _run_two_concurrent_fetches(proxy, started, release)
+
+    assert errors == []
+    assert len(results) == 2
+    assert len(calls) == 1
+
+
+def test_avif_accepts_compatible_brand_and_rejects_unknown_ftyp():
+    """MA1B major brand with avif in compatible brands passes; heic-only fails."""
+    from imovel.imaging import _magic_matches
+
+    avif = b"\x00\x00\x00\x20ftypMA1B\x00\x00\x00\x00mif1miafMA1Bavif"
+    heic = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+    large = (
+        b"\x00\x00\x00\x01ftyp"
+        + (32).to_bytes(8, "big")
+        + b"MA1B\x00\x00\x00\x00mif1avif"
+    )
+    bad_large = b"\x00\x00\x00\x01ftyp" + (12).to_bytes(8, "big") + b"MA1Bavif"
+    assert _magic_matches("image/avif", avif) is True
+    assert _magic_matches("image/avif", large) is True
+    assert _magic_matches("image/avif", heic) is False
+    assert _magic_matches("image/avif", bad_large) is False
+
+
+def test_singleflight_waiters_get_result_when_cache_write_fails(tmp_path: Path, monkeypatch):
+    """Waiters receive the leader's result even if persisting it to disk failed."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=_gated_image_transport(calls, started, release),
+    )
+
+    def failing_write(*_args, **_kwargs) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(proxy, "_atomic_write", failing_write)
+
+    results, errors = _run_two_concurrent_fetches(proxy, started, release)
+
+    assert errors == []
+    assert results == [(PAYLOAD, "image/png"), (PAYLOAD, "image/png")]
+    assert len(calls) == 1
+
+
+def test_singleflight_waiters_count_shared_failure(tmp_path: Path) -> None:
+    """Waiters record the shared ImageUnavailable failure and do not redownload."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        started.set()
+        release.wait()
+        return httpx2.Response(404)
+
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=httpx2.MockTransport(handler),
+    )
+
+    results, errors = _run_two_concurrent_fetches(proxy, started, release)
+
+    assert results == []
+    assert len(errors) == 2
+    assert all(isinstance(error, ImageUnavailable) for error in errors)
+    assert len(calls) == 1
+    assert proxy.stats()["failure"] == 2

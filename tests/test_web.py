@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import sqlite3
+import subprocess  # nosec B404 - fixed local Node test harness
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +23,7 @@ from imovel.app_settings import app_login_required, ensure_app_settings
 from imovel.config import Settings
 from imovel.db import ensure_schema, session_scope
 from imovel.detail import ListingDetail
+from imovel.limits import STRING_LIMITS
 from imovel.models import AppSetting, Listing, Source, Triage, TriageEvent
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.querying import Filters
@@ -130,6 +134,7 @@ def client(settings, monkeypatch):
 
 
 def _login(client: TestClient) -> str:
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
     assert response.status_code == 200
     csrf = response.json()["csrf"]
@@ -181,7 +186,8 @@ def test_admin_can_disable_app_login_while_admin_areas_stay_protected(client, se
 
     with session_scope(settings) as db:
         row = db.get(AppSetting, 1)
-        assert row is not None and row.require_login is True
+        assert row is not None
+        assert row.require_login is True
         row.require_login = False
 
     session = client.get("/api/session").json()
@@ -246,6 +252,7 @@ def test_requires_login(client):
 
 def test_login_rejects_wrong_password(client):
     """Login rejects wrong password."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})  # nosec B105
     assert response.status_code == 401
 
@@ -260,6 +267,7 @@ def test_login_accepts_admin_credentials(client):
 
 def test_login_is_rate_limited(client):
     """Too many failures lock the IP even for the right password."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     for _ in range(5):
         response = client.post("/api/login", json={"username": "admin", "password": "wrong-password"})  # nosec B105
         assert response.status_code == 401
@@ -1179,7 +1187,9 @@ def test_allowed_hosts_rejects_unknown_domains(settings):
 
 def test_triage_requires_a_csrf_token(client):
     """A logged-in write without the session token is rejected."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     client.post("/api/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    client.headers.pop("X-CSRF-Token", None)
     response = _triage(client, 1, "yes")
     assert response.status_code == 400
 
@@ -1193,6 +1203,7 @@ def test_triage_rejects_a_wrong_csrf_token(client):
 
 def test_login_rejects_non_ascii_credentials_without_crashing(client):
     """Login rejects non ascii credentials without crashing."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post("/api/login", json={"username": "usuário", "password": "x"})  # nosec B105
     assert response.status_code == 401
 
@@ -1293,6 +1304,7 @@ def test_cross_site_fetch_metadata_is_rejected(client):
 
 def test_same_origin_post_is_allowed(client):
     """Same origin post is allowed."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post(
         "/api/login",
         json={"username": "admin", "password": ADMIN_PASSWORD},
@@ -1347,6 +1359,7 @@ def test_https_sessions_use_the_host_cookie_prefix(settings):
     secure = settings.model_copy(update={"session_https_only": True})
     app = create_app(secure, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
     with TestClient(app, base_url="https://testserver") as secure_client:
+        secure_client.headers["X-CSRF-Token"] = secure_client.get("/api/session").json()["csrf"]
         response = secure_client.post(
             "/api/login",
             json={"username": "admin", "password": ADMIN_PASSWORD},
@@ -1413,6 +1426,7 @@ def test_host_prefixed_session_is_shared_by_web_and_admin(settings):
 
 def test_null_origin_from_a_same_origin_form_is_allowed(client):
     """Chromium sends Origin: null with some referrer policies; Fetch Metadata disambiguates."""
+    client.headers["X-CSRF-Token"] = _csrf(client)
     response = client.post(
         "/api/login",
         json={"username": "admin", "password": ADMIN_PASSWORD},
@@ -2270,3 +2284,181 @@ def test_legacy_undo_reset_is_not_replayed_as_stack_pop(client, settings):
         row = session.get(Triage, 1)
         assert row.seen is False
         assert row.interested is None
+
+
+def test_login_requires_the_session_csrf_token(client):
+    """GET /api/session issues the token cookie and POST /api/login requires the header."""
+    session = client.get("/api/session")
+    assert session.status_code == 200
+    token = session.json()["csrf"]
+    assert token
+    assert "session" in session.cookies
+
+    missing = client.post(
+        "/api/login", json={"username": "admin", "password": ADMIN_PASSWORD}
+    )
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "sessão expirada; recarregue a página"
+
+    ok = client.post(
+        "/api/login",
+        json={"username": "admin", "password": ADMIN_PASSWORD},
+        headers={"X-CSRF-Token": token},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["authenticated"] is True
+
+
+def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
+    """Queued decisions reject only triage-proven errors and never blind-retry CSRF."""
+    source = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "CSRF_EXPIRED_MESSAGE = 'sessão expirada; recarregue a página'" in source
+    assert "async function refreshSession" in source
+    assert "const INVALID_DECISION_MESSAGE = 'decisão inválida';" in source
+    assert "const LISTING_NOT_FOUND_MESSAGE = 'imóvel não encontrado';" in source
+    assert "function isTriagedDecisionFailure(error: ApiError): boolean" in source
+    assert "if (error.status === 422) return true;" in source
+    assert "error.status === 404 && error.message === LISTING_NOT_FOUND_MESSAGE" in source
+    assert "error.status === 400 && error.message === INVALID_DECISION_MESSAGE" in source
+    assert "sendQueuedDecision(item, info.database_epoch, 1)" not in source
+    assert "function classifyDecisionError(error: unknown): DecisionFailure" in source
+    assert "if (failure !== 'refreshed') return failure;" in source
+    assert "if (sessionRequestGeneration !== request) return null;" in source
+    assert "const currentEpoch = getDatabaseEpoch() || databaseEpoch;" in source
+    assert "if (!item.epoch && currentEpoch !== databaseEpoch) return 'stale';" in source
+    api = (
+        Path(__file__).resolve().parents[1] / "frontend/src/api.ts"
+    ).read_text(encoding="utf-8")
+    assert "export function getDatabaseEpoch(): string" in api
+
+
+def test_epoch_change_reloads_before_publishing_the_new_session():
+    """A different session epoch asks for a reload without publishing token/epoch."""
+    root = Path(__file__).resolve().parents[1]
+    module = (root / "frontend/src/sessionEpoch.ts").as_uri()
+    script = f"""
+import assert from 'node:assert/strict';
+import {{ applySessionEpoch }} from {json.dumps(module)};
+
+const calls = [];
+let epoch = 'A';
+let csrf = 'old-token';
+const deps = {{
+  currentEpoch: () => epoch,
+  markLegacyBaseline: (value) => {{
+    calls.push(`baseline:${{value}}`);
+    return true;
+  }},
+  reload: () => calls.push('reload'),
+  publish: (info) => {{
+    calls.push(`publish:${{info.database_epoch}}:${{info.csrf}}`);
+    epoch = info.database_epoch;
+    csrf = info.csrf;
+  }},
+}};
+
+assert.equal(applySessionEpoch({{ database_epoch: 'B', csrf: 'new-token' }}, deps), 'reloading');
+assert.deepEqual(calls, ['baseline:A', 'reload']);
+assert.equal(epoch, 'A');
+assert.equal(csrf, 'old-token');
+
+calls.length = 0;
+assert.equal(applySessionEpoch({{ database_epoch: 'A', csrf: 'fresh-token' }}, deps), 'applied');
+assert.deepEqual(calls, ['publish:A:fresh-token']);
+assert.equal(csrf, 'fresh-token');
+
+calls.length = 0;
+const blocked = {{ ...deps, markLegacyBaseline: () => false }};
+assert.equal(applySessionEpoch({{ database_epoch: 'B', csrf: 'new-token' }}, blocked), 'blocked');
+assert.deepEqual(calls, []);
+assert.equal(epoch, 'A');
+"""
+    result = subprocess.run(  # nosec B603, B607 - fixed Node executable and literal script
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_blocked_or_foreign_epoch_queue_drain_requires_server_confirmation():
+    """A blocked tab does not drain and mismatched epochs are confirmed before deletion."""
+    state = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "let epochHandoffBlocked = false;" in state
+    assert "epochHandoffBlocked = !saved;" in state
+    assert "if (epochHandoffBlocked) return false;" in state
+    assert "if (epochHandoffBlocked || flushing.current" in state
+    assert "queueNeedsEpochConfirmation(queue, databaseEpoch)" in state
+    assert "return confirmed !== null && confirmed.database_epoch === databaseEpoch;" in state
+    assert "if (!(await confirmQueueEpoch(readQueue(), databaseEpoch))) return counts;" in state
+    assert "window.localStorage.removeItem(QUEUE_KEY)" not in state
+    assert "writeQueue(tagged)" not in state
+    assert "window.localStorage.setItem(LEGACY_QUEUE_EPOCH_KEY, epoch);" in state
+
+
+def test_queue_read_modify_write_is_serialized_across_tabs():
+    """Every queue mutation runs under a cross-tab Web Lock with a local fallback."""
+    state = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "function withQueueLock<T>(operation: () => T): Promise<T>" in state
+    assert "function localQueueExclusive<T>(run: () => Promise<T>): Promise<T>" in state
+    assert "locks.request(QUEUE_LOCK_NAME, () => {" in state
+    assert "if (started) throw error;" in state
+    assert "return localQueueExclusive(run);" in state
+    assert "localQueueLock = result.then(" in state
+    assert state.count("withQueueLock(() => {") == 3
+
+
+def test_csrf_token_change_does_not_restart_the_offline_flush():
+    """Flush reads the CSRF token via a ref so token rotation alone does not redrain."""
+    state = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "const csrfRef = useRef(csrf);" in state
+    assert "csrfRef.current = csrf;" in state
+    assert (
+        "if (epochHandoffBlocked || flushing.current || !navigator.onLine || !csrfRef.current) return;"
+        in state
+    )
+    assert "}, [databaseEpoch, showToast]);" in state
+    assert "}, [csrf, databaseEpoch, showToast]);" not in state
+
+
+def test_purpose_is_truncated_in_raw_and_stored_listing():
+    """PURPOSE column is VARCHAR(20) and both boundaries truncate it."""
+    assert STRING_LIMITS["purpose"] == 20
+    raw = RawListing(external_id="1", url="https://example.com/1", purpose="v" * 40)
+    assert raw.purpose == "v" * 20
+    listing = Listing(
+        source_id="s",
+        external_id="1",
+        url="https://example.com/1",
+        purpose="w" * 40,
+    )
+    assert listing.purpose == "w" * 20
+
+
+def test_price_per_sqm_rejects_non_positive_price_and_area():
+    """Listing.price_per_sqm returns None for price <= 0 and area <= 0."""
+    getter = Listing.price_per_sqm.fget
+
+    def listing(price, area_usable, area_land=None, area_total=None):
+        return SimpleNamespace(
+            price=price,
+            area_usable=area_usable,
+            area_land=area_land,
+            area_total=area_total,
+        )
+
+    assert getter(listing(Decimal("-1"), Decimal("10"))) is None
+    assert getter(listing(Decimal("100"), Decimal("-10"))) is None
+    assert getter(listing(Decimal("100"), None, Decimal("-1"))) is None
+    assert getter(listing(Decimal("100"), None, None, Decimal("0"))) is None
+    assert getter(listing(Decimal("100"), Decimal("10"))) == Decimal("10.00")

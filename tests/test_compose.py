@@ -74,3 +74,14 @@ def test_local_compose_builds_the_right_targets():
     deploy = _services("deploy.compose.yaml")
     assert "web-" in deploy["app"]["image"]
     assert "scraper-" in deploy["scraper"]["image"]
+
+
+def test_compose_uses_init_and_interruptible_maintenance_sleep():
+    """Compose services reap children and the maintenance loop wakes on SIGTERM."""
+    services = _services("docker-compose.yml")
+    for name in ("app", "backup", "scraper"):
+        assert services[name].get("init") is True
+
+    for name in ("docker-compose.yml", "deploy.compose.yaml"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert text.count("sleep 30 & wait $$! || true") >= 2

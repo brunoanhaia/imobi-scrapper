@@ -104,7 +104,8 @@ def test_alembic_first_seed_works_on_an_empty_database(tmp_path):
     command.upgrade(config, "head")
     with session_scope(settings) as session:
         row = session.get(AppSetting, 1)
-        assert row is not None and row.require_login is True
+        assert row is not None
+        assert row.require_login is True
     stats = seed(settings)
 
     assert stats["criteria_created"] == 1
@@ -192,3 +193,44 @@ def test_sqlite_enables_foreign_keys_and_accepts_driver_urls(tmp_path):
     with engine.connect() as connection:
         assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
         assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
+
+
+def test_streaming_session_applies_sqlite_pragmas_and_engine_cache_is_locked(tmp_path):
+    """Streaming connections enforce FK cascades; concurrent init_engine shares one engine."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import text
+
+    from imovel.db import streaming_session
+    from imovel.models import Listing, Triage
+
+    settings = _settings(tmp_path)
+    create_all(settings)
+    with session_scope(settings) as session:
+        session.add(Source(id="s", name="S", type="json_ld", config={}))
+        listing = Listing(source_id="s", external_id="1", url="https://example.com/1")
+        session.add(listing)
+        session.flush()
+        listing_id = listing.id
+        session.add(Triage(listing_id=listing_id))
+
+    with streaming_session(settings) as stream:
+        assert stream.execute(text("PRAGMA foreign_keys")).scalar() == 1
+        stream.execute(text("DELETE FROM listing WHERE id = :id"), {"id": listing_id})
+        stream.flush()
+
+    with session_scope(settings) as session:
+        assert session.get(Triage, listing_id) is None
+
+    import threading
+
+    race = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'race.db'}")
+    barrier = threading.Barrier(4)
+
+    def start(_i: int):
+        barrier.wait()
+        return init_engine(race)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        engines = list(pool.map(start, range(4)))
+    assert len({id(engine) for engine in engines}) == 1

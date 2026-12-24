@@ -9,8 +9,6 @@ from collections.abc import Iterator
 from typing import cast
 from urllib.parse import urlsplit
 
-from selectolax.lexbor import LexborHTMLParser as HTMLParser
-
 from ..normalize import clean_text, guess_property_type, parse_decimal, same_city
 from . import register
 from ._browser_scraper import BrowserScraper
@@ -48,31 +46,7 @@ class OlxScraper(BrowserScraper):
 
     def fetch(self) -> Iterator[RawListing]:
         config = self.olx_config
-        self.open_browser()
-        try:
-            for page in range(1, self.max_pages + 1):
-                url = self._page_url(page)
-                self.log.info("fetching %s", url)
-                html = self.fetch_html(url, wait_for=CARD_SELECTOR)
-                if html is None:
-                    break
-                cards = HTMLParser(html).css(CARD_SELECTOR)
-                if not cards:
-                    self.complete = False
-                    self.log.warning("no cards at %s (page %s)", url, page)
-                    break
-
-                for card in cards:
-                    raw = self._parse_card(card, config)
-                    if raw is not None:
-                        yield raw
-
-                if len(cards) < config.items_per_page:
-                    break
-            else:
-                self.complete = False
-        finally:
-            self.close_browser()
+        return self._fetch_card_pages(config, CARD_SELECTOR, config.items_per_page)
 
     def _location(self, card, config: OlxConfig) -> tuple[str | None, str | None] | None:
         node = card.css_first(".olx-adcard__location")
@@ -112,7 +86,7 @@ class OlxScraper(BrowserScraper):
         for detail in card.css(".olx-adcard__detail"):
             label = (detail.attributes.get("aria-label") or "").lower()
             parsed = self._detail_field(label)
-            if parsed is not None:
+            if parsed is not None and parsed[1] is not None:
                 found[parsed[0]] = parsed[1]
         return found
 
