@@ -22,6 +22,7 @@ from .config import PROJECT_ROOT, Settings
 from .netguard import OutboundURLRejected, PinnedTransport, validate_outbound_url
 
 logger = logging.getLogger(__name__)
+URL_REJECTED_ERROR = "url rejected"
 
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
     "cdn.chavesnamao.com.br",
@@ -222,7 +223,7 @@ class ImageProxy:
         try:
             self._validate_url(url)
         except ImageURLRejected:
-            self._record("rejected", "url rejected")
+            self._record("rejected", URL_REJECTED_ERROR)
             raise
         effective_url = self._rewrite(url, width)
         # The rewrite already carries the width; adding it again would let w=1..4096
@@ -255,7 +256,7 @@ class ImageProxy:
         flight.event.wait()
         if flight.error is not None:
             if isinstance(flight.error, ImageURLRejected):
-                self._record("rejected", "url rejected")
+                self._record("rejected", URL_REJECTED_ERROR)
             elif isinstance(flight.error, ImageUnavailable):
                 self._record("failure", type(flight.error).__name__)
             raise flight.error
@@ -300,7 +301,7 @@ class ImageProxy:
             content, media_type = self._download(effective_url, referer)
         except ImageURLRejected:
             # A rejected URL is a client error and must never poison the cache.
-            self._record("rejected", "url rejected")
+            self._record("rejected", URL_REJECTED_ERROR)
             raise
         except ImageUnavailable as exc:
             self._record("failure", type(exc).__name__)
