@@ -148,3 +148,66 @@ def test_filters_payload_keeps_decimal_text_unescaped_for_forms():
     assert restored.min_price == filters.min_price
     assert restored.max_price == filters.max_price
     assert restored.area_min == filters.area_min
+
+
+def test_sql_ppm2_skips_zero_areas_and_non_positive_prices(session):
+    """SQL area/ppm2 metrics mirror Python: skip zero areas and invalid prices."""
+    from sqlalchemy import text
+
+    from imovel.querying import _apply_filters, _ppm2_expression
+
+    session.add(Source(id="s2", name="S2", type="json_ld", config={}))
+    good = Listing(
+        source_id="s2",
+        external_id="good",
+        url="https://example.com/good",
+        price=Decimal("350000"),
+        area_total=Decimal("70"),
+        is_active=True,
+    )
+    bad = Listing(
+        source_id="s2",
+        external_id="bad",
+        url="https://example.com/bad",
+        price=Decimal("100"),
+        area_usable=Decimal("70"),
+        is_active=True,
+    )
+    session.add_all([good, bad])
+    session.flush()
+    session.execute(
+        text(
+            "UPDATE listing SET area_usable=0, area_land=NULL, area_total=70, price=350000 "
+            "WHERE id=:id"
+        ),
+        {"id": good.id},
+    )
+    session.execute(
+        text(
+            "UPDATE listing SET area_usable=70, area_land=NULL, area_total=NULL, price=-100 "
+            "WHERE id=:id"
+        ),
+        {"id": bad.id},
+    )
+    rows = dict(
+        session.execute(
+            select(Listing.external_id, _ppm2_expression()).where(
+                Listing.id.in_([good.id, bad.id])
+            )
+        ).all()
+    )
+    assert rows["good"] == pytest.approx(5000.0)
+    assert rows["bad"] is None
+    ordered = session.scalars(
+        select(Listing)
+        .where(Listing.id.in_([good.id, bad.id]))
+        .order_by(_ppm2_expression().asc().nulls_last())
+    ).all()
+    assert [item.external_id for item in ordered] == ["good", "bad"]
+    filtered = session.scalars(
+        _apply_filters(
+            select(Listing).where(Listing.id.in_([good.id, bad.id])),
+            Filters(max_ppm2=Decimal("6000")),
+        )
+    ).all()
+    assert [item.external_id for item in filtered] == ["good"]

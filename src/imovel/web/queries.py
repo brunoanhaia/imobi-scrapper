@@ -8,7 +8,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
-from sqlalchemy import Float, and_, case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import Settings
@@ -17,7 +17,14 @@ from ..insights import build as build_insights
 from ..market import delta_percent, medians
 from ..models import Listing, Triage
 from ..normalize import absolute_image_url
-from ..querying import Filters, _apply_filters, _deck_scope, _unseen, effective_group_key
+from ..querying import (
+    Filters,
+    _apply_filters,
+    _deck_scope,
+    _ppm2_expression,
+    _unseen,
+    effective_group_key,
+)
 
 PAGE_SIZE = 20
 DECK_SIZE = 3
@@ -72,11 +79,6 @@ def _sources_counts(session: Session, group_keys: set[str | None]) -> dict[str, 
         .group_by(effective_group_key())
     ).all()
     return dict(rows)
-
-
-def _ppm2_expression():
-    area = func.coalesce(Listing.area_usable, Listing.area_land, Listing.area_total)
-    return func.cast(Listing.price, Float) / func.nullif(func.cast(area, Float), 0.0)
 
 
 def _order(statement, sort: str):

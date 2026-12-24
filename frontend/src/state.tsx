@@ -14,8 +14,8 @@ import {
   api,
   ApiError,
   DATABASE_RESTORED_EVENT,
+  epochChanged,
   getDatabaseEpoch,
-  reloadOnEpochChange,
   setCsrfToken,
   setDatabaseEpoch,
 } from './api';
@@ -307,6 +307,26 @@ function writeQueue(items: QueuedDecision[]): boolean {
   }
 }
 
+function tagLegacyQueueWithOldEpoch(): void {
+  const epoch = getDatabaseEpoch();
+  if (!epoch) return;
+  const queue = readQueue();
+  let changed = false;
+  const tagged = queue.map((item) => {
+    if (item.epoch) return item;
+    changed = true;
+    return { ...item, epoch };
+  });
+  if (changed) writeQueue(tagged);
+}
+
+function reloadOnEpochChange(epoch: string): boolean {
+  if (!epochChanged(epoch)) return false;
+  tagLegacyQueueWithOldEpoch();
+  window.location.reload();
+  return true;
+}
+
 function isSameQueuedDecision(entry: QueuedDecision, item: QueuedDecision): boolean {
   return entry.id === item.id && entry.at === item.at && entry.decision === item.decision;
 }
@@ -352,7 +372,7 @@ function classifyDecisionError(error: unknown, attempt: number): DecisionFailure
     return attempt === 0 ? 'refreshed' : 'retry';
   }
   if (error.status === 409 && error.message === 'banco de dados restaurado') return 'stale';
-  if ([400, 403, 404, 409, 422].includes(error.status)) return 'rejected';
+  if ([400, 404, 422].includes(error.status)) return 'rejected';
   return 'retry';
 }
 

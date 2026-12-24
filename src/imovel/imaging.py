@@ -75,6 +75,11 @@ def _magic_matches(media_type: str, data: bytes) -> bool:
 AVIF_BRANDS = frozenset({b"avif", b"avis"})
 
 
+def _avif_brand_at(view: memoryview, position: int) -> bool:
+    """Compare four brand bytes in place without materializing another bytes object."""
+    return any(view[position : position + 4] == brand for brand in AVIF_BRANDS)
+
+
 def _is_avif(data: bytes) -> bool:
     """Check the ``ftyp`` box bounds (incl. 64-bit largesize) and AVIF brands."""
     if len(data) < 16 or data[4:8] != b"ftyp":
@@ -89,11 +94,10 @@ def _is_avif(data: bytes) -> bool:
     end = len(data) if box_size == 0 else box_size
     if end > len(data) or end < header + 8:
         return False
-    brands = [
-        data[header : header + 4],
-        *(data[i : i + 4] for i in range(header + 8, end - 3, 4)),
-    ]
-    return any(brand in AVIF_BRANDS for brand in brands)
+    view = memoryview(data)
+    if _avif_brand_at(view, header):
+        return True
+    return any(_avif_brand_at(view, pos) for pos in range(header + 8, end - 3, 4))
 
 
 class ImageError(Exception):

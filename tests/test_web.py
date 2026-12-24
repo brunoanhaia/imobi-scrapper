@@ -2312,7 +2312,7 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
     ).read_text(encoding="utf-8")
     assert "CSRF_EXPIRED_MESSAGE = 'sessão expirada; recarregue a página'" in source
     assert "async function refreshSession" in source
-    assert "[400, 403, 404, 409, 422].includes(error.status)" in source
+    assert "[400, 404, 422].includes(error.status)" in source
     assert "return await sendQueuedDecision(item, info.database_epoch, 1)" in source
     assert "if (sessionRequestGeneration !== request) return null;" in source
     assert "if (!item.epoch && info.database_epoch !== databaseEpoch) return 'stale';" in source
@@ -2325,11 +2325,14 @@ def test_offline_queue_discards_permanent_errors_and_retries_csrf_once():
 
 
 def test_epoch_change_reloads_before_publishing_the_new_session():
-    """A restore observed by session refresh must reload stale views before new writes."""
+    """A restore reload publishes no new epoch and tags legacy queue entries first."""
     root = Path(__file__).resolve().parents[1] / "frontend/src"
     api = (root / "api.ts").read_text(encoding="utf-8")
     state = (root / "state.tsx").read_text(encoding="utf-8")
-    assert "export function reloadOnEpochChange(epoch: string): boolean" in api
-    assert "window.location.reload();" in api
+    assert "export function epochChanged(epoch: string): boolean" in api
+    assert "function tagLegacyQueueWithOldEpoch(): void" in state
+    assert "if (!epochChanged(epoch)) return false;" in state
+    assert "tagLegacyQueueWithOldEpoch();" in state
+    assert "window.location.reload();" in state
     assert "if (reloadOnEpochChange(info.database_epoch)) return;" in state
     assert "if (reloadOnEpochChange(info.database_epoch)) return null;" in state
