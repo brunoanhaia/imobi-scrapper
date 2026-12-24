@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import gzip
+import threading
+import time
 
 import httpx2
 import pytest
@@ -179,6 +181,34 @@ def test_throttle_first_request_does_not_sleep(monkeypatch):
     throttle.wait("https://example.com/b")
     assert len(slept) == 1
     assert 27.0 <= slept[0] <= 39.0
+
+
+def test_throttle_does_not_block_other_hosts_while_sleeping(monkeypatch):
+    """A slow host must not hold the throttle lock while it waits."""
+    from imovel.http import Throttle
+
+    sleeping = threading.Event()
+    release = threading.Event()
+
+    def fake_sleep(_seconds: float) -> None:
+        sleeping.set()
+        release.wait(2)
+
+    monkeypatch.setattr("imovel.http.time.sleep", fake_sleep)
+    throttle = Throttle(30.0)
+    throttle.wait("https://a.example/1")
+    worker = threading.Thread(target=throttle.wait, args=("https://a.example/2",))
+    worker.start()
+    assert sleeping.wait(2)
+
+    started = time.monotonic()
+    throttle.wait("https://b.example/1")
+    elapsed = time.monotonic() - started
+    release.set()
+    worker.join(2)
+
+    assert elapsed < 0.5
+    assert not worker.is_alive()
 
 
 def test_brotli_bomb_is_capped(settings):

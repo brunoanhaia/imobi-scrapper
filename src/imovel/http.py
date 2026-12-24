@@ -27,16 +27,17 @@ class Throttle:
         self._lock = threading.Lock()
 
     def wait(self, url: str) -> None:
+        host = urlparse(url).netloc
+        # Jitter keeps the rhythm from looking like a fixed-interval bot.
+        delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
         with self._lock:
-            host = urlparse(url).netloc
-            # Jitter keeps the rhythm from looking like a fixed-interval bot.
-            delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
+            now = time.monotonic()
             last = self._last_hit.get(host)
-            if last is not None:
-                remaining = delay - (time.monotonic() - last)
-                if remaining > 0:
-                    time.sleep(remaining)
-            self._last_hit[host] = time.monotonic()
+            # Reserve the slot under the lock, sleep outside it so other hosts are not blocked.
+            target = now if last is None else max(now, last + delay)
+            self._last_hit[host] = target
+        if target > now:
+            time.sleep(target - now)
 
 
 class HttpError(RuntimeError):
