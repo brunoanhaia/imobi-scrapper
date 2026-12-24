@@ -790,6 +790,7 @@ def test_deck_renders_before_the_link_check_and_drops_a_dead_page(client, monkey
     events.clear()
 
     def fake_probe(url, _settings, client=None, **_kwargs):
+        assert client is not None
         events.append(f"probe:{url}")
         return 410 if url.endswith("/imovel/2") else 200
 
@@ -2462,3 +2463,225 @@ def test_price_per_sqm_rejects_non_positive_price_and_area():
     assert getter(listing(Decimal("100"), None, Decimal("-1"))) is None
     assert getter(listing(Decimal("100"), None, None, Decimal("0"))) is None
     assert getter(listing(Decimal("100"), Decimal("10"))) == Decimal("10.00")
+
+
+def test_link_revalidation_shares_app_client_and_closes_on_shutdown(settings, monkeypatch):
+    """Two background revalidations reuse the app-state client, closed at shutdown."""
+    from imovel.api.listings import _revalidate_off_request
+
+    app = create_app(settings, bootstrap_admin=(ADMIN_USER, ADMIN_PASSWORD))
+    shared = app.state.link_client
+    seen = []
+
+    def fake_probe(url, _settings, client=None, **_kwargs):
+        seen.append(client)
+        return 200
+
+    monkeypatch.setattr("imovel.api.listings.probe_status", fake_probe)
+    closed = []
+    monkeypatch.setattr(shared, "close", lambda: closed.append(True))
+    with TestClient(app):
+        with session_scope(settings) as session:
+            session.add(
+                Source(id="agency", name="Agência", type="json_ld", config={}, enabled=True)
+            )
+            session.add_all(
+                [
+                    Listing(
+                        source_id="agency",
+                        external_id="1",
+                        url="https://example.com/imovel/1",
+                        is_active=True,
+                    ),
+                    Listing(
+                        source_id="agency",
+                        external_id="2",
+                        url="https://example.com/imovel/2",
+                        is_active=True,
+                    ),
+                ]
+            )
+        _revalidate_off_request(settings, 1, app.state.backup, shared)
+        _revalidate_off_request(settings, 2, app.state.backup, shared)
+        assert seen == [shared, shared]
+    assert closed == [True]
+
+
+def test_bulk_preview_returns_active_filters_for_the_confirmation_panel(client):
+    """Bulk preview payload includes every active filter for display before confirming."""
+    _login(client)
+    preview = _preview(
+        client,
+        "no",
+        "preco_min=100000&preco_max=600000&quartos=2&vagas=1&area_min=70"
+        "&terreno_min=150&ppm2_max=6000&tipo=house&fonte=agency&bairro=Centro"
+        "&q=casa&desconto=1",
+    )
+    filters = preview["filters"]
+    assert filters["min_price"] == "100000"
+    assert filters["max_price"] == "600000"
+    assert filters["bedrooms"] == 2
+    assert filters["parking"] == 1
+    assert filters["area_min"] == "70"
+    assert filters["land_min"] == "150"
+    assert filters["max_ppm2"] == "6000"
+    assert filters["property_type"] == "house"
+    assert filters["source_id"] == "agency"
+    assert filters["neighborhoods"] == ["Centro"]
+    assert filters["q"] == "casa"
+    assert filters["has_drop"] is True
+
+    panel = (
+        Path(__file__).resolve().parents[1] / "frontend/src/pages/BulkPreviewPanel.tsx"
+    ).read_text(encoding="utf-8")
+    for label in (
+        "Preço mín.",
+        "Preço máx.",
+        "Quartos:",
+        "Vagas:",
+        "Área útil:",
+        "Terreno:",
+        "R$/m² máx.:",
+        "Tipo:",
+        "Fonte:",
+        "Bairros:",
+        "Busca:",
+        "Com queda de preço",
+        "todos os imóveis não vistos",
+    ):
+        assert label in panel
+    assert "brlOrDash" in panel
+    assert "areaOrDash" in panel
+    assert "typeLabel" in panel
+
+
+def test_admin_export_uses_detail_financial_fields(client):
+    """Admin CSV export gets condo/iptu/land fallbacks from ListingDetail."""
+    _login(client)
+    with session_scope(client.app.state.settings) as session:
+        session.add(
+            ListingDetailRow(
+                listing_id=2,
+                description="Detalhe",
+                photos=[],
+                condo_fee=Decimal("450"),
+                iptu=Decimal("120"),
+                area_land=Decimal("250"),
+            )
+        )
+    body = client.get("/admin/listing/export/csv").text.lstrip("\ufeff")
+    header = body.splitlines()[0].split(";")
+    row = next(line.split(";") for line in body.splitlines() if "example.com/imovel/2" in line)
+    values = dict(zip(header, row, strict=False))
+    assert values["condo_fee"] == "450"
+    assert values["iptu"] == "120"
+    assert values["area_land"] == "250"
+
+
+def test_session_and_ui_use_the_configured_city(client):
+    """The session exposes Settings.city and the UI reads it instead of hardcoding Rio Claro."""
+    assert client.get("/api/session").json()["city"] == "Rio Claro"
+    client.app.state.settings.city = "Campinas"
+    assert client.get("/api/session").json()["city"] == "Campinas"
+    root = Path(__file__).resolve().parents[1] / "frontend"
+    sources = {
+        rel: (root / rel).read_text(encoding="utf-8")
+        for rel in (
+            "src/components/Layout.tsx",
+            "src/components/AuthLayout.tsx",
+            "src/pages/DetailHeader.tsx",
+            "src/pages/LoginPage.tsx",
+            "src/pages/SetupPage.tsx",
+            "index.html",
+        )
+    }
+    assert "appName(session?.city)" in sources["src/components/Layout.tsx"]
+    assert "appName(city)" in sources["src/components/AuthLayout.tsx"]
+    assert "city={session?.city}" in sources["src/pages/LoginPage.tsx"]
+    assert "city={session?.city}" in sources["src/pages/SetupPage.tsx"]
+    assert "listing.neighborhood ?? session?.city ?? listing.city" in sources["src/pages/DetailHeader.tsx"]
+    assert "Rio Claro" not in sources["index.html"]
+
+
+def test_detail_history_group_and_navigation_links_render_from_base():
+    """History/group come from the base payload; group/admin links are present."""
+    root = Path(__file__).resolve().parents[1] / "frontend/src"
+    page = (root / "pages/DetailPage.tsx").read_text(encoding="utf-8")
+    hooks = (root / "pages/detailHooks.ts").read_text(encoding="utf-8")
+    group = (root / "components/GroupSection.tsx").read_text(encoding="utf-8")
+    layout = (root / "components/Layout.tsx").read_text(encoding="utf-8")
+    assert "<GroupSection group={data.group} />" in page
+    assert "<HistorySection history={data.history} tz={tz} />" in page
+    assert "setEnriched((previous) => previous || base.enriched);" in hooks
+    assert "to={`/imovel/${other.id}`}" in group
+    assert 'href="/admin"' in layout
+
+
+def test_document_title_changes_by_route_and_city():
+    """Page titles follow the route and the configured city."""
+    root = Path(__file__).resolve().parents[1]
+    module = (root / "frontend/src/pageTitle.ts").as_uri()
+    script = f"""
+import assert from 'node:assert/strict';
+import {{ pageTitle }} from {json.dumps(module)};
+assert.equal(pageTitle('/novos', 'Campinas'), 'Novos · Imóveis Campinas');
+assert.equal(pageTitle('/deck', 'Campinas'), 'Deck · Imóveis Campinas');
+assert.equal(pageTitle('/interessados', 'Campinas'), 'Interessados · Imóveis Campinas');
+assert.equal(pageTitle('/backup', 'Campinas'), 'Backup · Imóveis Campinas');
+assert.equal(pageTitle('/status', 'Campinas'), 'Status · Imóveis Campinas');
+assert.equal(pageTitle('/login', 'Campinas'), 'Entrar · Imóveis Campinas');
+assert.equal(pageTitle('/imovel/42', 'Campinas'), 'Imóvel · Imóveis Campinas');
+assert.equal(pageTitle('/outra', ''), 'Imóveis');
+assert.equal(pageTitle('/novos/', 'Campinas'), 'Novos · Imóveis Campinas');
+assert.equal(pageTitle('/Novos/', 'Campinas'), 'Novos · Imóveis Campinas');
+assert.equal(pageTitle('/IMOVEL/42/', 'Campinas'), 'Imóvel · Imóveis Campinas');
+assert.equal(pageTitle('/Configuracoes/Telegram/', 'Campinas'), 'Telegram · Imóveis Campinas');
+assert.equal(pageTitle('/', 'Campinas'), 'Imóveis Campinas');
+"""
+    result = subprocess.run(  # nosec B603, B607 - fixed Node executable and literal script
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    app = (root / "frontend/src/App.tsx").read_text(encoding="utf-8")
+    assert "document.title = pageTitle(location.pathname, session?.city);" in app
+    form = (root / "frontend/src/components/FilterForm.tsx").read_text(encoding="utf-8")
+    assert 'className="filter-grid"' in form
+    assert "renderOption" in form
+    assert "disableCloseOnSelect" in form
+    assert 'aria-hidden="true"' in form
+    assert "<Checkbox checked={selected}" not in form
+
+
+def test_detail_base_includes_local_history_group_and_description(client):
+    """The base detail payload already exposes local group, history and description."""
+    from imovel.models import PriceHistory
+
+    _login(client)
+    with session_scope(client.app.state.settings) as session:
+        session.add(PriceHistory(listing_id=1, price=Decimal("400000")))
+        session.get(Listing, 1).description = "Descrição local"
+    payload = client.get("/api/listings/1").json()
+    assert payload["description"] == "Descrição local"
+    assert [other["id"] for other in payload["group"]] == [2]
+    assert len(payload["history"]) == 1
+
+
+def test_bulk_conflict_requires_matching_filters_and_panel_guards_missing_payload():
+    """Conflict responses without filters require a fresh preview; old APIs do not crash."""
+    hooks = (
+        Path(__file__).resolve().parents[1] / "frontend/src/pages/listHooks.ts"
+    ).read_text(encoding="utf-8")
+    panel = (
+        Path(__file__).resolve().parents[1] / "frontend/src/pages/BulkPreviewPanel.tsx"
+    ).read_text(encoding="utf-8")
+    assert "if (!body.token || !body.decision || !isFiltersPayload(filters)) return null;" in hooks
+    assert "q: bulkPreview.q, token: bulkPreview.token, decision: bulkPreview.decision" in hooks
+    assert "q: data.query, token: bulkPreview.token" not in hooks
+    assert "if (err instanceof ApiError && err.status === 409) setBulkPreview(null);" in hooks
+    assert "const hasFilters = preview.filters !== undefined;" in panel
+    assert "Filtros indisponíveis" in panel
+    assert "disabled={busy || preview.too_many || !hasFilters}" in panel

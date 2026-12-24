@@ -177,6 +177,27 @@ def _rows(session: Session, filters: Filters, scope: str = "todos") -> list[dict
     return list(iter_rows(session, filters, scope))
 
 
+def _detail_field(listing: Listing, detail: ListingDetail | None, field: str):
+    """Prefer a listing column, falling back to the enriched detail row when empty."""
+    value = getattr(listing, field)
+    if value is not None:
+        return value
+    return getattr(detail, field) if detail is not None else None
+
+
+def _merged_detail_fields(listing: Listing, detail: ListingDetail | None) -> dict[str, Any]:
+    """Merge description, photos and financial/land fields from ListingDetail."""
+    description = (detail.description if detail and detail.description else None) or listing.description
+    photos = list(listing.photos or []) or list(detail.photos or [] if detail else [])
+    return {
+        "description": description,
+        "photos": photos,
+        "condo_fee": _detail_field(listing, detail, "condo_fee"),
+        "iptu": _detail_field(listing, detail, "iptu"),
+        "area_land": _detail_field(listing, detail, "area_land"),
+    }
+
+
 def listing_row(
     listing: Listing,
     triage: Triage | None,
@@ -188,8 +209,12 @@ def listing_row(
     prices = prices or []
     area = listing.area_usable or listing.area_land or listing.area_total
     price = Decimal(listing.price) if listing.price is not None else None
-    description = (detail.description if detail and detail.description else None) or listing.description
-    photos = list(listing.photos or []) or list(detail.photos or [] if detail else [])
+    merged = _merged_detail_fields(listing, detail)
+    description = merged["description"]
+    photos = merged["photos"]
+    condo_fee = merged["condo_fee"]
+    iptu = merged["iptu"]
+    area_land = merged["area_land"]
     row = {
                 "id": listing.id,
                 "url": listing.url,
@@ -202,11 +227,11 @@ def listing_row(
                 "neighborhood": listing.neighborhood,
                 "address": listing.address,
                 "price": price,
-                "condo_fee": listing.condo_fee,
-                "iptu": listing.iptu,
+                "condo_fee": condo_fee,
+                "iptu": iptu,
                 "price_per_sqm": _price_per_sqm(price, area),
                 "area_usable": listing.area_usable,
-                "area_land": listing.area_land,
+                "area_land": area_land,
                 "area_total": listing.area_total,
                 "bedrooms": listing.bedrooms,
                 "bathrooms": listing.bathrooms,

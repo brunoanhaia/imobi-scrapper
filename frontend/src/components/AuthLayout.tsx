@@ -8,16 +8,18 @@ import {
   Typography,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
+import { appName } from '../pageTitle';
 import { ThemeModeToggle } from './ThemeModeToggle';
 
 interface AuthLayoutProps {
   version?: string;
+  city?: string;
   title: string;
   subtitle: string;
   children: ReactNode;
 }
 
-export function AuthLayout({ version, title, subtitle, children }: Readonly<AuthLayoutProps>) {
+export function AuthLayout({ version, city, title, subtitle, children }: Readonly<AuthLayoutProps>) {
   return (
     <>
       <AppBar position="sticky">
@@ -30,7 +32,7 @@ export function AuthLayout({ version, title, subtitle, children }: Readonly<Auth
             sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, mr: 'auto' }}
           >
             <Typography variant="subtitle1" component="span" sx={{ fontWeight: 700 }}>
-              Imóveis Rio Claro
+              {appName(city)}
             </Typography>
             {version && (
               <Typography

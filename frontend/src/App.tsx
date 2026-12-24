@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
 
   Box,
@@ -19,7 +19,17 @@ import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
 import { StatusPage } from './pages/StatusPage';
 import { TelegramPage } from './pages/TelegramPage';
+import { pageTitle } from './pageTitle';
 import { OfflineProvider, SessionProvider, ToastProvider, useSession } from './state';
+
+function DocumentTitle() {
+  const location = useLocation();
+  const { session } = useSession();
+  useEffect(() => {
+    document.title = pageTitle(location.pathname, session?.city);
+  }, [location.pathname, session?.city]);
+  return null;
+}
 
 function Loading() {
   return (
@@ -91,6 +101,7 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <ToastProvider>
+          <DocumentTitle />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/setup" element={<SetupPage />} />

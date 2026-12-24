@@ -1,4 +1,5 @@
 import { Chip, Link as MuiLink, Paper, Stack, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
 import { brl, intOrDash, safeHttpUrl } from '../format';
 import type { GroupListing } from '../types';
 
@@ -35,8 +36,11 @@ export function GroupSection({ group }: Readonly<{ group: GroupListing[] }>) {
                   {intOrDash(other.area_usable)} m²
                 </Typography>
               )}
+              <MuiLink component={RouterLink} to={`/imovel/${other.id}`} sx={{ ml: 'auto' }}>
+                ver aqui
+              </MuiLink>
               {url !== '#' && (
-                <MuiLink href={url} target="_blank" rel="noopener" sx={{ ml: 'auto' }}>
+                <MuiLink href={url} target="_blank" rel="noopener">
                   abrir ↗
                 </MuiLink>
               )}

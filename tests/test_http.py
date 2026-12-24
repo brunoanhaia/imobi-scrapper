@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import gzip
+import threading
+import time
 
 import httpx2
 import pytest
@@ -181,6 +183,34 @@ def test_throttle_first_request_does_not_sleep(monkeypatch):
     assert 27.0 <= slept[0] <= 39.0
 
 
+def test_throttle_does_not_block_other_hosts_while_sleeping(monkeypatch):
+    """A slow host must not hold the throttle lock while it waits."""
+    from imovel.http import Throttle
+
+    sleeping = threading.Event()
+    release = threading.Event()
+
+    def fake_sleep(_seconds: float) -> None:
+        sleeping.set()
+        release.wait(2)
+
+    monkeypatch.setattr("imovel.http.time.sleep", fake_sleep)
+    throttle = Throttle(30.0)
+    throttle.wait("https://a.example/1")
+    worker = threading.Thread(target=throttle.wait, args=("https://a.example/2",))
+    worker.start()
+    assert sleeping.wait(2)
+
+    started = time.monotonic()
+    throttle.wait("https://b.example/1")
+    elapsed = time.monotonic() - started
+    release.set()
+    worker.join(2)
+
+    assert elapsed < 0.5
+    assert not worker.is_alive()
+
+
 def test_brotli_bomb_is_capped(settings):
     """Brotli output is bounded while draining, not after a huge allocation."""
     import brotli
@@ -197,3 +227,80 @@ def test_brotli_bomb_is_capped(settings):
 
     assert stream.consumed == 1
     assert stream.closed
+
+
+def test_throttle_records_effective_time_after_delayed_sleep(monkeypatch):
+    """After an overshooting sleep, the next request still waits the full interval."""
+    from imovel.http import Throttle
+
+    clock = [0.0]
+    slept: list[float] = []
+
+    def fake_monotonic() -> float:
+        return clock[0]
+
+    def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock[0] += seconds + 2.0
+
+    monkeypatch.setattr("imovel.http.time.monotonic", fake_monotonic)
+    monkeypatch.setattr("imovel.http.time.sleep", fake_sleep)
+    monkeypatch.setattr("imovel.http.random.uniform", lambda _a, _b: 1.0)
+    throttle = Throttle(10.0)
+
+    throttle.wait("https://a.example/1")
+    throttle.wait("https://a.example/2")
+    throttle.wait("https://a.example/3")
+
+    assert slept == [10.0, 10.0]
+
+
+def test_probe_isolates_cookies_and_skips_a_paced_host(settings):
+    """Each probe gets a clean cookie jar; pacing skips without sleeping."""
+    seen: list[str | None] = []
+    calls: list[str] = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        seen.append(request.headers.get("cookie"))
+        return httpx2.Response(200, headers={"Set-Cookie": "affinity=1; Path=/"}, content=b"ok")
+
+    capped = settings.model_copy(update={"rate_limit_seconds": 0})
+    with HttpClient(capped, transport=httpx2.MockTransport(handler)) as client:
+        assert client.probe("https://public.example/a") == 200
+        assert client.probe("https://public.example/b") == 200
+    assert seen == [None, None]
+    assert len(calls) == 2
+
+    paced = settings.model_copy(update={"rate_limit_seconds": 30})
+    calls.clear()
+    with HttpClient(paced, transport=httpx2.MockTransport(handler)) as client:
+        assert client.probe("https://public.example/a") == 200
+        assert client.probe("https://public.example/b") is None
+    assert len(calls) == 1
+
+
+def test_probe_isolates_host_slots_during_a_slow_request(settings):
+    """A slow probe on one host must not consume another host's probe slot."""
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(request):
+        if "slow.example" in str(request.url):
+            started.set()
+            release.wait(2)
+        return httpx2.Response(200, content=b"ok")
+
+    with HttpClient(settings, transport=httpx2.MockTransport(handler)) as client:
+        result: list[int | None] = []
+        worker = threading.Thread(
+            target=lambda: result.append(client.probe("https://slow.example/a"))
+        )
+        worker.start()
+        assert started.wait(2)
+        try:
+            assert client.probe("https://fast.example/a") == 200
+        finally:
+            release.set()
+            worker.join(2)
+    assert result == [200]

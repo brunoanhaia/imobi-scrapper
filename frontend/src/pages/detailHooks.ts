@@ -81,6 +81,7 @@ export function useDetailData(listingId: number) {
       if (!loadedRef.current) {
         loadedRef.current = true;
         setData(fresh);
+        setEnriched((previous) => previous || fresh.enriched);
         setNotes(fresh.triage.notes ?? '');
         setError(null);
         setLoading(false);
@@ -88,6 +89,7 @@ export function useDetailData(listingId: number) {
         return;
       }
       setData((previous) => (previous ? mergeBaseRefresh(previous, fresh) : fresh));
+      setEnriched((previous) => previous || fresh.enriched);
       setError(null);
       setLoading(false);
     } catch (err) {
@@ -107,6 +109,7 @@ export function useDetailData(listingId: number) {
         if (cancelled || request !== baseRequest.current) return;
         loadedRef.current = true;
         setData(base);
+        setEnriched((previous) => previous || base.enriched);
         setNotes(base.triage.notes ?? '');
         setError(null);
         setLoading(false);

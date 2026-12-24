@@ -8,6 +8,8 @@ import {
   TextField,
   useMediaQuery,
 } from '@mui/material';
+import CheckBoxRoundedIcon from '@mui/icons-material/CheckBoxRounded';
+import CheckBoxOutlineBlankRoundedIcon from '@mui/icons-material/CheckBoxOutlineBlankRounded';
 import type { FiltersPayload, Options } from '../types';
 import type { Callback } from '../callbacks';
 import { buildFilterParams, formFromFilters, type FilterFormState } from '../filters';
@@ -31,6 +33,7 @@ function FilterFields({
 
   return (
     <Box
+      className="filter-grid"
       sx={{
         display: 'grid',
         gridTemplateColumns: singleColumn
@@ -168,6 +171,22 @@ function FilterFields({
         value={form.neighborhoods}
         onChange={(_event, value) => {
           update('neighborhoods', value);
+        }}
+        renderOption={(props, option, { selected }) => {
+          const { key, ...optionProps } = props;
+          return (
+            <li key={key} {...optionProps}>
+              {selected ? (
+                <CheckBoxRoundedIcon aria-hidden="true" sx={{ mr: 1, color: 'primary.main' }} />
+              ) : (
+                <CheckBoxOutlineBlankRoundedIcon
+                  aria-hidden="true"
+                  sx={{ mr: 1, color: 'text.disabled' }}
+                />
+              )}
+              {option}
+            </li>
+          );
         }}
         renderInput={(params) => (
           <TextField {...params} label="Bairros" placeholder="Selecione os bairros" size="small" />

@@ -43,13 +43,21 @@ def _apply(listing: Listing, url: str | None, photos: list[str], cover: str | No
     return changed
 
 
+def _repaired_photo_count(before: list[str], host: str) -> int:
+    """Count only photo URLs that were actually rewritten to an absolute URL."""
+    return sum(
+        1
+        for photo in before
+        if (fixed := absolute_image_url(host, photo)) and fixed != photo
+    )
+
+
 def _repair_listing(listing: Listing, host: str, stats: dict[str, int]) -> None:
     before = list(listing.photos or [])
     url, photos, cover = _resolved_urls(host, listing)
     if _apply(listing, url, photos, cover):
         stats["listings"] += 1
-    if photos != before:
-        stats["photos"] += len(photos)
+    stats["photos"] += _repaired_photo_count(before, host)
 
 
 def _repair_detail(detail: ListingDetail, host: str, stats: dict[str, int]) -> None:
@@ -59,8 +67,7 @@ def _repair_detail(detail: ListingDetail, host: str, stats: dict[str, int]) -> N
         for photo in (detail.photos or [])
         if (fixed := absolute_image_url(host, photo))
     ]
-    if detail.photos != before:
-        stats["photos"] += len(detail.photos)
+    stats["photos"] += _repaired_photo_count(before, host)
 
 
 def repair_relative_urls(settings: Settings, dry_run: bool = False) -> dict[str, int]:
@@ -73,7 +80,10 @@ def repair_relative_urls(settings: Settings, dry_run: bool = False) -> dict[str,
             host = hosts.get(listing.source_id, "")
             if host:
                 _repair_listing(listing, host, stats)
-        for detail in session.scalars(select(ListingDetail)):
+        detail_statement = (
+            select(ListingDetail).order_by(ListingDetail.listing_id).execution_options(yield_per=500)
+        )
+        for detail in session.scalars(detail_statement):
             listing = session.get(Listing, detail.listing_id)
             host = hosts.get(listing.source_id, "") if listing is not None else ""
             if host:

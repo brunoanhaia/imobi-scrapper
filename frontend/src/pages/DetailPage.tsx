@@ -7,6 +7,8 @@ import { DetailBase } from './DetailBase';
 import { DetailEnriched } from './DetailEnriched';
 import { DetailHeader } from './DetailHeader';
 import { DetailSiteLink } from './DetailSiteLink';
+import { GroupSection } from '../components/GroupSection';
+import { HistorySection } from '../components/HistorySection';
 import { NoteForm } from './NoteForm';
 import {
   useDetailData,
@@ -78,8 +80,10 @@ function ListingDetail({ listingId }: Readonly<{ listingId: number }>) {
             void detail.refreshExtra(detail.mergeInput);
           }}
         />
+        <GroupSection group={data.group} />
+        <HistorySection history={data.history} tz={tz} />
         {detail.enriched && (
-          <DetailEnriched data={data} detail={detail} groupActions={groupActions} tz={tz} />
+          <DetailEnriched data={data} detail={detail} groupActions={groupActions} />
         )}
         <DetailSiteLink data={data} />
       </Box>

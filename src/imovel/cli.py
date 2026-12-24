@@ -7,7 +7,6 @@ import logging
 import os
 import sys
 from datetime import UTC
-from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -385,4 +384,3 @@ if __name__ == "__main__":
     app()
 
 
-_ = Decimal

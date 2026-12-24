@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -23,17 +24,48 @@ class Throttle:
         """Store the per-host interval, in seconds."""
         self.interval = interval_seconds
         self._last_hit: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self._host_locks: dict[str, threading.Lock] = {}
+
+    def _host_lock(self, host: str) -> threading.Lock:
+        with self._lock:
+            lock = self._host_locks.get(host)
+            if lock is None:
+                lock = threading.Lock()
+                self._host_locks[host] = lock
+            return lock
+
+    def _delay(self) -> float:
+        # Jitter keeps the rhythm from looking like a fixed-interval bot.
+        return self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
 
     def wait(self, url: str) -> None:
         host = urlparse(url).netloc
-        # Jitter keeps the rhythm from looking like a fixed-interval bot.
-        delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
-        last = self._last_hit.get(host)
-        if last is not None:
-            remaining = delay - (time.monotonic() - last)
-            if remaining > 0:
-                time.sleep(remaining)
-        self._last_hit[host] = time.monotonic()
+        delay = self._delay()
+        with self._host_lock(host):
+            with self._lock:
+                last = self._last_hit.get(host)
+            now = time.monotonic()
+            if last is not None:
+                remaining = delay - (now - last)
+                if remaining > 0:
+                    time.sleep(remaining)
+            with self._lock:
+                self._last_hit[host] = time.monotonic()
+
+    def try_acquire(self, url: str) -> bool:
+        """Reserve a host slot without sleeping; False means the caller should skip."""
+        host = urlparse(url).netloc
+        delay = self._delay()
+        with self._host_lock(host):
+            with self._lock:
+                last = self._last_hit.get(host)
+            now = time.monotonic()
+            if last is not None and now - last < delay:
+                return False
+            with self._lock:
+                self._last_hit[host] = now
+            return True
 
 
 class HttpError(RuntimeError):
@@ -65,21 +97,26 @@ class HttpClient:
         enabled for listing-driven fetches; scrapers keep using admin-configured hosts.
         """
         self.settings = settings
+        self._external_transport = transport
+        self._validate_outbound = validate_outbound
+        self._headers = {
+            "User-Agent": settings.user_agent,
+            "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.6",
+        }
         client_transport = transport
         if client_transport is None and validate_outbound:
             client_transport = PinnedTransport()
         self._client = httpx2.Client(
-            headers={
-                "User-Agent": settings.user_agent,
-                "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-                "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.6",
-            },
+            headers=self._headers,
             follow_redirects=False,
             timeout=settings.request_timeout,
             transport=client_transport,
             event_hooks=guarded_event_hooks() if validate_outbound else None,
         )
         self._throttle_client = Throttle(settings.rate_limit_seconds)
+        self._probe_locks: dict[str, threading.Lock] = {}
+        self._probe_locks_guard = threading.Lock()
         self.requests = 0
         self.failed = 0
 
@@ -154,12 +191,10 @@ class HttpClient:
             status=getattr(last_error, "status", None),
         ) from last_error
 
-    def status(self, url: str) -> int:
-        """Return the final status without downloading the body (link checks)."""
-        self._throttle(url)
+    def _status_request(self, url: str, client: httpx2.Client | None = None) -> int:
         self.requests += 1
         try:
-            with stream_with_redirects(self._client, "GET", url) as response:
+            with stream_with_redirects(client or self._client, "GET", url) as response:
                 status = response.status_code
         except httpx2.HTTPError as exc:
             self.failed += 1
@@ -167,6 +202,50 @@ class HttpClient:
         if status >= 400:
             self.failed += 1
         return status
+
+    def status(self, url: str) -> int:
+        """Return the final status without downloading the body (link checks)."""
+        self._throttle(url)
+        return self._status_request(url)
+
+    def _probe_lock(self, host: str) -> threading.Lock:
+        with self._probe_locks_guard:
+            lock = self._probe_locks.get(host)
+            if lock is None:
+                lock = threading.Lock()
+                self._probe_locks[host] = lock
+            return lock
+
+    def _new_probe_client(self) -> httpx2.Client:
+        transport = self._external_transport
+        if transport is None and self._validate_outbound:
+            transport = PinnedTransport()
+        return httpx2.Client(
+            headers=self._headers,
+            follow_redirects=False,
+            timeout=self.settings.request_timeout,
+            transport=transport,
+            event_hooks=guarded_event_hooks() if self._validate_outbound else None,
+        )
+
+    def probe(self, url: str) -> int | None:
+        """Non-blocking per-host probe with a fresh cookie jar and shared host pacing."""
+        host = urlparse(url).netloc
+        lock = self._probe_lock(host)
+        if not lock.acquire(blocking=False):
+            return None
+        try:
+            if not self._throttle_client.try_acquire(url):
+                return None
+            client = self._new_probe_client()
+            try:
+                return self._status_request(url, client)
+            finally:
+                client.cookies.clear()
+                if self._external_transport is None:
+                    client.close()
+        finally:
+            lock.release()
 
     def get(self, url: str, **kwargs: object) -> httpx2.Response:
         return self._request("GET", url, **kwargs)

@@ -16,6 +16,7 @@ from .admin_account import initialize_setup
 from .auth import SharedLoginLimiter
 from .config import Settings, get_settings
 from .db import ensure_schema, init_engine, session_scope
+from .http import HttpClient
 from .secrets import SETUP_TOKEN_FILENAME, SIGNING_FILENAME, load_or_create_secret
 from .sessions import EPOCH_FILENAME, SessionEpoch
 from .web import build_web
@@ -29,7 +30,7 @@ async def _lifespan(app: FastAPI):
     try:
         yield
     finally:
-        for name in ("detail_client", "image_proxy"):
+        for name in ("detail_client", "image_proxy", "link_client"):
             resource = getattr(app.state, name, None)
             if resource is not None:
                 resource.close()
@@ -87,6 +88,7 @@ def create_app(
     session_epoch = SessionEpoch(Path(settings.state_dir) / EPOCH_FILENAME)
     app.state.login_limiter = rate_limiter
     app.state.session_epoch = session_epoch
+    app.state.link_client = HttpClient(settings, validate_outbound=True)
     app.state.setup_state = setup_state
     if setup_state.configured():
         app.state.setup_token = None

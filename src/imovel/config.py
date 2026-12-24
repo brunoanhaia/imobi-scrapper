@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     criteria_min_price: int = 100_000
     criteria_max_price: int = 600_000
+    city: str = "Rio Claro"
 
     rate_limit_seconds: float = 3.0
     max_pages_per_source: int = 90

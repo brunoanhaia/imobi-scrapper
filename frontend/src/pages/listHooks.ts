@@ -12,6 +12,7 @@ import { discardQueuedDecisions, useOfflineQueue, useToast } from '../state';
 import type {
   BulkPreview,
   Card,
+  FiltersPayload,
   ListMode,
   ListResponse,
   SortKey,
@@ -164,14 +165,28 @@ interface BulkConflict {
   error: string;
 }
 
+function isFiltersPayload(value: unknown): value is FiltersPayload {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<FiltersPayload>;
+  return (
+    Array.isArray(candidate.neighborhoods) &&
+    typeof candidate.is_empty === 'boolean' &&
+    typeof candidate.new_only === 'boolean' &&
+    typeof candidate.has_drop === 'boolean' &&
+    typeof candidate.complete_only === 'boolean'
+  );
+}
+
 function parseBulkConflict(err: unknown, current: BulkPreview): BulkConflict | null {
   if (!(err instanceof ApiError) || !err.body || typeof err.body !== 'object') return null;
   const body = err.body as Partial<BulkPreview> & { error?: string };
-  if (!body.token || !body.decision) return null;
+  const filters = body.filters;
+  if (!body.token || !body.decision || !isFiltersPayload(filters)) return null;
   const message = body.error ?? err.message;
   const preview: BulkPreview = {
     ...current,
     ...body,
+    filters,
     count: body.count ?? 0,
     decision: body.decision,
     error: body.error ?? err.message,
@@ -215,7 +230,7 @@ export function useBulkActions(
     try {
       const result = await api<BulkApplyResult>('/api/bulk/apply', {
         method: 'POST',
-        json: { q: data.query, token: bulkPreview.token, decision: bulkPreview.decision },
+        json: { q: bulkPreview.q, token: bulkPreview.token, decision: bulkPreview.decision },
       });
       setBulkPreview(null);
       const noun = result.applied === 1 ? 'imóvel' : 'imóveis';
@@ -231,6 +246,7 @@ export function useBulkActions(
         setBulkPreview(conflict.preview);
         setBulkError(conflict.error);
       } else {
+        if (err instanceof ApiError && err.status === 409) setBulkPreview(null);
         const message =
           err instanceof ApiError ? err.message : 'Não foi possível aplicar a ação em lote.';
         setBulkError(message);
