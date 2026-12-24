@@ -311,13 +311,8 @@ function tagLegacyQueueWithOldEpoch(): void {
   const epoch = getDatabaseEpoch();
   if (!epoch) return;
   const queue = readQueue();
-  let changed = false;
-  const tagged = queue.map((item) => {
-    if (item.epoch) return item;
-    changed = true;
-    return { ...item, epoch };
-  });
-  if (changed) writeQueue(tagged);
+  if (!queue.some((item) => !item.epoch)) return;
+  writeQueue(queue.map((item) => (item.epoch ? item : { ...item, epoch })));
 }
 
 function reloadOnEpochChange(epoch: string): boolean {

@@ -154,7 +154,7 @@ def test_sql_ppm2_skips_zero_areas_and_non_positive_prices(session):
     """SQL area/ppm2 metrics mirror Python: skip zero areas and invalid prices."""
     from sqlalchemy import text
 
-    from imovel.querying import _apply_filters, _ppm2_expression
+    from imovel.querying import _ppm2_expression
 
     session.add(Source(id="s2", name="S2", type="json_ld", config={}))
     good = Listing(
