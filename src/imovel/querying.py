@@ -25,6 +25,14 @@ def _area_expression():
     )
 
 
+def _usable_total_area_expression():
+    """Useful area for the minimum filter: usable, then total (land excluded)."""
+    return func.coalesce(
+        func.nullif(Listing.area_usable, 0),
+        func.nullif(Listing.area_total, 0),
+    )
+
+
 def _ppm2_expression():
     """Price per m², or SQL NULL when price or area is not positive."""
     area = func.cast(_area_expression(), Float)
@@ -246,7 +254,9 @@ def _apply_numeric_filters(statement, filters: Filters):
         )
         statement = statement.where(condition)
     if filters.area_min is not None:
-        statement = statement.where(_area_expression() >= filters.area_min)
+        statement = statement.where(
+            _usable_total_area_expression() >= filters.area_min
+        )
     if filters.land_min is not None:
         statement = statement.where(Listing.area_land >= filters.land_min)
     if filters.parking:

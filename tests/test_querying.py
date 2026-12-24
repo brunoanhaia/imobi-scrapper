@@ -211,3 +211,25 @@ def test_sql_ppm2_skips_zero_areas_and_non_positive_prices(session):
         )
     ).all()
     assert [item.external_id for item in filtered] == ["good"]
+
+
+def test_area_min_uses_usable_or_total_not_land(session):
+    """The useful-area minimum ignores area_land when usable/total are set."""
+    session.add(Source(id="s3", name="S3", type="json_ld", config={}))
+    session.add(
+        Listing(
+            source_id="s3",
+            external_id="landonly",
+            url="https://example.com/landonly",
+            price=Decimal("500000"),
+            area_usable=None,
+            area_land=Decimal("300"),
+            area_total=Decimal("60"),
+            is_active=True,
+        )
+    )
+    session.flush()
+    query = _apply_filters(select(Listing.external_id), Filters(area_min=Decimal("80")))
+    assert list(session.scalars(query)) == []
+    low = _apply_filters(select(Listing.external_id), Filters(area_min=Decimal("50")))
+    assert list(session.scalars(low)) == ["landonly"]

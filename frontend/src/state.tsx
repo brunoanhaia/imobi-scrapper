@@ -54,7 +54,7 @@ export function SessionProvider({ children }: Readonly<{ children: ReactNode }>)
   }, []);
 
   const applySession = useCallback((info: SessionInfo) => {
-    if (reloadOnEpochChange(info.database_epoch)) return;
+    if (reloadOnEpochChange(info.database_epoch) !== 'none') return;
     setCsrfToken(info.csrf);
     setDatabaseEpoch(info.database_epoch);
     setSession(info);
@@ -307,19 +307,27 @@ function writeQueue(items: QueuedDecision[]): boolean {
   }
 }
 
-function tagLegacyQueueWithOldEpoch(): void {
+function prepareLegacyQueueForEpochChange(): boolean {
   const epoch = getDatabaseEpoch();
-  if (!epoch) return;
+  if (!epoch) return true;
   const queue = readQueue();
-  if (!queue.some((item) => !item.epoch)) return;
-  writeQueue(queue.map((item) => (item.epoch ? item : { ...item, epoch })));
+  if (!queue.some((item) => !item.epoch)) return true;
+  const tagged = queue.map((item) => (item.epoch ? item : { ...item, epoch }));
+  if (writeQueue(tagged)) return true;
+  if (writeQueue(queue.filter((item) => item.epoch))) return true;
+  try {
+    window.localStorage.removeItem(QUEUE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function reloadOnEpochChange(epoch: string): boolean {
-  if (!epochChanged(epoch)) return false;
-  tagLegacyQueueWithOldEpoch();
+function reloadOnEpochChange(epoch: string): 'none' | 'reload' | 'blocked' {
+  if (!epochChanged(epoch)) return 'none';
+  if (!prepareLegacyQueueForEpochChange()) return 'blocked';
   window.location.reload();
-  return true;
+  return 'reload';
 }
 
 function isSameQueuedDecision(entry: QueuedDecision, item: QueuedDecision): boolean {
@@ -331,12 +339,14 @@ function queueContainsDecision(item: QueuedDecision): boolean {
 }
 
 const CSRF_EXPIRED_MESSAGE = 'sessão expirada; recarregue a página';
+const INVALID_DECISION_MESSAGE = 'decisão inválida';
+const LISTING_NOT_FOUND_MESSAGE = 'imóvel não encontrado';
 
 async function refreshSession(): Promise<SessionInfo | null> {
   const request = ++sessionRequestGeneration;
   const info = await api<SessionInfo>('/api/session');
   if (sessionRequestGeneration !== request) return null;
-  if (reloadOnEpochChange(info.database_epoch)) return null;
+  if (reloadOnEpochChange(info.database_epoch) !== 'none') return null;
   setCsrfToken(info.csrf);
   setDatabaseEpoch(info.database_epoch);
   window.dispatchEvent(new CustomEvent<SessionInfo>(SESSION_REFRESHED_EVENT, { detail: info }));
@@ -367,7 +377,9 @@ function classifyDecisionError(error: unknown, attempt: number): DecisionFailure
     return attempt === 0 ? 'refreshed' : 'retry';
   }
   if (error.status === 409 && error.message === 'banco de dados restaurado') return 'stale';
-  if ([400, 404, 422].includes(error.status)) return 'rejected';
+  if (error.status === 422) return 'rejected';
+  if (error.status === 404 && error.message === LISTING_NOT_FOUND_MESSAGE) return 'rejected';
+  if (error.status === 400 && error.message === INVALID_DECISION_MESSAGE) return 'rejected';
   return 'retry';
 }
 

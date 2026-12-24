@@ -236,12 +236,9 @@ class ImageProxy:
                 return cached
             flight, leader = self._claim_flight(key)
             if not leader:
-                flight.event.wait()
-                if flight.error is not None:
-                    raise flight.error
-                if flight.result is not None:
-                    self._record("success")
-                    return flight.result
+                result = self._await_flight(flight)
+                if result is not None:
+                    return result
                 continue
             try:
                 result = self._fetch_and_store(url, effective_url, key)
@@ -252,6 +249,20 @@ class ImageProxy:
                 raise
             finally:
                 self._release_flight(key, flight)
+
+    def _await_flight(self, flight: _Flight) -> tuple[bytes, str] | None:
+        """Wait for the leader's outcome and record a shared failure for this caller."""
+        flight.event.wait()
+        if flight.error is not None:
+            if isinstance(flight.error, ImageURLRejected):
+                self._record("rejected", "url rejected")
+            elif isinstance(flight.error, ImageUnavailable):
+                self._record("failure", type(flight.error).__name__)
+            raise flight.error
+        if flight.result is not None:
+            self._record("success")
+            return flight.result
+        return None
 
     def _claim_flight(self, key: str) -> tuple[_Flight, bool]:
         """Return the in-flight record for ``key`` and whether this caller is the leader."""

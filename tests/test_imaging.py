@@ -597,3 +597,30 @@ def test_singleflight_waiters_get_result_when_cache_write_fails(tmp_path: Path, 
     assert errors == []
     assert results == [(PAYLOAD, "image/png"), (PAYLOAD, "image/png")]
     assert len(calls) == 1
+
+
+def test_singleflight_waiters_count_shared_failure(tmp_path: Path) -> None:
+    """Waiters record the shared ImageUnavailable failure and do not redownload."""
+    calls: list[httpx2.Request] = []
+    started = threading.Event()
+    release = threading.Event()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        started.set()
+        release.wait(2)
+        return httpx2.Response(404)
+
+    proxy = ImageProxy(
+        make_settings(),
+        cache_dir=tmp_path,
+        transport=httpx2.MockTransport(handler),
+    )
+
+    results, errors = _run_two_concurrent_fetches(proxy, started, release)
+
+    assert results == []
+    assert len(errors) == 2
+    assert all(isinstance(error, ImageUnavailable) for error in errors)
+    assert len(calls) == 1
+    assert proxy.stats()["failure"] == 2
