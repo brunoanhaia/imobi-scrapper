@@ -11,8 +11,9 @@ interface BulkPreviewPanelProps {
   onCancel: () => void;
 }
 
-function activeFilterLabels(filters: FiltersPayload): string[] {
+function activeFilterLabels(filters?: FiltersPayload): string[] {
   const labels: string[] = [];
+  if (!filters) return labels;
   if (filters.min_price) labels.push(`Preço mín.: ${brlOrDash(filters.min_price)}`);
   if (filters.max_price) labels.push(`Preço máx.: ${brlOrDash(filters.max_price)}`);
   if (filters.bedrooms) labels.push(`Quartos: ${filters.bedrooms}+`);
@@ -35,13 +36,18 @@ function activeFilterLabels(filters: FiltersPayload): string[] {
 export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: Readonly<BulkPreviewPanelProps>) {
   const noun = preview.count === 1 ? 'imóvel' : 'imóveis';
   const message = error ?? preview.error;
+  const hasFilters = preview.filters !== undefined;
   const filters = activeFilterLabels(preview.filters);
   return (
     <Paper variant="outlined" component="section" sx={{ p: 2 }} aria-live="polite">
       <Typography variant="h6" component="h2">
         {preview.decision_label}: {preview.count} {noun}
       </Typography>
-      {filters.length === 0 ? (
+      {!hasFilters ? (
+        <Alert severity="warning" sx={{ mt: 1 }}>
+          Filtros indisponíveis — atualize a página para gerar uma nova prévia.
+        </Alert>
+      ) : filters.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           Sem filtros aplicados — todos os imóveis não vistos.
         </Typography>
@@ -58,7 +64,11 @@ export function BulkPreviewPanel({ preview, error, busy, onConfirm, onCancel }: 
         </Alert>
       )}
       <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-        <Button variant="contained" disabled={busy || preview.too_many} onClick={onConfirm}>
+        <Button
+          variant="contained"
+          disabled={busy || preview.too_many || !hasFilters}
+          onClick={onConfirm}
+        >
           Confirmar
         </Button>
         <Button variant="outlined" disabled={busy} onClick={onCancel}>

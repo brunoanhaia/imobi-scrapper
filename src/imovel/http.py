@@ -25,19 +25,47 @@ class Throttle:
         self.interval = interval_seconds
         self._last_hit: dict[str, float] = {}
         self._lock = threading.Lock()
+        self._host_locks: dict[str, threading.Lock] = {}
+
+    def _host_lock(self, host: str) -> threading.Lock:
+        with self._lock:
+            lock = self._host_locks.get(host)
+            if lock is None:
+                lock = threading.Lock()
+                self._host_locks[host] = lock
+            return lock
+
+    def _delay(self) -> float:
+        # Jitter keeps the rhythm from looking like a fixed-interval bot.
+        return self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
 
     def wait(self, url: str) -> None:
         host = urlparse(url).netloc
-        # Jitter keeps the rhythm from looking like a fixed-interval bot.
-        delay = self.interval * random.uniform(0.9, 1.3)  # nosec B311 - jitter, not crypto
-        with self._lock:
+        delay = self._delay()
+        with self._host_lock(host):
+            with self._lock:
+                last = self._last_hit.get(host)
             now = time.monotonic()
-            last = self._last_hit.get(host)
-            # Reserve the slot under the lock, sleep outside it so other hosts are not blocked.
-            target = now if last is None else max(now, last + delay)
-            self._last_hit[host] = target
-        if target > now:
-            time.sleep(target - now)
+            if last is not None:
+                remaining = delay - (now - last)
+                if remaining > 0:
+                    time.sleep(remaining)
+            with self._lock:
+                self._last_hit[host] = time.monotonic()
+
+    def try_acquire(self, url: str) -> bool:
+        """Reserve a host slot without sleeping; False means the caller should skip."""
+        host = urlparse(url).netloc
+        delay = self._delay()
+        with self._host_lock(host):
+            with self._lock:
+                last = self._last_hit.get(host)
+            now = time.monotonic()
+            if last is not None and now - last < delay:
+                return False
+            with self._lock:
+                self._last_hit[host] = now
+            return True
 
 
 class HttpError(RuntimeError):
@@ -84,6 +112,7 @@ class HttpClient:
             event_hooks=guarded_event_hooks() if validate_outbound else None,
         )
         self._throttle_client = Throttle(settings.rate_limit_seconds)
+        self._probe_lock = threading.Lock()
         self.requests = 0
         self.failed = 0
 
@@ -158,9 +187,7 @@ class HttpClient:
             status=getattr(last_error, "status", None),
         ) from last_error
 
-    def status(self, url: str) -> int:
-        """Return the final status without downloading the body (link checks)."""
-        self._throttle(url)
+    def _status_request(self, url: str) -> int:
         self.requests += 1
         try:
             with stream_with_redirects(self._client, "GET", url) as response:
@@ -171,6 +198,26 @@ class HttpClient:
         if status >= 400:
             self.failed += 1
         return status
+
+    def status(self, url: str) -> int:
+        """Return the final status without downloading the body (link checks)."""
+        self._throttle(url)
+        return self._status_request(url)
+
+    def probe(self, url: str) -> int | None:
+        """Non-blocking link probe with a per-probe cookie jar sharing the host throttle."""
+        if not self._probe_lock.acquire(blocking=False):
+            return None
+        try:
+            if not self._throttle_client.try_acquire(url):
+                return None
+            self._client.cookies.clear()
+            try:
+                return self._status_request(url)
+            finally:
+                self._client.cookies.clear()
+        finally:
+            self._probe_lock.release()
 
     def get(self, url: str, **kwargs: object) -> httpx2.Response:
         return self._request("GET", url, **kwargs)

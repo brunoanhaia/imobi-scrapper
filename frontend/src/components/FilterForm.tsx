@@ -8,6 +8,8 @@ import {
   TextField,
   useMediaQuery,
 } from '@mui/material';
+import CheckBoxRoundedIcon from '@mui/icons-material/CheckBoxRounded';
+import CheckBoxOutlineBlankRoundedIcon from '@mui/icons-material/CheckBoxOutlineBlankRounded';
 import type { FiltersPayload, Options } from '../types';
 import type { Callback } from '../callbacks';
 import { buildFilterParams, formFromFilters, type FilterFormState } from '../filters';
@@ -174,7 +176,14 @@ function FilterFields({
           const { key, ...optionProps } = props;
           return (
             <li key={key} {...optionProps}>
-              <Checkbox checked={selected} sx={{ mr: 1, p: 0.5 }} />
+              {selected ? (
+                <CheckBoxRoundedIcon aria-hidden="true" sx={{ mr: 1, color: 'primary.main' }} />
+              ) : (
+                <CheckBoxOutlineBlankRoundedIcon
+                  aria-hidden="true"
+                  sx={{ mr: 1, color: 'text.disabled' }}
+                />
+              )}
               {option}
             </li>
           );

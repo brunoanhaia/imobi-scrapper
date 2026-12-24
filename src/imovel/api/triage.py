@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..auth import secret_matches
 from ..db import session_scope
@@ -330,16 +330,30 @@ def bulk_undo(batch_id: str, request: Request) -> dict:
                 .with_for_update()
             )
         }
-        latest_by_listing: dict[int, int] = {}
-        for item in session.scalars(
-            select(TriageEvent)
+        latest_query = (
+            select(
+                TriageEvent.id.label("event_id"),
+                TriageEvent.listing_id.label("listing_id"),
+                func.row_number()
+                .over(
+                    partition_by=TriageEvent.listing_id,
+                    order_by=(TriageEvent.created_at.desc(), TriageEvent.id.desc()),
+                )
+                .label("position"),
+            )
             .where(
                 TriageEvent.listing_id.in_(listing_ids),
                 TriageEvent.decision.in_(DECISIONS | {"undo", "bulk_undo", "undo_stack"}),
             )
-            .order_by(TriageEvent.created_at.desc(), TriageEvent.id.desc())
-        ):
-            latest_by_listing.setdefault(item.listing_id, item.id)
+            .subquery()
+        )
+        latest_by_listing = dict(
+            session.execute(
+                select(latest_query.c.listing_id, latest_query.c.event_id).where(
+                    latest_query.c.position == 1
+                )
+            ).all()
+        )
         for event in events:
             if latest_by_listing.get(event.listing_id) != event.id:
                 continue

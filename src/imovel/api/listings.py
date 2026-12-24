@@ -240,7 +240,7 @@ def _revalidate_off_request(
                 return
             identity = (listing.url, listing.source_id, listing.external_id)
 
-        status = probe_status(identity[0], settings, client=client)
+        status = probe_status(identity[0], settings, client=client, nonblocking=True)
 
         # Hold the restore guard until the result transaction has committed.
         with backup.without_restore(), session_scope(settings) as session:

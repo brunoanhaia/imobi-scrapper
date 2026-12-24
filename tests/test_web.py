@@ -2612,7 +2612,7 @@ def test_detail_history_group_and_navigation_links_render_from_base():
     layout = (root / "components/Layout.tsx").read_text(encoding="utf-8")
     assert "<GroupSection group={data.group} />" in page
     assert "<HistorySection history={data.history} tz={tz} />" in page
-    assert "setEnriched(base.enriched);" in hooks
+    assert "setEnriched((previous) => previous || base.enriched);" in hooks
     assert "to={`/imovel/${other.id}`}" in group
     assert 'href="/admin"' in layout
 
@@ -2647,6 +2647,8 @@ assert.equal(pageTitle('/outra', ''), 'Imóveis');
     assert 'className="filter-grid"' in form
     assert "renderOption" in form
     assert "disableCloseOnSelect" in form
+    assert 'aria-hidden="true"' in form
+    assert "<Checkbox checked={selected}" not in form
 
 
 def test_detail_base_includes_local_history_group_and_description(client):
@@ -2661,3 +2663,18 @@ def test_detail_base_includes_local_history_group_and_description(client):
     assert payload["description"] == "Descrição local"
     assert [other["id"] for other in payload["group"]] == [2]
     assert len(payload["history"]) == 1
+
+
+def test_bulk_conflict_requires_matching_filters_and_panel_guards_missing_payload():
+    """Conflict responses without filters require a fresh preview; old APIs do not crash."""
+    hooks = (
+        Path(__file__).resolve().parents[1] / "frontend/src/pages/listHooks.ts"
+    ).read_text(encoding="utf-8")
+    panel = (
+        Path(__file__).resolve().parents[1] / "frontend/src/pages/BulkPreviewPanel.tsx"
+    ).read_text(encoding="utf-8")
+    assert "if (!body.token || !body.decision || !isFiltersPayload(filters)) return null;" in hooks
+    assert "if (err instanceof ApiError && err.status === 409) setBulkPreview(null);" in hooks
+    assert "const hasFilters = preview.filters !== undefined;" in panel
+    assert "Filtros indisponíveis" in panel
+    assert "disabled={busy || preview.too_many || !hasFilters}" in panel

@@ -207,7 +207,7 @@ export interface BulkPreview {
   decision: 'yes' | 'no' | 'maybe';
   decision_label: string;
   q: string;
-  filters: FiltersPayload;
+  filters?: FiltersPayload;
   too_many: boolean;
   limit: number;
   token: string;
