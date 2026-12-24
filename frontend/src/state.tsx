@@ -294,19 +294,35 @@ function parseQueuedDecision(value: unknown): QueuedDecision | null {
 
 let localQueueLock: Promise<void> = Promise.resolve();
 
-function withQueueLock<T>(operation: () => T): Promise<T> {
-  const run = (): Promise<T> => Promise.resolve().then(operation);
-  const locks =
-    typeof navigator === 'undefined'
-      ? undefined
-      : (navigator as unknown as { locks?: LockManager }).locks;
-  if (locks) return locks.request(QUEUE_LOCK_NAME, run);
+function localQueueExclusive<T>(run: () => Promise<T>): Promise<T> {
   const result = localQueueLock.then(run, run);
   localQueueLock = result.then(
     () => undefined,
     () => undefined,
   );
   return result;
+}
+
+function withQueueLock<T>(operation: () => T): Promise<T> {
+  const run = (): Promise<T> => Promise.resolve().then(operation);
+  const locks =
+    typeof navigator === 'undefined'
+      ? undefined
+      : (navigator as unknown as { locks?: LockManager }).locks;
+  if (!locks) return localQueueExclusive(run);
+  let started = false;
+  const fallback = (error: unknown): Promise<T> => {
+    if (started) throw error;
+    return localQueueExclusive(run);
+  };
+  return Promise.resolve()
+    .then(() =>
+      locks.request(QUEUE_LOCK_NAME, () => {
+        started = true;
+        return run();
+      }),
+    )
+    .catch(fallback);
 }
 
 function legacyQueueEpoch(): string {
@@ -551,11 +567,15 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
   const { session } = useSession();
   const csrf = session?.configured ? session.csrf : '';
   const databaseEpoch = session?.database_epoch ?? '';
+  const csrfRef = useRef(csrf);
+  useEffect(() => {
+    csrfRef.current = csrf;
+  }, [csrf]);
   const flushing = useRef(false);
   const { showToast } = useToast();
 
   const flush = useCallback(async () => {
-    if (epochHandoffBlocked || flushing.current || !navigator.onLine || !csrf) return;
+    if (epochHandoffBlocked || flushing.current || !navigator.onLine || !csrfRef.current) return;
     flushing.current = true;
     let counts: FlushCounts;
     try {
@@ -567,7 +587,7 @@ export function OfflineProvider({ children }: Readonly<{ children: ReactNode }>)
       window.dispatchEvent(new Event('imovel:queue-flushed'));
     }
     announceFlushResult(counts, showToast);
-  }, [csrf, databaseEpoch, showToast]);
+  }, [databaseEpoch, showToast]);
 
   useEffect(() => {
     const onOnline = () => {

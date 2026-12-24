@@ -12,6 +12,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +23,7 @@ from imovel.app_settings import app_login_required, ensure_app_settings
 from imovel.config import Settings
 from imovel.db import ensure_schema, session_scope
 from imovel.detail import ListingDetail
+from imovel.limits import STRING_LIMITS
 from imovel.models import AppSetting, Listing, Source, Triage, TriageEvent
 from imovel.models import ListingDetail as ListingDetailRow
 from imovel.querying import Filters
@@ -2406,6 +2408,57 @@ def test_queue_read_modify_write_is_serialized_across_tabs():
         Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
     ).read_text(encoding="utf-8")
     assert "function withQueueLock<T>(operation: () => T): Promise<T>" in state
-    assert "locks.request(QUEUE_LOCK_NAME, run)" in state
+    assert "function localQueueExclusive<T>(run: () => Promise<T>): Promise<T>" in state
+    assert "locks.request(QUEUE_LOCK_NAME, () => {" in state
+    assert "if (started) throw error;" in state
+    assert "return localQueueExclusive(run);" in state
     assert "localQueueLock = result.then(" in state
     assert state.count("withQueueLock(() => {") == 3
+
+
+def test_csrf_token_change_does_not_restart_the_offline_flush():
+    """Flush reads the CSRF token via a ref so token rotation alone does not redrain."""
+    state = (
+        Path(__file__).resolve().parents[1] / "frontend/src/state.tsx"
+    ).read_text(encoding="utf-8")
+    assert "const csrfRef = useRef(csrf);" in state
+    assert "csrfRef.current = csrf;" in state
+    assert (
+        "if (epochHandoffBlocked || flushing.current || !navigator.onLine || !csrfRef.current) return;"
+        in state
+    )
+    assert "}, [databaseEpoch, showToast]);" in state
+    assert "}, [csrf, databaseEpoch, showToast]);" not in state
+
+
+def test_purpose_is_truncated_in_raw_and_stored_listing():
+    """PURPOSE column is VARCHAR(20) and both boundaries truncate it."""
+    assert STRING_LIMITS["purpose"] == 20
+    raw = RawListing(external_id="1", url="https://example.com/1", purpose="v" * 40)
+    assert raw.purpose == "v" * 20
+    listing = Listing(
+        source_id="s",
+        external_id="1",
+        url="https://example.com/1",
+        purpose="w" * 40,
+    )
+    assert listing.purpose == "w" * 20
+
+
+def test_price_per_sqm_rejects_non_positive_price_and_area():
+    """Listing.price_per_sqm returns None for price <= 0 and area <= 0."""
+    getter = Listing.price_per_sqm.fget
+
+    def listing(price, area_usable, area_land=None, area_total=None):
+        return SimpleNamespace(
+            price=price,
+            area_usable=area_usable,
+            area_land=area_land,
+            area_total=area_total,
+        )
+
+    assert getter(listing(Decimal("-1"), Decimal("10"))) is None
+    assert getter(listing(Decimal("100"), Decimal("-10"))) is None
+    assert getter(listing(Decimal("100"), None, Decimal("-1"))) is None
+    assert getter(listing(Decimal("100"), None, None, Decimal("0"))) is None
+    assert getter(listing(Decimal("100"), Decimal("10"))) == Decimal("10.00")
