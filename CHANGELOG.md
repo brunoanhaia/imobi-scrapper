@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.10.2...v0.10.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* address remaining Codacy findings from PR [#98](https://github.com/brunoanhaia/imobi-scrapper/issues/98) ([#110](https://github.com/brunoanhaia/imobi-scrapper/issues/110)) ([39de790](https://github.com/brunoanhaia/imobi-scrapper/commit/39de7901e9ffca16254f383265b884a73ada8fda))
+
 ## [0.10.2](https://github.com/brunoanhaia/imobi-scrapper/compare/v0.10.1...v0.10.2) (2026-12-24)
 
 
