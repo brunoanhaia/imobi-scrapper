@@ -11,9 +11,9 @@ interface BulkPreviewPanelProps {
   onCancel: () => void;
 }
 
-function activeFilterLabels(filters?: FiltersPayload): string[] {
+// Labels keep their declaration order: price/size, targeting, flags.
+function priceAndSizeLabels(filters: FiltersPayload): string[] {
   const labels: string[] = [];
-  if (!filters) return labels;
   if (filters.min_price) labels.push(`Preço mín.: ${brlOrDash(filters.min_price)}`);
   if (filters.max_price) labels.push(`Preço máx.: ${brlOrDash(filters.max_price)}`);
   if (filters.bedrooms) labels.push(`Quartos: ${filters.bedrooms}+`);
@@ -21,16 +21,31 @@ function activeFilterLabels(filters?: FiltersPayload): string[] {
   if (filters.area_min) labels.push(`Área útil: ${areaOrDash(filters.area_min)}`);
   if (filters.land_min) labels.push(`Terreno: ${areaOrDash(filters.land_min)}`);
   if (filters.max_ppm2) labels.push(`R$/m² máx.: ${brlOrDash(filters.max_ppm2)}/m²`);
+  return labels;
+}
+
+function targetingLabels(filters: FiltersPayload): string[] {
+  const labels: string[] = [];
   if (filters.property_type) labels.push(`Tipo: ${typeLabel(filters.property_type)}`);
   if (filters.source_id) labels.push(`Fonte: ${filters.source_id}`);
   if (filters.neighborhoods.length > 0) {
     labels.push(`Bairros: ${filters.neighborhoods.join(', ')}`);
   }
   if (filters.q) labels.push(`Busca: ${filters.q}`);
+  return labels;
+}
+
+function flagLabels(filters: FiltersPayload): string[] {
+  const labels: string[] = [];
   if (filters.has_drop) labels.push('Com queda de preço');
   if (filters.new_only) labels.push('Novos (48 h)');
   if (filters.complete_only) labels.push('Dados completos');
   return labels;
+}
+
+function activeFilterLabels(filters?: FiltersPayload): string[] {
+  if (!filters) return [];
+  return [...priceAndSizeLabels(filters), ...targetingLabels(filters), ...flagLabels(filters)];
 }
 
 function FilterSummary({ preview }: Readonly<{ preview: BulkPreview }>) {

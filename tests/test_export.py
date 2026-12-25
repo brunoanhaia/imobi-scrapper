@@ -137,8 +137,6 @@ def test_json_export_keeps_photos_as_an_array_and_merges_detail(tmp_path):
     import csv
     import io
 
-    from imovel.export import to_csv
-
     with session_scope(settings) as session:
         csv_body = to_csv(session, Filters())
     reader = csv.DictReader(io.StringIO(csv_body), delimiter=";")
